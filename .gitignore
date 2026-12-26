@@ -1,0 +1,25 @@
+# Секреты и локальные настройки — никогда не коммитить
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*.token
+
+# Зависимости и кэш инструментов (если появятся)
+node_modules/
+__pycache__/
+*.pyc
+
+# Локальное окружение и временные файлы
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
