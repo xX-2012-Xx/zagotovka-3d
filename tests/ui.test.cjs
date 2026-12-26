@@ -1,0 +1,1141 @@
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const assert = require('assert');
+const { pathToFileURL } = require('url');
+
+const os = require('os');
+const edgeCandidates = [process.argv[2], process.env.EDGE_PATH,
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe'].filter(Boolean);
+const edgePath = edgeCandidates.find(p => fs.existsSync(p));
+if(!edgePath){ console.error('Edge not found: pass path as 1st arg or set EDGE_PATH'); process.exit(1); }
+const root = process.argv[3] || path.join(__dirname, '..');
+const profile = process.argv[4] || path.join(os.tmpdir(), 'zag-3d-ui-profile');
+const port = 9342;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+(async () => {
+  fs.rmSync(profile, { recursive: true, force: true });
+  const proc = spawn(edgePath, [
+    '--headless=new', '--disable-gpu', '--hide-scrollbars',
+    '--remote-debugging-port=' + port,
+    '--user-data-dir=' + profile,
+    '--window-size=1500,980',
+    'about:blank'
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+  let stderr = '';
+  proc.stderr.on('data', d => { stderr += String(d); });
+
+  let target = null;
+  for (let i = 0; i < 60; i++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      target = list.find(t => t.type === 'page');
+      if (target) break;
+    } catch (_) {}
+    await sleep(200);
+  }
+  if (!target) { console.error('No CDP target', stderr.slice(0, 2000)); proc.kill(); process.exit(1); }
+
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+
+  let nextId = 1;
+  const pending = new Map();
+  const exceptions = [];
+  ws.onmessage = ev => {
+    const msg = JSON.parse(ev.data);
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(msg.error.message)); else resolve(msg.result);
+    } else if (msg.method === 'Runtime.exceptionThrown') {
+      exceptions.push(msg.params.exceptionDetails.text + ' ' + (msg.params.exceptionDetails.exception && msg.params.exceptionDetails.exception.description || ''));
+    }
+  };
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async expression => {
+    const res = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (res.exceptionDetails) throw new Error('JS: ' + (res.exceptionDetails.exception && res.exceptionDetails.exception.description || res.exceptionDetails.text));
+    return res.result.value;
+  };
+
+  await send('Runtime.enable');
+  await send('Page.enable');
+  await send('Page.navigate', { url: pathToFileURL(path.join(root, 'app.html')).href });
+  for (let i = 0; i < 50; i++) {
+    const ready = await evaluate('document.readyState === "complete" && !!document.querySelector("#ops")');
+    if (ready) break;
+    await sleep(150);
+  }
+  await sleep(500);
+
+  let passed = 0;
+  const test = async (name, fn) => {
+    try { await fn(); passed++; console.log('PASS', name); }
+    catch (e) { console.log('FAIL', name, '::', e.message); process.exitCode = 1; }
+  };
+  const cards = () => evaluate('document.querySelectorAll("#ops .op-card").length');
+  const shCards = () => evaluate('document.querySelectorAll("#stockHoles .op-card").length');
+  const summary = () => evaluate('document.getElementById("summary").textContent');
+  const warn = () => evaluate('document.getElementById("warn").textContent');
+  const warnHidden = () => evaluate('document.getElementById("warn").classList.contains("hidden")');
+  const hidden = sel => evaluate(`document.querySelector(${JSON.stringify(sel)}).classList.contains("hidden")`);
+  const text = sel => evaluate(`document.querySelector(${JSON.stringify(sel)}).textContent`);
+  const setVal = (id, value, evt = 'input') => evaluate(`(() => { const el = document.getElementById(${JSON.stringify(id)}); el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event(${JSON.stringify(evt)}, { bubbles:true })); return el.value; })()`);
+  const setCheck = (id, checked) => evaluate(`(() => { const el = document.getElementById(${JSON.stringify(id)}); el.checked = ${checked ? 'true' : 'false'}; el.dispatchEvent(new Event('change', { bubbles:true })); return el.checked; })()`);
+  const click = sel => evaluate(`document.querySelector(${JSON.stringify(sel)}).click()`);
+  const opSet = (i, k, value) => evaluate(`(() => {
+    const card = document.querySelectorAll('#ops .op-card')[${i}];
+    const el = card.querySelector('[data-k="${k}"]');
+    if(!el) return 'NO_EL';
+    if(el.type === 'checkbox'){ el.checked = ${value ? 'true' : 'false'}; el.dispatchEvent(new Event('change', { bubbles:true })); }
+    else if(el.tagName === 'SELECT'){ el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event('change', { bubbles:true })); }
+    else { el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event('input', { bubbles:true })); }
+    return el.value;
+  })()`);
+  const shSet = (j, k, value) => evaluate(`(() => {
+    const card = document.querySelectorAll('#stockHoles .op-card')[${j}];
+    const el = card.querySelector('[data-k="${k}"]');
+    if(!el) return 'NO_EL';
+    if(el.type === 'checkbox'){ el.checked = ${value ? 'true' : 'false'}; el.dispatchEvent(new Event('change', { bubbles:true })); }
+    else { el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event('input', { bubbles:true })); }
+    return el.value;
+  })()`);
+  const canvasInk = id => evaluate(`(() => {
+    const c = document.getElementById('${id}');
+    const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for(let i = 3; i < data.length; i += 4 * 53) if(data[i] > 0) n++;
+    return n;
+  })()`);
+  const sketchClick = async (wx, wy) => {
+    const pos = await evaluate(`(() => {
+      const c = document.getElementById('ctop');
+      const r = c.getBoundingClientRect();
+      const scale = Math.max(0.8, Math.min(r.width, r.height) / 220);
+      return { x: r.left + r.width / 2 + ${wx} * scale, y: r.top + r.height / 2 - ${wy} * scale };
+    })()`);
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x: pos.x, y: pos.y, button:'none' });
+    await send('Input.dispatchMouseEvent', { type:'mousePressed', x: pos.x, y: pos.y, button:'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type:'mouseReleased', x: pos.x, y: pos.y, button:'left', clickCount: 1 });
+    await sleep(40);
+  };
+
+  await test('пустой старт: нет заготовки и координат, видны только варианты создания', async () => {
+    assert.strictEqual(await hidden('#empty3d'), false);
+    assert.strictEqual(await hidden('#empty2d'), false);
+    assert.strictEqual(await hidden('#startHint'), false);
+    assert.strictEqual(await hidden('#cardCoords'), true);
+    assert.strictEqual(await hidden('#cardOps'), true);
+    assert.strictEqual(await hidden('#cardTools'), true);
+    assert.strictEqual(await hidden('#cardSummary'), true);
+    assert.strictEqual(await hidden('#cardStock'), false);
+    assert.strictEqual(await text('#stockSum'), 'не создана');
+    assert.strictEqual(await evaluate('[...document.querySelectorAll(".shape-tiles .tile")].every(b => b.getAttribute("aria-pressed") === "false")'), true);
+    assert.strictEqual(await evaluate('document.getElementById("clear").disabled'), true);
+    assert.strictEqual(await hidden('#viewBtn'), true);
+    assert.strictEqual(await hidden('#emptyBadge'), false);
+    assert.strictEqual(await canvasInk('c3d'), 0);
+    assert.strictEqual(await canvasInk('ctop'), 0);
+    assert((await evaluate('document.getElementById("empty3d").textContent')).includes('не создана'));
+  });
+
+  await test('создание примитивов: брусок → цилиндр → шестигранник, поля и нули', async () => {
+    await click('.shape-tiles .tile[data-shape="box"]');
+    assert.strictEqual(await hidden('#boxFields'), false);
+    assert.strictEqual(await hidden('#startHint'), true);
+    assert.strictEqual(await hidden('#cardCoords'), false);
+    assert.strictEqual(await hidden('#cardOps'), false);
+    assert.strictEqual(await hidden('#cardTools'), false);
+    assert.strictEqual(await hidden('#cardSummary'), false);
+    assert.strictEqual(await hidden('#empty3d'), true);
+    assert.strictEqual(await hidden('#viewBtn'), false);
+    assert.strictEqual(await text('#stockSum'), 'Брусок 100×60×12, R6');
+    assert.strictEqual(await evaluate('document.getElementById("clear").disabled'), false);
+    assert((await summary()).includes('Заготовка: 100 × 60 × 12 мм (прямоугольник, R6)'));
+    assert((await summary()).includes('Готовые отверстия в заготовке: нет'));
+    assert((await canvasInk('c3d')) > 20);
+    assert((await canvasInk('ctop')) > 20);
+    assert.strictEqual(await cards(), 0);
+
+    await click('.shape-tiles .tile[data-shape="cyl"]');
+    assert.strictEqual(await hidden('#cylFields'), false);
+    assert.strictEqual(await text('#stockSum'), 'Цилиндр Ø60×12');
+    assert.strictEqual(await evaluate('[...document.getElementById("oxy").options].map(o => o.value).join(",")'), 'center,edge');
+    assert.strictEqual(await evaluate('document.getElementById("oxy").value'), 'center');
+    await setVal('sdia', '80');
+    await setVal('shz', '20');
+    await setVal('oxy', 'edge', 'change');
+    let s = await summary();
+    assert(s.includes('цилиндр Ø80 × H20'));
+    assert(s.includes('X 0…80 | Y -40…40'));
+
+    await click('.shape-tiles .tile[data-shape="hex"]');
+    assert.strictEqual(await hidden('#hexFields'), false);
+    assert.strictEqual(await evaluate('[...document.getElementById("oxy").options].map(o => o.value).join(",")'), 'center,flat');
+    assert.strictEqual(await evaluate('document.getElementById("oxy").value'), 'center');
+    await setVal('ss', '40');
+    await setVal('shzHex', '30');
+    await setVal('oxy', 'flat', 'change');
+    s = await summary();
+    assert(s.includes('шестигранник S40 (под ключ) × H30'));
+    assert(s.includes('нижняя грань (Y=0), X по центру'));
+    assert.strictEqual(await text('#stockSum'), 'Шестигранник S40×30');
+    assert((await canvasInk('c3d')) > 20);
+    assert((await canvasInk('ctop')) > 20);
+  });
+
+  await test('«Удалить заготовку» возвращает пустой старт', async () => {
+    await click('#removeStock');
+    assert.strictEqual(await hidden('#empty3d'), false);
+    assert.strictEqual(await hidden('#cardCoords'), true);
+    assert.strictEqual(await hidden('#cardSummary'), true);
+    assert.strictEqual(await text('#stockSum'), 'не создана');
+    assert.strictEqual(await evaluate('document.getElementById("clear").disabled'), true);
+    assert.strictEqual(await hidden('#removeStockWrap'), true);
+  });
+
+  await test('эскиз → вытяжка: рисование контура, создание, редактирование', async () => {
+    await click('.shape-tiles .tile[data-shape="prism"]');
+    assert.strictEqual(await hidden('#sketchPanel'), false);
+    assert.strictEqual(await hidden('#stockNormal'), true);
+    assert.strictEqual(await hidden('#sketchBadge'), false);
+    assert.strictEqual(await hidden('#viewBtn'), true);
+    assert.strictEqual(await hidden('#emptyBadge'), true);
+    assert.strictEqual(await hidden('#empty2d'), true);
+    assert.strictEqual(await hidden('#empty3d'), false);
+    assert((await evaluate('document.getElementById("empty3d").textContent')).includes('Режим эскиза'));
+    assert((await text('#viewHint2d')).includes('Клик'));
+    assert.strictEqual(await evaluate('document.getElementById("sketchCreate").disabled'), true);
+
+    await sketchClick(0, 0);
+    assert.strictEqual(await hidden('#sketchMsg'), false);
+    assert((await text('#sketchMsg')).includes('Точек пока 1'));
+    await sketchClick(60, 0);
+    await sketchClick(60, 20);
+    assert.strictEqual(await evaluate('document.getElementById("sketchCreate").disabled'), false);
+    assert.strictEqual(await hidden('#sketchMsg'), true);
+    await sketchClick(30, 20);
+    await sketchClick(30, 40);
+    await sketchClick(0, 40);
+    await setVal('sketchH', '15');
+    await click('#sketchCreate');
+
+    assert.strictEqual(await hidden('#sketchPanel'), true);
+    assert.strictEqual(await hidden('#stockNormal'), false);
+    assert.strictEqual(await hidden('#prismFields'), false);
+    assert.strictEqual(await hidden('#empty3d'), true);
+    assert.strictEqual(await hidden('#viewBtn'), false);
+    assert.strictEqual(await evaluate('document.getElementById("prismH").value'), '15');
+    assert.strictEqual(await evaluate('document.getElementById("prismPts").value'), '6');
+    let s = await summary();
+    assert(s.includes('Заготовка: вытяжка по эскизу (6 точек) × H15 мм'), s.slice(0, 160));
+    assert.strictEqual(await text('#stockSum'), 'Вытяжка · H15 · 6 точек');
+    assert.strictEqual(await evaluate('[...document.getElementById("oxy").options].map(o => o.value).join(",")'), 'sketch,bl,br,tl,tr,center');
+    assert.strictEqual(await evaluate('document.getElementById("oxy").value'), 'sketch');
+    assert.strictEqual(await evaluate('[...document.getElementById("oz").options].map(o => o.value).join(",")'), 'top,bottom');
+    assert((await canvasInk('c3d')) > 20);
+    assert((await canvasInk('ctop')) > 20);
+
+    await setVal('oxy', 'center', 'change');
+    s = await summary();
+    assert(s.includes('X -30…30 | Y -20…20'), 'габарит после центра: ' + s.split('\n')[3]);
+    await setVal('oxy', 'sketch', 'change');
+
+    // изменение высоты
+    await setVal('prismH', '20');
+    s = await summary();
+    assert(s.includes('вытяжка по эскизу (6 точек) × H20 мм'));
+    assert(s.includes('Z -20…0'));
+
+    // перерисовать и отменить — заготовка не портится
+    await click('#redrawPrism');
+    assert.strictEqual(await hidden('#sketchPanel'), false);
+    assert.strictEqual(await evaluate('document.getElementById("sketchCreate").disabled'), false);
+    await click('#sketchCancel');
+    assert.strictEqual(await hidden('#sketchPanel'), true);
+    assert.strictEqual(await evaluate('document.getElementById("prismPts").value'), '6');
+    assert((await summary()).includes('вытяжка по эскизу (6 точек) × H20 мм'));
+    // виды
+    for(const label of ['Вид спереди', 'Вид слева', 'Вид сверху']){
+      await click('#viewBtn');
+      assert.strictEqual(await text('#viewBtnLabel'), label);
+      assert((await canvasInk('ctop')) > 20, 'пустой вид ' + label);
+    }
+  });
+
+  await test('эскиз: прямоугольник, таблица точек, перетаскивание, круг, масштаб', async () => {
+    await click('#removeStock');
+    await click('.shape-tiles .tile[data-shape="prism"]');
+    // инструмент «Прямоугольник»: два клика
+    await setVal('sketchTool', 'rect', 'change');
+    await sketchClick(0, 0);
+    assert.strictEqual(await evaluate('document.getElementById("sketchCreate").disabled'), true);
+    assert((await text('#sketchMsg')).includes('Завершите фигуру'), 'нет подсказки про второй клик: ' + await text('#sketchMsg'));
+    await sketchClick(80, 40);
+    assert.strictEqual(await evaluate('document.getElementById("sketchTool").value'), 'poly');
+    assert.strictEqual(await text('#sketchPtsCount'), '4');
+    let rows = await evaluate(`[...document.querySelectorAll('#sketchPoints .pt-row')].map(r => [r.querySelector('[data-px="x"]').value, r.querySelector('[data-px="y"]').value].join(','))`);
+    assert.deepStrictEqual(rows, ['0,0', '80,0', '80,40', '0,40']);
+    assert.strictEqual(await evaluate('document.getElementById("sketchCreate").disabled'), false);
+
+    // правка координаты точки в таблице
+    const edited = await evaluate(`(() => {
+      const row = document.querySelectorAll('#sketchPoints .pt-row')[2];
+      const inp = row.querySelector('[data-px="x"]');
+      inp.focus();
+      inp.value = '70'; inp.dispatchEvent(new Event('input', { bubbles:true }));
+      return inp.value;
+    })()`);
+    assert.strictEqual(edited, '70');
+    assert.strictEqual(await evaluate('document.getElementById("sketchCreate").disabled'), false);
+
+    // перетаскивание точки 4 (0,40) → (10,45)
+    const drag = await evaluate(`(() => {
+      const c = document.getElementById('ctop'); const r = c.getBoundingClientRect();
+      const scale = Math.max(0.8, Math.min(r.width, r.height) / 220);
+      const p = (x, y) => ({ x: r.left + r.width / 2 + x * scale, y: r.top + r.height / 2 - y * scale });
+      return { from: p(0, 40), to: p(10, 45) };
+    })()`);
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x: drag.from.x, y: drag.from.y, button:'none' });
+    await send('Input.dispatchMouseEvent', { type:'mousePressed', x: drag.from.x, y: drag.from.y, button:'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x: drag.to.x, y: drag.to.y, button:'left', buttons: 1 });
+    await send('Input.dispatchMouseEvent', { type:'mouseReleased', x: drag.to.x, y: drag.to.y, button:'left', clickCount: 1 });
+    await sleep(80);
+    rows = await evaluate(`[...document.querySelectorAll('#sketchPoints .pt-row')].map(r => [r.querySelector('[data-px="x"]').value, r.querySelector('[data-px="y"]').value].join(','))`);
+    assert.deepStrictEqual(rows, ['0,0', '80,0', '70,40', '10,45'], 'после перетаскивания: ' + rows.join(' | '));
+
+    // масштаб: кнопки, колесо и «вписать»
+    await click('#sketchZoomIn');
+    await click('#sketchZoomOut');
+    const center = await evaluate(`(() => { const r = document.getElementById('ctop').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await send('Input.dispatchMouseEvent', { type:'mouseWheel', x: center.x, y: center.y, deltaX: 0, deltaY: -240 });
+    await sleep(60);
+    await click('#sketchZoomFit');
+    await sleep(60);
+    assert((await canvasInk('ctop')) > 20, 'после масштабирования эскиз не виден');
+    assert.strictEqual(await text('#sketchPtsCount'), '4');
+
+    // инструмент «Круг»: центр + радиус
+    await setVal('sketchTool', 'circle', 'change');
+    await sketchClick(40, 20);
+    assert((await text('#sketchMsg')).includes('Завершите фигуру'));
+    await sketchClick(60, 20);
+    assert.strictEqual(await evaluate('document.getElementById("sketchTool").value'), 'poly');
+    assert.strictEqual(await text('#sketchPtsCount'), '48');
+    // после «вписать» центр вида сместился — клики выше всё равно сработали, т.к. экран пересчитан по новой проекции
+    assert.strictEqual(await evaluate('document.getElementById("sketchCreate").disabled'), false);
+    await click('#sketchCancel');
+    assert.strictEqual(await hidden('#empty2d'), false);
+  });
+
+  await test('эскиз → вращение: проверка стороны оси, создание тела вращения', async () => {
+    await click('#removeStock');
+    await click('.shape-tiles .tile[data-shape="revolve"]');
+    assert.strictEqual(await hidden('#sketchRevolveOpts'), false);
+    assert.strictEqual(await hidden('#sketchPrismOpts'), true);
+    assert.strictEqual(await text('#sketchTitle'), 'Эскиз → вращение');
+    assert.strictEqual(await evaluate('document.getElementById("sketchAxis").value'), 'x');
+
+    // контур не с той стороны оси X
+    await sketchClick(0, -10);
+    await sketchClick(20, -10);
+    await sketchClick(20, 10);
+    assert.strictEqual(await evaluate('document.getElementById("sketchCreate").disabled'), true);
+    assert((await text('#sketchMsg')).includes('выше оси'), 'нет предупреждения про сторону оси: ' + await text('#sketchMsg'));
+    // убрать 3 точки
+    for(let k = 0; k < 3; k++) await click('#sketchUndo');
+    assert.strictEqual(await hidden('#sketchMsg'), true);
+    assert.strictEqual(await evaluate('document.getElementById("sketchUndo").disabled'), true);
+
+    // корректный профиль ступенчатого вала
+    for(const p of [[0,0],[60,0],[60,12],[30,12],[30,20],[0,20]]) await sketchClick(p[0], p[1]);
+    assert.strictEqual(await evaluate('document.getElementById("sketchCreate").disabled'), false);
+    await click('#sketchCreate');
+
+    assert.strictEqual(await hidden('#sketchPanel'), true);
+    assert.strictEqual(await hidden('#revolveFields'), false);
+    let s = await summary();
+    assert(s.includes('Заготовка: вращение по эскизу вокруг оси X (6 точек), R20 мм, Z ±20 мм'), s.slice(0, 160));
+    assert(s.includes('Z=0 на оси вращения'));
+    assert.strictEqual(await text('#stockSum'), 'Вращение (X) · R20');
+    assert.strictEqual(await evaluate('document.getElementById("revolveAxis").value'), 'X');
+    assert.strictEqual(await evaluate('document.getElementById("revolveR").value'), '20');
+    assert.strictEqual(await evaluate('[...document.getElementById("oxy").options].map(o => o.value).join(",")'), 'sketch,center');
+    assert.strictEqual(await evaluate('[...document.getElementById("oz").options].map(o => o.value).join(",")'), 'axis');
+    assert.strictEqual(await evaluate('document.getElementById("oz").value'), 'axis');
+    assert((await canvasInk('c3d')) > 20, '3D вращения пустой');
+    assert((await canvasInk('ctop')) > 20, 'вид сверху вращения пустой');
+    for(const label of ['Вид спереди', 'Вид слева', 'Вид сверху']){
+      await click('#viewBtn');
+      assert.strictEqual(await text('#viewBtnLabel'), label);
+      assert((await canvasInk('ctop')) > 20, 'пустой вид вращения ' + label);
+    }
+  });
+
+  await test('Пример и Очистить: заготовка и готовые отверстия остаются', async () => {
+    await click('#preset');
+    assert.strictEqual(await cards(), 5);
+    assert.strictEqual(await shCards(), 1);
+    assert(await warnHidden(), 'неожиданные предупреждения: ' + await warn());
+    let s = await summary();
+    assert(s.includes('Заготовка: 100 × 60 × 12'));
+    assert(s.includes('Г1. X 50  Y 30  Ø20  сквозное'));
+    assert(s.includes('Обработка:'));
+    assert.strictEqual(await text('#stockSum'), 'Брусок 100×60×12, R6');
+    assert.strictEqual(await text('#opsSum'), 'операций: 5');
+
+    await click('.shape-tiles .tile[data-shape="cyl"]');
+    await setVal('sdia', '77');
+    await setVal('shz', '25');
+    await setVal('wcs', 'G56', 'change');
+    await click('#clear');
+    assert.strictEqual(await cards(), 0);
+    assert.strictEqual(await shCards(), 1, 'готовое отверстие заготовки должно остаться');
+    s = await summary();
+    assert(s.includes('цилиндр Ø77 × H25'), s);
+    assert(s.includes('Система координат: G56'));
+    assert(s.includes('Готовые отверстия в заготовке (уже есть):'));
+    assert(s.includes('Операции: нет'));
+    assert.strictEqual(await text('#opsSum'), 'операций: 0');
+    await click('#preset');
+    assert.strictEqual(await cards(), 5);
+    assert(await warnHidden());
+  });
+
+  await test('готовые отверстия: добавить, изменить, пересечения с обработкой', async () => {
+    await click('#preset');
+    await click('#addStockHole');
+    assert.strictEqual(await shCards(), 2);
+    assert((await warn()).includes('Готовые отверстия Г1 и Г2 пересекаются'));
+    await shSet(1, 'x', '30');
+    await shSet(1, 'd', '10');
+    assert(await warnHidden(), 'после разнесения отверстий остались предупреждения: ' + await warn());
+    assert((await summary()).includes('Г2. X 30  Y 30  Ø10  сквозное'));
+
+    await click('#addHole');
+    assert.strictEqual(await cards(), 6);
+    const w = await warn();
+    assert(w.includes('Операция 6:') && w.includes('уже есть в готовом отверстии Г1'), 'нет предупреждения о готовом отверстии: ' + w);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[5].classList.contains("bad")'), true);
+    await opSet(5, 'x', '70');
+    await opSet(5, 'y', '45');
+    assert(await warnHidden(), 'после переноса операции остались предупреждения: ' + await warn());
+    await click('#preset');
+  });
+
+  await test('сверление и «свой инструмент»; карман и проверки', async () => {
+    await click('#preset');
+    await click('#addHole');
+    await opSet(5, 'x', '70');
+    await opSet(5, 'y', '45');
+    assert(await warnHidden(), 'лишние предупреждения: ' + await warn());
+    let s = await summary();
+    assert(s.includes('6. Сверление: X 70  Y 45'));
+    assert.strictEqual(await opSet(5, 'toolId', 'custom'), 'custom');
+    await opSet(5, 'toolD', '5');
+    assert((await warn()).includes('не совпадает'));
+    await opSet(5, 'd', '5');
+    assert(await warnHidden(), 'после синхронизации Ø предупреждение осталось: ' + await warn());
+    assert((await summary()).includes('Свой инструмент Ø5'));
+
+    await click('#preset');
+    await opSet(4, 'toolId', 'mill-10');
+    assert((await warn()).includes('меньше радиуса фрезы'));
+    await opSet(4, 'r', '5');
+    assert(await warnHidden());
+    await opSet(4, 'depth', '50');
+    assert((await warn()).includes('больше высоты заготовки'));
+    await opSet(4, 'depth', '4');
+    assert(await warnHidden());
+    await click('#preset');
+  });
+
+  await test('невалидный ввод не расходится с моделью (blur восстанавливает)', async () => {
+    await click('#preset');
+    const r = await evaluate(`(() => {
+      const card = document.querySelectorAll('#ops .op-card')[4];
+      const el = card.querySelector('[data-k="w"]');
+      el.value = '0'; el.dispatchEvent(new Event('input', { bubbles:true }));
+      const midField = el.value;
+      const midSummary = document.getElementById('summary').textContent.includes('30×12');
+      el.dispatchEvent(new Event('blur'));
+      return { midField, midSummary, after: el.value };
+    })()`);
+    assert.strictEqual(r.midField, '0');
+    assert.strictEqual(r.midSummary, true);
+    assert.strictEqual(r.after, '30');
+
+    const s = await evaluate(`(() => {
+      const el = document.getElementById('sx');
+      el.value = '1e20'; el.dispatchEvent(new Event('input', { bubbles:true }));
+      el.dispatchEvent(new Event('blur'));
+      return { after: el.value, summary: document.getElementById('summary').textContent };
+    })()`);
+    assert.strictEqual(s.after, '100');
+    assert(s.summary.includes('Заготовка: 100 × 60 × 12'));
+
+    const r3 = await evaluate(`(() => {
+      const card = document.querySelectorAll('#stockHoles .op-card')[0];
+      const el = card.querySelector('[data-k="x"]');
+      el.value = '1e20'; el.dispatchEvent(new Event('input', { bubbles:true }));
+      el.dispatchEvent(new Event('blur'));
+      return el.value;
+    })()`);
+    assert.strictEqual(r3, '50');
+  });
+
+  await test('аккордеоны «Заготовка» и «Обработка» сворачиваются и разворачиваются', async () => {
+    await click('#preset');
+    await click('#cardStock .acc-head');
+    assert.strictEqual(await evaluate('document.getElementById("cardStock").classList.contains("open")'), false);
+    assert.strictEqual(await evaluate('document.getElementById("stockBody").offsetHeight'), 0);
+    await click('#cardStock .acc-head');
+    assert.strictEqual(await evaluate('document.getElementById("cardStock").classList.contains("open")'), true);
+    assert(await evaluate('document.getElementById("stockBody").offsetHeight') > 0);
+    await click('#cardOps .acc-head');
+    assert.strictEqual(await evaluate('document.getElementById("cardOps").classList.contains("open")'), false);
+    assert.strictEqual(await evaluate('document.getElementById("opsBody").offsetHeight'), 0);
+    await click('#cardOps .acc-head');
+    assert.strictEqual(await evaluate('document.getElementById("cardOps").classList.contains("open")'), true);
+    assert(await evaluate('document.getElementById("opsBody").offsetHeight') > 0);
+    assert.strictEqual(await cards(), 5);
+  });
+
+  await test('подсказки на виде сверху: операция, карман, готовое отверстие', async () => {
+    await click('#preset');
+    await sleep(250);
+    const point = await evaluate(`(() => {
+      const c = document.getElementById('ctop').getBoundingClientRect();
+      const M = window.ZagModel;
+      const s = M.defaultState(); const g = M.geom(s);
+      const padL=58, padR=70, padT=64, padB=46;
+      const availW=Math.max(40, c.width-padL-padR), availH=Math.max(40, c.height-padT-padB);
+      const bw=g.x1-g.x0, bh=g.y1-g.y0;
+      const scale=Math.min(availW/bw, availH/bh);
+      const x0s=padL+(availW-bw*scale)/2, yTopS=padT+(availH-bh*scale)/2;
+      const ox=x0s-g.x0*scale, oy=yTopS+g.y1*scale;
+      const P=(x,y)=>({ x:c.left+ox+x*scale, y:c.top+oy-y*scale });
+      return { hole:P(s.ops[0].x, s.ops[0].y), pocket:P(s.ops[4].x, s.ops[4].y), stockHole:P(s.stock.holes[0].x, s.stock.holes[0].y) };
+    })()`);
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x: point.hole.x, y: point.hole.y, button:'none' });
+    await sleep(150);
+    let tip = await evaluate('document.getElementById("tip").style.display === "block" ? document.getElementById("tip").textContent : ""');
+    assert(tip.includes('Операция 1 · Сверление') && tip.includes('T1'), 'тултип отверстия: ' + tip);
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x: point.pocket.x, y: point.pocket.y, button:'none' });
+    await sleep(150);
+    tip = await evaluate('document.getElementById("tip").style.display === "block" ? document.getElementById("tip").textContent : ""');
+    assert(tip.includes('Операция 5 · Карман') && tip.includes('Концевая фреза Ø8'), 'тултип кармана: ' + tip);
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x: point.stockHole.x, y: point.stockHole.y, button:'none' });
+    await sleep(150);
+    tip = await evaluate('document.getElementById("tip").style.display === "block" ? document.getElementById("tip").textContent : ""');
+    assert(tip.includes('Готовое отверстие Г1') && tip.includes('часть заготовки'), 'тултип готового отверстия: ' + tip);
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x: 10, y: 10, button:'none' });
+    await sleep(150);
+    assert.strictEqual(await evaluate('document.getElementById("tip").style.display'), 'none');
+  });
+
+  await test('резьба (метчик) и экспорт STEP/DXF', async () => {
+    await click('#preset');
+    assert.strictEqual(await hidden('#exportStep'), false);
+    assert.strictEqual(await hidden('#exportDxf'), false);
+    await click('#addThread');
+    assert.strictEqual(await cards(), 6);
+    assert((await warn()).includes('уже есть в готовом отверстии Г1'), 'резьба в центре должна ловить готовое отверстие: ' + await warn());
+    await opSet(5, 'x', '70');
+    await opSet(5, 'y', '45');
+    assert(await warnHidden(), 'после переноса резьбы остались предупреждения: ' + await warn());
+    let s = await summary();
+    assert(s.includes('6. Резьба: X 70  Y 45  Ø6  сквозное  [T3]'), s);
+    assert(s.includes('Метчик M6×1,0 (TOTIME TAJ) · Ø6 · шаг 1 · вылет 55 · держ. Ø45×65 — операций: 1'), s.split('\n').filter(l => l.includes('M6')).join('\n'));
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[5].querySelector(".op-name").textContent'), 'Резьба');
+    await opSet(5, 'toolId', 'tap-m10');
+    assert((await warn()).includes('Ø резьбы'), 'нет предупреждения о диаметре резьбы: ' + await warn());
+    await opSet(5, 'd', '10');
+    assert(await warnHidden(), 'предупреждение о резьбе не ушло: ' + await warn());
+    assert((await summary()).includes('Метчик M10×1,5'));
+
+    const exp = await evaluate(`(() => {
+      const M = window.ZagModel, E = window.ZagExport;
+      const st = M.defaultState();
+      const info = E.checkSTEP(st);
+      const stp = E.buildSTEP(st);
+      const dxf = E.dxfText(st);
+      return { ok: info.ok, errors: info.errors, skipped: info.skipped.length,
+        iso: stp.text.startsWith('ISO-10303-21;'), ends: stp.text.includes('END-ISO-10303-21;'),
+        dxfOk: dxf.text.includes('OPERATIONS') && dxf.text.trim().endsWith('EOF') };
+    })()`);
+    assert.strictEqual(exp.ok, true, 'checkSTEP: ' + exp.errors.join('; '));
+    assert.strictEqual(exp.skipped, 0, 'в примере не должно быть пропущенных элементов');
+    assert(exp.iso && exp.ends && exp.dxfOk);
+
+    const clicks = await evaluate(`(() => {
+      const origClick = HTMLAnchorElement.prototype.click;
+      const origAlert = window.alert;
+      let n = 0; const alerts = [];
+      HTMLAnchorElement.prototype.click = function(){ n++; };
+      window.alert = msg => alerts.push(String(msg));
+      try {
+        document.getElementById('exportStep').click();
+        document.getElementById('exportDxf').click();
+      } finally {
+        HTMLAnchorElement.prototype.click = origClick;
+        window.alert = origAlert;
+      }
+      return { n, alerts };
+    })()`);
+    assert.strictEqual(clicks.n, 2, 'экспорт должен инициировать 2 скачивания');
+    assert.deepStrictEqual(clicks.alerts, []);
+    await click('#preset');
+  });
+  await test('localStorage v4: пустой старт и состояние после перезагрузки', async () => {
+    await click('#removeStock');
+    await send('Page.reload');
+    await sleep(900);
+    assert.strictEqual(await hidden('#startHint'), false, 'пустой старт должен сохраниться');
+    assert.strictEqual(await hidden('#cardCoords'), true);
+    await click('#preset');
+    await setVal('wcs', 'G58', 'change');
+    await click('.shape-tiles .tile[data-shape="hex"]');
+    await setVal('ss', '44');
+    const beforeOps = await cards();
+    await send('Page.reload');
+    await sleep(900);
+    assert.strictEqual(await cards(), beforeOps);
+    const s = await summary();
+    assert(s.includes('Система координат: G58'));
+    assert(s.includes('шестигранник S44'));
+  });
+
+  await test('загрузка JSON старого формата через input', async () => {
+    const tmp = path.join(require('os').tmpdir(), 'zag-load-test.json');
+    fs.writeFileSync(tmp, JSON.stringify({
+      tool: 'zagotovka-3d',
+      stock: { x: 120, y: 80, z: 10 },
+      origin: { xy: 'center', z: 'bottom' },
+      activeWcs: 'G56',
+      holes: [{ x: 0, y: 0, d: 8.5, depth: 0, through: true }],
+      pockets: [{ x: 20, y: -10, w: 30, h: 20, depth: 3 }]
+    }), 'utf8');
+    await send('DOM.enable');
+    const doc = await send('DOM.getDocument', { depth: 1 });
+    const node = await send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#load' });
+    await send('DOM.setFileInputFiles', { nodeId: node.nodeId, files: [tmp] });
+    await sleep(500);
+    const s = await summary();
+    assert(s.includes('Заготовка: 120 × 80 × 10'), 'загрузка: ' + s.slice(0, 160));
+    assert(s.includes('Система координат: G56'));
+    assert(s.includes('центр заготовки'));
+    assert(s.includes('Готовые отверстия в заготовке: нет'));
+    assert.strictEqual(await cards(), 2, 'ожидалось 2 операции: ' + await cards());
+    assert.strictEqual(await shCards(), 0);
+    assert(!(await warnHidden()), 'ожидалось предупреждение о скруглении кармана');
+  });
+
+  await test('CAM: карточка, материал, генерация УП Fanuc и скачивание', async () => {
+    await click('#preset');
+    await sleep(100);
+    assert.strictEqual(await hidden('#cardCam'), false);
+    const opts = await evaluate('({ mats: [...document.querySelectorAll("#material option")].map(o => o.value), posts: [...document.querySelectorAll("#post option")].map(o => o.value) })');
+    assert(opts.mats.length >= 10 && opts.mats.includes('steel3') && opts.mats.includes('al6061') && opts.mats.includes('ss304'));
+    assert.deepStrictEqual(opts.posts, ['fanuc-0i-mf']);
+    assert.strictEqual(await hidden('#camMsg'), true);
+    assert.strictEqual(await hidden('#gcodePreview'), true);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true);
+
+    await click('#camGenerate');
+    assert.strictEqual(await hidden('#gcodePreview'), false);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), false);
+    const code = await text('#gcodePreview');
+    assert(code.includes('O0001 (ZAGOTOVKA 3D)'));
+    assert(code.includes('G21 G17 G40 G49 G80 G90 G94'));
+    assert(code.includes('T1 M6') && code.includes('T2 M6'));
+    assert(code.includes('G54 G0 X0.000 Y0.000'));
+    assert(code.includes('G98 G81 X18.000 Y18.000 Z-13.000 R2.000 F'));
+    assert(code.includes('M30'));
+    assert(!code.includes('M29'));
+    assert(!/\b[AB]\b/.test(code.replace(/\([^)]*\)/g, '')));
+    assert.strictEqual(await hidden('#camMsg'), false);
+    const msg = await text('#camMsg');
+    assert(msg.includes('врезание вертикальное'), 'должно быть предупреждение о врезании: ' + msg);
+    assert(!msg.includes('✖'));
+
+    /* смена материала сбрасывает устаревшую УП и меняет авторежимы */
+    const hintBefore = await evaluate('document.querySelector("#ops .op-card details.tune .tune-hint").textContent');
+    await setVal('material', 'al6061', 'change');
+    assert.strictEqual(await hidden('#gcodePreview'), true);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true);
+    const hintAfter = await evaluate('document.querySelector("#ops .op-card details.tune .tune-hint").textContent');
+    assert(hintBefore.includes('Ст3') && hintAfter.includes('Алюминий 6061'), hintBefore + ' / ' + hintAfter);
+    assert.notStrictEqual(hintBefore, hintAfter);
+    assert((await text('#camSum')).includes('Алюминий 6061'));
+    await click('#camGenerate');
+    const code2 = await text('#gcodePreview');
+    assert.notStrictEqual(code, code2);
+    assert(code2.includes('T1 M6'));
+
+    /* скачивание .nc через подменённый anchor */
+    const dl = await evaluate(`(() => {
+      const origClick = HTMLAnchorElement.prototype.click;
+      let name = null;
+      HTMLAnchorElement.prototype.click = function(){ name = this.download; };
+      try { document.getElementById('camDownload').click(); } finally { HTMLAnchorElement.prototype.click = origClick; }
+      return name;
+    })()`);
+    assert.strictEqual(dl, 'program.nc');
+    await setVal('material', 'steel3', 'change');
+  });
+
+  await test('CAM: новые операции (торцевание, паз, фаски) — карточки, сводка, УП', async () => {
+    await click('#preset');
+    await click('#clear');
+    assert.strictEqual(await cards(), 0);
+    await click('#addFace');
+    await click('#addSlot');
+    await click('#addChamferOuter');
+    await click('#addChamferHole');
+    assert.strictEqual(await cards(), 4);
+    const names = await evaluate('[...document.querySelectorAll("#ops .op-card .op-name")].map(e => e.textContent)');
+    assert.deepStrictEqual(names, ['Торцевание', 'Паз', 'Фаска цилиндра', 'Фаска отверстия']);
+    const sm = await summary();
+    assert(sm.includes('Торцевание'));
+    assert(sm.includes('Паз: Y 30'));
+    assert(sm.includes('Фаска цилиндра'));
+    assert(sm.includes('Фаска отверстия'));
+    /* паз по умолчанию по центру заготовки (Y=30), фаска отверстия — по готовому отверстию Г1 */
+    const vals = await evaluate('(() => { const cs = document.querySelectorAll("#ops .op-card"); return { slotY: cs[1].querySelector("[data-k=y]").value, chX: cs[3].querySelector("[data-k=x]").value, chD: cs[3].querySelector("[data-k=edgeD]").value }; })()');
+    assert.deepStrictEqual(vals, { slotY: '30', chX: '50', chD: '20' });
+    await click('#camGenerate');
+    const code = await text('#gcodePreview');
+    const msg = await text('#camMsg');
+    assert(!msg.includes('✖'), 'ошибки CAM: ' + msg);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), false);
+    assert(code.includes('(OP 1 FACE D63.00)'));
+    assert(code.includes('(OP 2 SLOT D10.00)'));
+    assert(code.includes('(OP 3 CHAMFER_OUTER D10.00)'));
+    assert(code.includes('(OP 4 CHAMFER_HOLE D10.00)'));
+    assert(code.includes('G0 X-36.500'), 'торцевание: заход от края заготовки');
+    assert(code.includes('G1 X136.500'), 'торцевание: проход на всю ширину');
+    assert(code.includes('G0 X-10.000 Y30.000'), 'паз: заход слева от заготовки');
+    assert(code.includes('G1 X110.000'), 'паз: проход слева направо');
+    /* на бруске наружная фаска идёт по контуру, дуги R10 — только у фаски отверстия Ø20 */
+    assert.strictEqual((code.match(/^G2 X.* R\d+\.\d{3}/gm) || []).length, 2, 'две дуги фаски отверстия');
+    assert(code.includes('R10.000'));
+    assert.strictEqual((code.match(/^T\d+ M6$/gm) || []).length, 2, 'торцевая T1 + концевая T2');
+    /* превью траектории отрисовано */
+    assert((await canvasInk('ctop')) > 25);
+    assert((await canvasInk('c3d')) > 25);
+  });
+
+  await test('CAM: прижимы — добавление, столкновение, удаление, подкладки', async () => {
+    await click('#preset');
+    await click('#clear');
+    await click('#addSlot');
+    await click('#addClamp');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#clamps .clamp-row").length'), 1);
+    await click('#camGenerate');
+    let msg = await text('#camMsg');
+    assert(!msg.includes('✖'), 'штатный прижим не должен мешать: ' + msg);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), false);
+    assert.strictEqual(await evaluate('document.querySelector("#clamps .clamp-row input[data-ck=x]").value'), '90');
+
+    /* переносим прижим на линию паза */
+    const setClamp = (k, v) => evaluate(`(() => { const el = document.querySelector('#clamps .clamp-row input[data-ck="${k}"]'); el.value = ${JSON.stringify(String(v))}; el.dispatchEvent(new Event('input', { bubbles: true })); return el.value; })()`);
+    await setClamp('x', 50);
+    await setClamp('y', 30);
+    await setClamp('zTop', 5);
+    assert.strictEqual(await hidden('#gcodePreview'), true, 'правка прижима должна сбрасывать УП');
+    await click('#camGenerate');
+    msg = await text('#camMsg');
+    assert(msg.includes('задевает прижим/оснастку №1'), 'ожидалась коллизия с прижимом: ' + msg);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true);
+    assert.strictEqual(await hidden('#gcodePreview'), false, 'превью с ошибкой показывается для разбора');
+
+    /* удаляем прижим */
+    await evaluate('document.querySelector("#clamps [data-cdel]").click()');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#clamps .clamp-row").length'), 0);
+    await click('#camGenerate');
+    msg = await text('#camMsg');
+    assert(!msg.includes('✖') && !msg.includes('прижим'), msg);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), false);
+
+    /* подкладки: высота и снятие */
+    await click('#addClamp');
+    await setVal('parallelH', '0');
+    await click('#camGenerate');
+    assert.strictEqual(await hidden('#gcodePreview'), false);
+    await setCheck('onParallels', false);
+    assert.strictEqual(await evaluate('document.getElementById("parallelH").disabled'), true);
+    assert.strictEqual(await hidden('#gcodePreview'), true);
+    await setCheck('onParallels', true);
+  });
+
+  await test('CAM: ручные S/F, глубина и число проходов; лимит F', async () => {
+    await click('#preset');
+    await click('#clear');
+    await click('#addSlot');
+    await opSet(0, 's', '1500');
+    await opSet(0, 'f', '300');
+    await opSet(0, 'ap', '2');
+    await opSet(0, 'passes', '2');
+    await click('#camGenerate');
+    let code = await text('#gcodePreview');
+    let msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    assert(code.includes('S1500 M3'));
+    assert(code.includes('F300.0'));
+    assert.strictEqual((code.match(/^G1 X110\.000/gm) || []).length, 2, 'два прохода паза');
+    /* ручной F выше лимита — ошибка */
+    await opSet(0, 'f', '9000');
+    await click('#camGenerate');
+    msg = await text('#camMsg');
+    assert(msg.includes('выше максимума 6000'), msg);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true);
+    await click('#preset');
+  });
+
+  await test('CAM: сквозное отверстие без подкладок — ошибка перебега', async () => {
+    await click('#preset');
+    await setCheck('onParallels', false);
+    await click('#camGenerate');
+    const msg = await text('#camMsg');
+    assert(msg.includes('перебег невозможен'), msg);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card .tname, #ops .op-card .tbadge")[0].textContent'), 'T1');
+    await click('#preset');
+  });
+
+  await test('CAM: лимиты станка редактируются и проверяются', async () => {
+    await click('#preset');
+    const ml = (k, v) => evaluate(`(() => { const el = document.querySelector('#machineLimits [data-ml="${k}"]'); el.value = ${JSON.stringify(String(v))}; el.dispatchEvent(new Event('input', { bubbles: true })); return el.value; })()`);
+    assert.strictEqual(await evaluate('document.querySelector("#machineLimits [data-ml=xMax]").value'), '');
+    assert.strictEqual(await evaluate('document.querySelector("#machineLimits [data-ml=xMax]").placeholder'), '1100');
+    await ml('xMax', '50');
+    await click('#camGenerate');
+    let msg = await text('#camMsg');
+    assert(msg.includes('выход за лимиты ходов'), msg);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true);
+    await ml('xMax', '');
+    /* предел оборотов: авто S упирается в лимит, а не превышает его */
+    await ml('sMax', '500');
+    await click('#camGenerate');
+    let code = await text('#gcodePreview');
+    msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    assert(code.includes('S500 M3'), 'S должна ограничиться 500');
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), false);
+    assert.deepStrictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).machine'), { sMax: 500 });
+    await click('#preset');
+    assert.deepStrictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).machine'), {});
+  });
+
+  await test('инструменты: карточка, форма своего инструмента, правка, удаление', async () => {
+    await click('#preset');
+    await sleep(150);
+    assert.strictEqual(await hidden('#cardTools'), false);
+    assert((await text('#toolsSum')).includes('2 в программе'));
+    assert.strictEqual(await evaluate('document.querySelectorAll("#toolsList .tool-row").length'), 2);
+    assert((await text('#toolsList')).includes('Сверло Ø8,5'));
+    assert((await text('#toolsList')).includes('Концевая фреза Ø8'));
+    assert((await text('#toolsList')).includes('H1 / D1'));
+
+    await click('#addTool');
+    assert.strictEqual(await hidden('#toolForm'), false);
+    const tfHidden = k => evaluate(`document.querySelector('#toolForm [data-tf="${k}"]').classList.contains('hidden')`);
+    /* тип: метчик — только шаг; фреза — R уголка и зубья */
+    await setVal('tfKind', 'tap', 'change');
+    assert.strictEqual(await tfHidden('rc'), true);
+    assert.strictEqual(await tfHidden('pitch'), false);
+    assert.strictEqual(await tfHidden('flutes'), true);
+    assert.strictEqual(await evaluate('document.getElementById("tfD").value'), '6');
+    await setVal('tfKind', 'endmill', 'change');
+    assert.strictEqual(await tfHidden('rc'), false);
+    assert.strictEqual(await tfHidden('pitch'), true);
+    assert.strictEqual(await tfHidden('flutes'), false);
+    /* невалидный диаметр — не добавляется */
+    await setVal('tfName', 'Фреза Ø12 R1 черновая', 'input');
+    await setVal('tfD', '0', 'input');
+    await click('#tfAdd');
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools.length'), 0);
+    assert.strictEqual(await hidden('#toolForm'), false);
+    /* корректный инструмент */
+    await setVal('tfD', '12', 'input');
+    await setVal('tfRc', '1', 'input');
+    await setVal('tfFlutes', '3', 'input');
+    await setVal('tfStick', '70', 'input');
+    await setVal('tfHd', '40', 'input');
+    await setVal('tfHl', '45', 'input');
+    await click('#tfAdd');
+    await sleep(150);
+    assert.strictEqual(await hidden('#toolForm'), true);
+    const tools = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools');
+    assert.deepStrictEqual(tools, [{ id: 'u1', kind: 'endmill', name: 'Фреза Ø12 R1 черновая', d: 12, flutes: 3, stickout: 70, holderD: 40, holderLen: 45, rc: 1 }]);
+    assert((await text('#toolsSum')).includes('своих 1'));
+    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit[open]") !== null'), true, 'новый инструмент раскрыт');
+    assert((await text('#toolsOwn')).includes('Фреза Ø12 R1 черновая'));
+
+    /* правка диаметра: значение применяется, details остаётся открытым */
+    const editTool = (k, v) => evaluate(`(() => { const inp = document.querySelector('#toolsOwn .tool-edit[data-tool-id="u1"] [data-uk="${k}"]'); inp.value = ${JSON.stringify(String(v))}; inp.dispatchEvent(new Event('change', { bubbles: true })); return inp.value; })()`);
+    await editTool('d', '12.5');
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools[0].d'), 12.5);
+    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit").open'), true);
+    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit [data-uk=d]").value'), '12.5');
+    /* невалидное значение возвращается */
+    await editTool('d', '0');
+    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit [data-uk=d]").value'), '12.5');
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools[0].d'), 12.5);
+    /* удаление неиспользуемого */
+    await evaluate('document.querySelector("#toolsOwn [data-tudel]").click()');
+    await sleep(100);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools.length'), 0);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#toolsOwn .tool-edit").length'), 0);
+  });
+
+  await test('свой инструмент в операции: выбор, УП, правка библиотеки, блокировка удаления', async () => {
+    await click('#preset');
+    await click('#clear');
+    await click('#addPocket');
+    await opSet(0, 'x', '25'); await opSet(0, 'y', '42');
+    await opSet(0, 'w', '30'); await opSet(0, 'h', '16'); await opSet(0, 'r', '6');
+    await click('#addTool');
+    await setVal('tfKind', 'endmill', 'change');
+    await setVal('tfName', 'Фреза Ø12 R1', 'input');
+    await setVal('tfD', '12', 'input'); await setVal('tfRc', '1', 'input'); await setVal('tfFlutes', '3', 'input');
+    await setVal('tfStick', '70', 'input'); await setVal('tfHd', '40', 'input'); await setVal('tfHl', '45', 'input');
+    await click('#tfAdd');
+    await sleep(120);
+    const opt = await evaluate('[...document.querySelectorAll("#ops .op-card select[data-k=toolId] option")].map(o => o.value)');
+    assert(opt.includes('u1'), 'нет своего инструмента в списке: ' + opt.join(','));
+    assert.strictEqual(await opSet(0, 'toolId', 'u1'), 'u1');
+    await sleep(120);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card .tbadge").textContent'), 'T1');
+    let meta = await evaluate('document.querySelector("#ops .op-card .tool-meta").textContent');
+    assert(meta.includes('T1') && meta.includes('Ø12') && meta.includes('вылет 70') && meta.includes('держ. Ø40×45'), meta);
+    let s = await summary();
+    assert(s.includes('Фреза Ø12 R1') && s.includes('Ø12') && s.includes('держ. Ø40×45'), s);
+    assert((await text('#toolsList')).includes('Фреза Ø12 R1'));
+    /* удалить используемый инструмент нельзя */
+    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn [data-tudel]").disabled'), true);
+
+    await click('#camGenerate');
+    await sleep(150);
+    let code = await text('#gcodePreview');
+    let msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    assert(code.includes('(OP 1 POCKET D12.00)'), code.slice(0, 400));
+    assert(code.includes('T1 M6'));
+    assert((await text('#toolsList')).includes('траектория: резание'), await text('#toolsList'));
+    assert((await text('#cardOps')).includes('Траектория: ходов'), 'нет статистики операции');
+    let dot = await evaluate('document.querySelector("#ops .op-card .op-dot").className');
+    assert(dot.includes('warn'), 'ожидалось предупреждение о врезании: ' + dot);
+
+    /* правка диаметра в библиотеке сбрасывает УП; при Ø16 и R5 карман невалиден — УП блокируется */
+    const editTool = (k, v) => evaluate(`(() => { const inp = document.querySelector('#toolsOwn .tool-edit[data-tool-id="u1"] [data-uk="${k}"]'); inp.value = ${JSON.stringify(String(v))}; inp.dispatchEvent(new Event('change', { bubbles: true })); return inp.value; })()`);
+    await editTool('d', '16');
+    await sleep(120);
+    assert.strictEqual(await hidden('#gcodePreview'), true);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).ops[0].toolId'), 'u1');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card").classList.contains("bad")'), true, 'карточка операции должна стать красной');
+    await click('#camGenerate');
+    await sleep(150);
+    msg = await text('#camMsg');
+    assert(msg.includes('меньше радиуса фрезы Ø16'), msg);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true);
+    assert.strictEqual(await hidden('#gcodePreview'), false);
+    /* вернули Ø12 — снова можно */
+    await editTool('d', '12');
+    await sleep(120);
+    await click('#camGenerate');
+    await sleep(150);
+    msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    code = await text('#gcodePreview');
+    assert(code.includes('(OP 1 POCKET D12.00)'));
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), false);
+
+    /* перезагрузка сохраняет библиотеку и назначение */
+    await send('Page.reload');
+    await sleep(900);
+    assert.deepStrictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools.map(t => t.id)'), ['u1']);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=toolId]").value'), 'u1');
+    meta = await evaluate('document.querySelector("#ops .op-card .tool-meta").textContent');
+    assert(meta.includes('Ø12'), meta);
+    await click('#preset');
+  });
+
+  await test('порядок операций: ↑ ↓ меняют порядок, номера T и смену инструмента в УП', async () => {
+    await click('#preset');
+    await click('#clear');
+    await click('#addHole');
+    await opSet(0, 'x', '20'); await opSet(0, 'y', '15');
+    await click('#addSlot');
+    await click('#addHole');
+    await opSet(2, 'x', '80'); await opSet(2, 'y', '45');
+    assert.strictEqual(await cards(), 3);
+    let badges = await evaluate('[...document.querySelectorAll("#ops .op-card .tbadge")].map(e => e.textContent)');
+    assert.deepStrictEqual(badges, ['T1', 'T2', 'T1']);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[0].querySelector("[data-up]").disabled'), true);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[2].querySelector("[data-down]").disabled'), true);
+    /* поднимаем паз на первое место */
+    await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("[data-up]").click()');
+    await sleep(150);
+    badges = await evaluate('[...document.querySelectorAll("#ops .op-card .tbadge")].map(e => e.textContent)');
+    assert.deepStrictEqual(badges, ['T1', 'T2', 'T2'], 'после перестановки паз стал T1: ' + badges.join(','));
+    const names = await evaluate('[...document.querySelectorAll("#ops .op-card .op-name")].map(e => e.textContent)');
+    assert.deepStrictEqual(names, ['Паз', 'Сверление', 'Сверление']);
+    const order = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).ops.map(o => o.type)');
+    assert.deepStrictEqual(order, ['slot', 'hole', 'hole']);
+    /* УП: паз первым (T1), затем сверление (T2) */
+    await click('#camGenerate');
+    await sleep(150);
+    const msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    const code = await text('#gcodePreview');
+    assert(code.includes('(OP 1 SLOT D10.00)'), code.slice(0, 300));
+    assert(code.includes('(OP 2 DRILL D8.50)'), code.slice(0, 500));
+    assert(code.indexOf('(OP 1 SLOT D10.00)') < code.indexOf('(OP 2 DRILL D8.50)'));
+    assert.strictEqual((code.match(/^T\d+ M6$/gm) || []).length, 2, 'две загрузки: паз T1, сверление T2');
+    await click('#preset');
+  });
+
+  await test('прогон траектории: пуск/пауза, шаг, скорость, слайдер, область', async () => {
+    await click('#preset');
+    await sleep(150);
+    assert.strictEqual(await hidden('#camStats'), true);
+    assert.strictEqual(await hidden('#replayBox'), true);
+    assert.strictEqual(await hidden('#camLegend'), true);
+    await click('#camGenerate');
+    await sleep(200);
+    assert.strictEqual(await hidden('#camStats'), false);
+    assert.strictEqual(await hidden('#replayBox'), false);
+    assert.strictEqual(await hidden('#camLegend'), false);
+    let info = await text('#replayInfo');
+    assert(info.includes('Вся программа') && info.includes('Оп 1') && info.includes('T1') && info.includes('ход 1/'), info);
+    const stats = await text('#camStats');
+    assert(stats.includes('УП рассчитана') && stats.includes('инструментов: 2') && stats.includes('смен инструмента: 2'), stats);
+    /* шаг вперёд/назад меняет ход */
+    await click('#replayNext');
+    const info2 = await text('#replayInfo');
+    assert.notStrictEqual(info, info2);
+    assert(info2.includes('ход 2/'), info2);
+    await click('#replayPrev');
+    assert.strictEqual(await text('#replayInfo'), info);
+
+    /* выбор операции: только карман */
+    await setVal('replayScope', '4', 'change');
+    await sleep(100);
+    info = await text('#replayInfo');
+    assert(info.startsWith('Оп 5 · Карман'), info);
+    assert(info.includes('T2 Ø8'), info);
+    assert(!info.includes('Вся программа'), info);
+
+    /* пуск → пауза */
+    await click('#replayPlay');
+    await sleep(380);
+    assert.strictEqual(await evaluate('document.getElementById("replayPlay").textContent'), '⏸ Пауза');
+    const moving = await text('#replayInfo');
+    assert.notStrictEqual(moving, info, 'во время прогона позиция должна меняться');
+    await click('#replayPlay');
+    const paused = await text('#replayInfo');
+    assert.strictEqual(await evaluate('document.getElementById("replayPlay").textContent'), '▶ Пуск');
+    await sleep(250);
+    assert.strictEqual(await text('#replayInfo'), paused, 'на паузе позиция не меняется');
+
+    /* слайдер */
+    await setVal('replayPos', '500', 'input');
+    await sleep(80);
+    const mid = await text('#replayInfo');
+    assert.notStrictEqual(mid, paused);
+    assert(mid.includes('ход '), mid);
+    assert.strictEqual(await evaluate('document.getElementById("replayPlay").textContent'), '▶ Пуск');
+
+    /* показ инструмента и скорость */
+    await setCheck('replayTool', false);
+    assert((await canvasInk('c3d')) > 25);
+    assert((await canvasInk('ctop')) > 25);
+    await setCheck('replayTool', true);
+    await setVal('replaySpeed', '4', 'change');
+    assert.strictEqual(await evaluate('document.getElementById("replaySpeed").value'), '4');
+    await setVal('replayScope', 'all', 'change');
+    await sleep(100);
+    assert((await text('#replayInfo')).includes('Вся программа'));
+    /* правка состояния сбрасывает прогон и УП */
+    await setVal('replayScope', '4', 'change');
+    await setVal('material', 'steel45', 'change');
+    assert.strictEqual(await hidden('#replayBox'), true);
+    assert.strictEqual(await hidden('#camStats'), true);
+    await setVal('material', 'steel3', 'change');
+    await click('#preset');
+  });
+
+  await test('CAM: жёсткое нарезание — M29 S… перед G84 только при включённой опции', async () => {
+    await click('#preset');
+    await click('#clear');
+    await click('#addHole');
+    await opSet(0, 'x', '20'); await opSet(0, 'y', '15'); await opSet(0, 'd', '5'); await opSet(0, 'toolId', 'drill-5');
+    await click('#addThread');
+    await opSet(1, 'x', '20'); await opSet(1, 'y', '15');
+    await click('#camGenerate');
+    await sleep(150);
+    let msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    let code = await text('#gcodePreview');
+    assert(code.includes('G98 G84 X20.000 Y15.000'), 'нет G84: ' + code.split('\n').filter(l => l.includes('G84')).join(' | '));
+    assert(!code.includes('M29'), 'по умолчанию M29 не должен выводиться (патрон с компенсацией)');
+    assert.strictEqual(await evaluate('document.getElementById("rigidTap").checked'), false);
+    /* включаем жёсткое нарезание в блоке лимитов станка */
+    await setCheck('rigidTap', true);
+    assert.strictEqual(await hidden('#gcodePreview'), true, 'смена настройки сбрасывает УП');
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).machine.tapRigid'), true);
+    await click('#camGenerate');
+    await sleep(150);
+    msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    code = await text('#gcodePreview');
+    const lines = code.split('\n');
+    const gi = lines.findIndex(l => l.startsWith('G98 G84 '));
+    assert(gi > 0 && lines[gi - 1].startsWith('M29 S'), 'перед G84 должен быть M29 S: ' + JSON.stringify(lines.slice(Math.max(0, gi - 3), gi + 1)));
+    assert.strictEqual(lines.filter(l => l.startsWith('M29 ')).length, 1);
+    /* выключаем — снова без M29 и без tapRigid в состоянии */
+    await setCheck('rigidTap', false);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).machine.tapRigid === undefined'), true);
+    await click('#camGenerate');
+    await sleep(120);
+    assert(!(await text('#gcodePreview')).includes('M29'));
+    await click('#preset');
+  });
+
+  await test('виды спереди/слева с новыми операциями не ломаются', async () => {
+    await click('#preset');
+    await click('#clear');
+    for (const id of ['#addFace', '#addSlot', '#addChamferOuter', '#addChamferHole']) await click(id);
+    await click('#camGenerate');
+    assert.strictEqual(await evaluate('document.getElementById("viewBtnLabel").textContent'), 'Вид сверху');
+    await click('#viewBtn'); await sleep(150);
+    assert.strictEqual(await evaluate('document.getElementById("viewBtnLabel").textContent'), 'Вид спереди');
+    assert((await canvasInk('ctop')) > 10);
+    await click('#viewBtn'); await sleep(150);
+    assert.strictEqual(await evaluate('document.getElementById("viewBtnLabel").textContent'), 'Вид слева');
+    assert((await canvasInk('ctop')) > 10);
+    await click('#viewBtn'); await sleep(150);
+    assert.strictEqual(await evaluate('document.getElementById("viewBtnLabel").textContent'), 'Вид сверху');
+    await click('#preset');
+  });
+
+  await test('нет JS-исключений за весь прогон', async () => {
+    assert.deepStrictEqual(exceptions, []);
+  });
+
+  console.log(passed + ' UI tests passed');
+  ws.close();
+  proc.kill();
+  await sleep(200);
+  process.exit(process.exitCode || 0);
+})().catch(e => { console.error(e); process.exit(1); });

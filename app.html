@@ -285,7 +285,9 @@
             <div class="fld"><label>S max, об/мин</label><input data-ml="sMax" type="number" min="100" step="100" aria-label="Максимальные обороты"></div>
             <div class="fld"><label>F max, мм/мин</label><input data-ml="fMax" type="number" min="10" step="100" aria-label="Максимальная подача"></div>
           </div>
+          <label class="chk" style="margin-top:8px"><input type="checkbox" id="rigidTap"> Жёсткое нарезание резьбы (M29 S… перед G84)</label>
           <div class="tune-hint">Ориентировочные значения для проверки ходов и режимов. Пустое поле — значение по умолчанию (подсказка в поле). Уточните по паспорту станка.</div>
+          <div class="tune-hint">M29 по умолчанию выключен: в комплекте VMC1160 патрон с осевой компенсацией (BT40-M3-M14), и пост-спека задаёт G84 без M29. Включайте только если на станке настроено жёсткое нарезание и нужен M29.</div>
         </details>
         <div class="subhead"><span>Оснастка и зажим</span></div>
         <label class="chk" style="margin-top:6px"><input type="checkbox" id="onParallels" checked> Деталь на подкладках</label>
@@ -378,6 +380,7 @@
 <script src="js/model.js"></script>
 <script src="js/views.js"></script>
 <script src="js/cam.js"></script>
+<script src="js/replay.js"></script>
 <script src="js/exporters.js"></script>
 <script src="js/app.js"></script>
 </body>

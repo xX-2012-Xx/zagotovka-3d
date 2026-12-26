@@ -14,7 +14,8 @@
     xyMargin: 5,       /* запас входа/выхода в XY */
     rClearance: 2,     /* R-плоскость выше верха заготовки */
     breakthrough: 1,   /* перебег сквозного отверстия */
-    rapidRate: 10000   /* скорость быстрых ходов для оценки времени, мм/мин */
+    rapidRate: 10000,  /* скорость быстрых ходов для оценки времени, мм/мин */
+    tapRigid: false    /* жёсткое нарезание: M29 S… перед G84 (по умолчанию выкл. — патрон с компенсацией) */
   };
 
   /* Марки материалов: стартовые ориентиры, проверять на станке. */
@@ -74,6 +75,7 @@
         }
       });
     }
+    out.tapRigid = !!(state && state.machine && state.machine.tapRigid === true);
     return out;
   }
 
@@ -210,6 +212,15 @@
     res.moves.push({ m: 'arc', dir, x: r3(x), y: r3(y), z: r3(z), r: r3(r), f: Math.round(f), kind: 'arc' });
   }
 
+  /* Число сегментов дуги: стрелка хорды не больше ARC_TOL, чтобы проверки коллизий не врали на больших радиусах. */
+  const ARC_TOL = 0.02;
+  function arcSegmentCount(r, sweep){
+    const rr = Math.max(1e-6, r);
+    let step = rr > ARC_TOL ? 2 * Math.acos(Math.max(-1, Math.min(1, 1 - ARC_TOL / rr))) : Math.PI / 8;
+    if(!(step > 1e-5)) step = Math.PI / 8;
+    return Math.max(8, Math.min(3600, Math.ceil(Math.abs(sweep) / step)));
+  }
+
   function runMoves(res, state, g, fi){
     let cur = null;
     let seq = 0;
@@ -234,7 +245,7 @@
           let a1 = Math.atan2(m.y - oy, m.x - ox);
           if(m.dir === 'G2'){ while(a1 >= a0) a1 -= Math.PI * 2; }
           else { while(a1 <= a0) a1 += Math.PI * 2; }
-          const n = 20;
+          const n = arcSegmentCount(m.r, a1 - a0);
           let prev = cur;
           for(let k = 1; k <= n; k++){
             const a = a0 + (a1 - a0) * k / n;
@@ -326,8 +337,11 @@
         if(hw < 0.05 || hh < 0.05) break;
         loops.push(M.roundedRectPoints(op.x, op.y, 2 * hw, 2 * hh, Math.max(0, rr - inset), 4));
       }
-      let first = loops[0] && loops[0][0];
-      if(!first) continue;
+      if(!loops.length) continue;
+      /* изнутри наружу; каждый контур — по часовой стрелке (попутное фрезерование с M3) */
+      loops.reverse();
+      loops.forEach(loop => { if(M.signedArea(loop) > 0) loop.reverse(); });
+      const first = loops[0][0];
       mvRapid(res, first.x, first.y, fi.safeZ);
       mvRapid(res, first.x, first.y, r3(zTop + MACHINE.rClearance));
       mvCut(res, first.x, first.y, z, fPlunge, 'plunge');
@@ -336,7 +350,9 @@
         for(let i = 1; i < loop.length; i++) mvCut(res, loop[i].x, loop[i].y, z, f);
         mvCut(res, loop[0].x, loop[0].y, z, f);
       });
-      mvRapid(res, first.x, first.y, fi.safeZ);
+      /* отвод строго вверх из последней точки (иначе на многоконтурном кармане был бы быстрый ход по XY внизу) */
+      const endPt = loops[loops.length - 1][0];
+      mvRapid(res, endPt.x, endPt.y, fi.safeZ);
     }
     res.note = `${M.fmt(op.w)}×${M.fmt(op.h)} R${M.fmt(rr)}, ${layers} прох.`;
     res.passesUsed = layers;
@@ -363,9 +379,13 @@
     }
     if(op.finish) layers.push({ z: r3(g.z1 - op.depth), finish: true });
 
+    const rPlane = r3(g.z1 + MACHINE.rClearance);
+    const fPlunge = Math.max(5, Math.round(f * 0.3));
     layers.forEach(layer => {
       mvRapid(res, xStart, ys[0], fi.safeZ);
-      mvRapid(res, xStart, ys[0], layer.z);
+      mvRapid(res, xStart, ys[0], rPlane);
+      /* на глубину слоя — только на пониженной подаче, в воздухе за краем заготовки (не G0) */
+      mvCut(res, xStart, ys[0], layer.z, fPlunge, 'plunge');
       let atStart = true;
       for(let k = 0; k < ys.length; k++){
         const y = ys[k];
@@ -390,10 +410,13 @@
     const y = op.y;
     const layers = layerCount(op.depth, res.ap, op.passes);
     const stepZ = op.depth / layers;
+    const rPlane = r3(g.z1 + MACHINE.rClearance);
+    const fPlunge = Math.max(5, Math.round(f * 0.3));
     for(let i = 1; i <= layers; i++){
       const z = r3(g.z1 - Math.min(op.depth, i * stepZ));
       mvRapid(res, xStart, y, fi.safeZ);
-      mvRapid(res, xStart, y, z);
+      mvRapid(res, xStart, y, rPlane);
+      mvCut(res, xStart, y, z, fPlunge, 'plunge');
       mvCut(res, xEnd, y, z, f);
       mvRapid(res, xEnd, y, fi.safeZ);
     }
@@ -404,6 +427,8 @@
   function genChamferOuter(res, state, g, fi){
     const op = res.op, R = res.toolR, f = res.f;
     const z = r3(g.z1 - op.depth);
+    const rPlane = r3(g.z1 + MACHINE.rClearance);
+    const fPlunge = Math.max(5, Math.round(f * 0.3));
     const out = stockOutline(g);
     if(!out){ res.errors.push('Не удалось построить наружный контур заготовки'); return; }
     if(out.circle){
@@ -411,7 +436,8 @@
       const r = c.r;
       const approachX = c.cx + r + R + MACHINE.xyMargin;
       mvRapid(res, approachX, c.cy, fi.safeZ);
-      mvRapid(res, approachX, c.cy, z);
+      mvRapid(res, approachX, c.cy, rPlane);
+      mvCut(res, approachX, c.cy, z, fPlunge, 'plunge');
       mvCut(res, c.cx + r, c.cy, z, f, 'lead');
       mvArc(res, 'G2', c.cx - r, c.cy, z, r, f);
       mvArc(res, 'G2', c.cx + r, c.cy, z, r, f);
@@ -444,7 +470,8 @@
         }
       }
       mvRapid(res, apx, apy, fi.safeZ);
-      mvRapid(res, apx, apy, z);
+      mvRapid(res, apx, apy, rPlane);
+      mvCut(res, apx, apy, z, fPlunge, 'plunge');
       mvCut(res, p0.x, p0.y, z, f, 'lead');
       for(let i = 1; i < pts.length; i++) mvCut(res, pts[i].x, pts[i].y, z, f);
       mvCut(res, p0.x, p0.y, z, f);
@@ -473,8 +500,11 @@
     const safeR = eR - R - 0.6; /* точка внутри отверстия, инструмент не касается стенок */
     const pSafeX = op.x + safeR, pSafeY = op.y;
     const x0 = op.x + eR, y0 = op.y;
+    const rPlane = r3(g.z1 + MACHINE.rClearance);
+    const fPlunge = Math.max(5, Math.round(f * 0.3));
     mvRapid(res, pSafeX, pSafeY, fi.safeZ);
-    mvRapid(res, pSafeX, pSafeY, z);
+    mvRapid(res, pSafeX, pSafeY, rPlane);
+    mvCut(res, pSafeX, pSafeY, z, fPlunge, 'plunge');
     mvCut(res, x0, y0, z, f, 'lead');
     mvArc(res, 'G2', op.x - eR, op.y, z, eR, f);
     mvArc(res, 'G2', x0, y0, z, eR, f);
@@ -609,6 +639,10 @@
       if(res.cycle){
         const c = res.cycle;
         const p0 = c.pts[0];
+        /* M29 — только если в профиле станка включено жёсткое нарезание; по умолчанию G84 с патроном-компенсатором */
+        if(c.code === 'G84' && state.machine && state.machine.tapRigid === true){
+          out(`M29 S${Math.round(res.s)}`);
+        }
         let block;
         if(c.code === 'G83'){
           block = `G98 G83 X${nc(p0.x)} Y${nc(p0.y)} Z${nc(c.z)} R${nc(c.r)} Q${nc(c.q)} F${fFmt(c.f)}`;

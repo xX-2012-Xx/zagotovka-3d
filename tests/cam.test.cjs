@@ -1,0 +1,709 @@
+const fs = require('fs');
+const path = require('path');
+const assert = require('assert');
+const root = process.argv[2] || path.join(__dirname, '..', 'js');
+global.window = global;
+eval(fs.readFileSync(path.join(root, 'tools.js'), 'utf8'));
+eval(fs.readFileSync(path.join(root, 'model.js'), 'utf8'));
+eval(fs.readFileSync(path.join(root, 'cam.js'), 'utf8'));
+const M = window.ZagModel;
+const C = window.ZagCam;
+
+let ok = 0;
+function t(name, fn){
+  try{ fn(); ok++; console.log('PASS', name); }
+  catch(e){ console.log('FAIL', name, '::', e.message); process.exitCode = 1; }
+}
+
+function cylState(dia, h){
+  const s = M.emptyState();
+  s.stock = M.newStock('cyl');
+  s.stock.dia = dia; s.stock.z = h;
+  s.origin = { xy: 'center', z: 'top' };
+  s.wcs = 'G54';
+  return s;
+}
+function boxState(x, y, z){
+  const s = M.emptyState();
+  s.stock = M.newStock('box');
+  s.stock.x = x; s.stock.y = y; s.stock.z = z;
+  s.origin = { xy: 'bl', z: 'top' };
+  s.wcs = 'G54';
+  return s;
+}
+const strip = code => code.split('\n').filter(l => l && !l.startsWith('('));
+
+t('emptyState: материал, пост, оснастка по умолчанию', () => {
+  const s = M.emptyState();
+  assert.strictEqual(s.material, 'steel3');
+  assert.strictEqual(s.post, 'fanuc-0i-mf');
+  assert.deepStrictEqual(s.fixture, { onParallels: true, parallelH: 10, clamps: [] });
+  const r = C.generate(s, 'fanuc-0i-mf');
+  assert.strictEqual(r.ok, false);
+  assert(r.errors[0].includes('Заготовка не создана'));
+});
+
+t('autoParams: сталь 3, сверло 8.5, метчик M6, торцевая 63, лимиты S/F', () => {
+  const s = boxState(100, 60, 12);
+  const a = C.autoParams(s, { type: 'hole', d: 8.5, toolId: 'drill-8.5', toolD: 8.5 });
+  assert(a.s > 0 && a.s % 10 === 0 && a.s <= C.MACHINE.sMax);
+  assert(Math.abs(a.f - Math.round(a.s * 0.10)) <= 1);
+  assert(a.q >= 0.5);
+  const th = C.autoParams(s, { type: 'thread', d: 6, toolId: 'tap-m6', toolD: 6 });
+  assert.strictEqual(th.f, Math.round(th.s * 1.0));
+  const fm = C.autoParams(s, { type: 'face', depth: 1, finishAllowance: 0.3, stepover: 0.75, toolId: 'face-63-eap', toolD: 63 });
+  assert(fm.s > 0 && fm.f > 0 && fm.ap > 0);
+  assert(fm.passes === 1);
+  const al = Object.assign({}, s, { material: 'alad31' });
+  const am = C.autoParams(al, { type: 'face', depth: 1, toolId: 'face-63-eap', toolD: 63 });
+  const am2 = C.autoParams(al, { type: 'slot', depth: 10, toolId: 'mill-6', toolD: 6 });
+  assert(am2.s <= C.MACHINE.sMax && am2.f <= C.MACHINE.fMax, 'F/S не должны превышать лимиты');
+  assert(am.s <= C.MACHINE.sMax && am.f <= C.MACHINE.fMax);
+});
+
+t('effectiveParams: ручные S/F/ap/passes важнее авто', () => {
+  const s = boxState(100, 60, 12);
+  const p = C.effectiveParams(s, { type: 'slot', depth: 5, toolId: 'mill-10', toolD: 10, s: 1234, f: 555, ap: 1.5, passes: 4 });
+  assert.strictEqual(p.s, 1234);
+  assert.strictEqual(p.f, 555);
+  assert.strictEqual(p.ap, 1.5);
+  assert.strictEqual(p.passes, 4);
+  const th = C.effectiveParams(s, { type: 'thread', d: 6, toolId: 'tap-m6', toolD: 6, s: 500, f: 999 });
+  assert.strictEqual(th.f, 500, 'для резьбы F = S × шаг, ручной F не используется');
+});
+
+t('normalizeOp: новые операции, значения по умолчанию и проверки', () => {
+  const f = M.normalizeOp({ type: 'face' });
+  assert.strictEqual(f.depth, 1);
+  assert.strictEqual(f.toolId, 'face-63-eap');
+  assert.strictEqual(f.finish, false);
+  assert.strictEqual(f.stepover, 0.75);
+  const sl = M.normalizeOp({ type: 'slot', y: 25 });
+  assert.strictEqual(sl.toolId, 'mill-10');
+  assert.strictEqual(sl.y, 25);
+  const co = M.normalizeOp({ type: 'chamfer_outer' });
+  assert.strictEqual(co.toolId, 'mill-10');
+  const ch = M.normalizeOp({ type: 'chamfer_hole', x: 10, y: 20, edgeD: 30 });
+  assert.strictEqual(ch.edgeD, 30);
+  assert.strictEqual(ch.toolId, 'mill-10');
+  assert.strictEqual(M.normalizeOp({ type: 'nonsense' }), null);
+
+  const s = boxState(100, 60, 12);
+  s.ops = [
+    M.normalizeOp({ type: 'face', depth: 2, finish: true, finishAllowance: 0.5 }),
+    M.normalizeOp({ type: 'slot', y: 30, depth: 4 }),
+    M.normalizeOp({ type: 'chamfer_outer', depth: 1 })
+  ];
+  const v = M.validate(s);
+  assert.deepStrictEqual(v.opIssues.map(a => a.length), [0, 0, 0], JSON.stringify(v.opIssues));
+  const sum = M.summary(s);
+  assert(sum.includes('Торцевание'));
+  assert(sum.includes('Паз: Y 30'));
+  assert(sum.includes('Фаска цилиндра'));
+});
+
+t('validate: ловит плохие параметры новых операций', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [M.normalizeOp({ type: 'slot', y: 61, depth: 4 })];
+  assert(M.validate(s).opIssues[0].some(x => x.includes('вне габарита')));
+  s.ops = [M.normalizeOp({ type: 'slot', y: 2, depth: 4, toolId: 'mill-10' })];
+  assert(M.validate(s).opIssues[0].some(x => x.includes('по ширине')));
+  s.ops = [M.normalizeOp({ type: 'face', depth: 2, finish: true, finishAllowance: 2 })];
+  assert(M.validate(s).opIssues[0].some(x => x.includes('Припуск')));
+  s.ops = [M.normalizeOp({ type: 'face', depth: 20 })];
+  assert(M.validate(s).opIssues[0].some(x => x.includes('больше высоты')));
+  s.ops = [M.normalizeOp({ type: 'chamfer_hole', x: 50, y: 30, edgeD: 8.5, toolId: 'mill-10' })];
+  assert(M.validate(s).opIssues[0].some(x => x.includes('не помещается')));
+  s.ops = [M.normalizeOp({ type: 'chamfer_hole', x: 110, y: 30, edgeD: 30 })];
+  assert(M.validate(s).opIssues[0].some(x => x.includes('выходит за габарит')));
+});
+
+t('default: валидная УП, старт/конец по post-spec, инструменты T1/T2', () => {
+  const s = M.defaultState();
+  const r = C.generate(s, 'fanuc-0i-mf');
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  const lines = r.code.split('\n');
+  assert.strictEqual(lines[0], '%');
+  assert(/^O\d{4} \(/.test(lines[1]));
+  assert(lines.includes('G21 G17 G40 G49 G80 G90 G94'));
+  assert(lines.includes('G91 G28 Z0'));
+  assert(lines.includes('G91 G28 X0 Y0'));
+  assert(lines.includes('G90'));
+  assert(lines.includes('T1 M6') && lines.includes('T2 M6'));
+  assert(lines.includes('G54 G0 X0.000 Y0.000'));
+  assert(lines.includes('G43 H1 Z5.000 M8') && lines.includes('G43 H2 Z5.000 M8'));
+  assert(lines.some(l => l.startsWith('G98 G81 X18.000 Y18.000 Z-13.000 R2.000 F')));
+  assert(lines.some(l => l.startsWith('G98 G81 X82.000 Y42.000')));
+  assert(lines.includes('M30'));
+  assert.strictEqual(lines[lines.length - 2], '%');
+  assert(!/\b[AB]\b/.test(r.code.replace(/\([^)]*\)/g, '')), 'нет осей A/B');
+  assert(!r.code.includes('M29'));
+  assert(!r.code.includes('G5.1') && !r.code.includes('G8.1'));
+  /* числа: координаты 3 знака, F 1 знак, десятичная точка всегда */
+  const words = r.code.replace(/\([^)]*\)/g, '').split('\n').filter(l => !/G28/.test(l)).join('\n').match(/[XYZRFQIF]\s?-?\d+(?:\.\d*)?/g) || [];
+  assert(words.length > 20);
+  words.forEach(w => {
+    const [, letter, num] = w.match(/([XYZRFQIS])\s*(-?\d+(?:\.\d*)?)/);
+    assert(num.includes('.'), 'нет точки: ' + w);
+    if(letter === 'F') assert(/^-?\d+\.\d$/.test(num), 'F не 1 знак: ' + w);
+    else if(letter !== 'S') assert(/^-?\d+\.\d{3}$/.test(num), 'координата не 3 знака: ' + w);
+  });
+  assert.strictEqual(r.preview.segments.length > 10, true);
+  assert.strictEqual(r.results.length, 5);
+  assert(r.results[0].tno !== r.results[4].tno);
+});
+
+t('face: зигзаг с подачей, чистовой проход, число проходов по глубине', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [Object.assign(M.normalizeOp({ type: 'face', depth: 2, finish: true, finishAllowance: 0.4, stepover: 0.75 }), { s: null, f: null, ap: null, passes: null })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  const mv = r.results[0].moves;
+  const cuts = mv.filter(m => m.m === 'cut');
+  const plunges = cuts.filter(m => m.kind === 'plunge');
+  const horiz = cuts.filter(m => m.kind === 'cut');
+  assert(cuts.length >= 6);
+  /* первый проход: 1-й слой (1.6) и чистовой (2.0) */
+  const zs = [...new Set(cuts.map(m => m.z))];
+  assert.deepStrictEqual(zs, [-1.6, -2]);
+  /* спуск на глубину — только G1 на пониженной подаче, в воздухе вне заготовки; G0 — не ниже R-плоскости (2 мм) */
+  const fPlunge = Math.max(5, Math.round(r.results[0].f * 0.3));
+  assert.strictEqual(plunges.length, 2, 'по одному врезанию на слой');
+  assert.deepStrictEqual(plunges.map(m => m.z), [-1.6, -2]);
+  plunges.forEach(m => {
+    assert.strictEqual(m.x, -36.5);
+    assert.strictEqual(m.y, 0);
+    assert.strictEqual(m.f, fPlunge);
+  });
+  assert(!mv.some(m => m.m === 'rapid' && m.z < 2 - 1e-6), 'G0 не опускается ниже R-плоскости');
+  const downs = mv.filter(m => m.m === 'rapid' && m.z < 5);
+  assert.strictEqual(downs.length, 2);
+  downs.forEach(m => { assert.strictEqual(m.z, 2); assert.strictEqual(m.x, -36.5); });
+  const firstRow = horiz.find(m => m.y === 0 && m.x === 136.5);
+  assert(firstRow && firstRow.z === -1.6 && firstRow.f === r.results[0].f, 'первый чистовой рез от края к краю');
+  /* горизонтальные строки на полную ширину */
+  const full = horiz.filter(m => Math.abs(m.x - 136.5) < 1e-6 || Math.abs(m.x + 36.5) < 1e-6);
+  assert(full.length >= 4);
+  /* в G-коде: G0 Z2, затем G1 вниз на пониженной подаче, затем рез на рабочей */
+  const code = strip(r.code);
+  assert(code.includes('G0 Z2.000'));
+  assert(code.some(l => l.startsWith('G1 Z-1.600 F' + fPlunge + '.0')));
+  assert(!code.some(l => l.startsWith('G0 Z-')), 'нет G0 сразу на глубину резания');
+});
+
+t('slot на цилиндре: слева от заготовки вниз, затем G1 слева направо, слои по глубине', () => {
+  const s = cylState(60, 30);
+  s.origin.z = 'bottom'; /* z0=0, z1=30 */
+  s.ops = [Object.assign(M.normalizeOp({ type: 'slot', y: 0, depth: 5, toolId: 'mill-10' }), { s: null, f: null, ap: 2, passes: null })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  const res = r.results[0];
+  const mv = res.moves;
+  assert(r.ok);
+  /* X старта = x0 - R - 5 = -30 - 5 - 5 = -40; финиш +40; z1=30, R-плоскость 32 */
+  const cuts = mv.filter(m => m.m === 'cut');
+  const plunges = cuts.filter(m => m.kind === 'plunge');
+  const horiz = cuts.filter(m => m.kind === 'cut');
+  assert.deepStrictEqual([...new Set(horiz.map(m => m.z))], [28.333, 26.667, 25]);
+  assert.strictEqual(plunges.length, 3);
+  assert.deepStrictEqual(plunges.map(m => m.z), [28.333, 26.667, 25]);
+  const fPlunge = Math.max(5, Math.round(res.f * 0.3));
+  plunges.forEach(m => {
+    assert.strictEqual(m.x, -40); assert.strictEqual(m.y, 0);
+    assert.strictEqual(m.f, fPlunge, 'врезание на пониженной подаче');
+  });
+  horiz.forEach(m => { assert.strictEqual(m.x, 40); assert.strictEqual(m.y, 0); assert.strictEqual(m.f, res.f); });
+  const down = mv.filter(m => m.m === 'rapid' && m.z < 35);
+  assert.strictEqual(down.length, 3);
+  down.forEach(m => { assert.strictEqual(m.z, 32, 'G0 только до R-плоскости'); assert.strictEqual(m.x, -40); assert.strictEqual(m.y, 0); });
+  /* в G-коде: старт слева, G0 до R-плоскости, G1 вниз на пониженной подаче, затем G1 X40 */
+  const code = strip(r.code);
+  const iX = code.findIndex(l => l === 'G0 X-40.000');
+  assert(iX >= 0, 'нет подхода слева');
+  assert(code.some(l => l === 'G0 Z32.000'), 'нет R-плоскости');
+  const iPlunge = code.findIndex(l => l.startsWith('G1 Z28.333 F'));
+  assert(iPlunge >= 0, 'нет врезания G1');
+  assert(code.slice(iPlunge + 1).some(l => l.startsWith('G1 X40.000')));
+  assert(!code.some(l => l.startsWith('G0 Z28.333')), 'не должно быть G0 на глубину');
+  assert.strictEqual(r.results[0].passesUsed, 3);
+});
+
+t('chamfer_outer на цилиндре: две дуги G2, полный оборот, по часовой', () => {
+  const s = cylState(60, 30);
+  s.ops = [Object.assign(M.normalizeOp({ type: 'chamfer_outer', depth: 1.5, toolId: 'mill-10' }), { s: null, f: null, ap: null, passes: null })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  const mv = r.results[0].moves;
+  const arcs = mv.filter(m => m.m === 'arc');
+  assert.strictEqual(arcs.length, 2);
+  assert.deepStrictEqual(arcs.map(a => a.dir), ['G2', 'G2']);
+  assert.deepStrictEqual(arcs.map(a => a.r), [30, 30]);
+  assert.deepStrictEqual(arcs.map(a => [a.x, a.y]), [[-30, 0], [30, 0]]);
+  const code = strip(r.code);
+  const g2 = code.filter(l => l.startsWith('G2 '));
+  assert.strictEqual(g2.length, 2);
+  assert(g2.every(l => / R30\.000\b/.test(l)));
+  /* подвод снаружи: быстрый вниз на X = 30 + 5 + 5 = 40 */
+  const down = mv.find(m => m.m === 'rapid' && m.z < 5);
+  assert.strictEqual(down.x, 40);
+  /* превью дуг: точки на окружности радиуса 30 */
+  const pts = r.preview.segments.filter(sg => !sg.rapid && sg.a.x <= 30.001 && sg.b.x <= 30.001);
+  assert(pts.length > 30);
+  pts.forEach(sg => {
+    assert(Math.abs(Math.hypot(sg.b.x, sg.b.y) - 30) < 1e-3, 'точка дуги не на радиусе 30: ' + JSON.stringify(sg.b));
+  });
+});
+
+t('chamfer_outer на бруске: линейный контур по часовой, без G2', () => {
+  const s = boxState(100, 60, 12);
+  s.stock.r = 10;
+  s.ops = [Object.assign(M.normalizeOp({ type: 'chamfer_outer', depth: 1, toolId: 'mill-10' }), { s: null, f: null, ap: null, passes: null })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  const mv = r.results[0].moves;
+  assert(!mv.some(m => m.m === 'arc'));
+  const cuts = mv.filter(m => m.m === 'cut');
+  assert(cuts.length > 8);
+  /* все резы на глубине -1 и не внутри заготовки глубже допуска */
+  const g = M.geom(s);
+  cuts.forEach(m => {
+    assert.strictEqual(m.z, -1);
+    const d = M.stockInsideDist(g, m.x, m.y);
+    assert(d < 0.2, 'резание внутри заготовки: ' + m.x + ',' + m.y + ' d=' + d);
+  });
+  /* обход контура по часовой: суммарная площадь знака (шнур) > 0 */
+  let a = 0;
+  const loop = cuts.slice(1); /* без подвода */
+  for(let i = 0; i < loop.length; i++){
+    const p = loop[i], q = loop[(i + 1) % loop.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  assert(a < 0, 'контур не по часовой стрелке: ' + a);
+});
+
+t('chamfer_hole: заход внутри отверстия, две G2, без отверстия — ошибка', () => {
+  const s = boxState(100, 60, 12);
+  s.stock.holes = [{ x: 50, y: 30, d: 30, depth: 0, through: true }];
+  s.ops = [Object.assign(M.normalizeOp({ type: 'chamfer_hole', x: 50, y: 30, edgeD: 30, depth: 1, toolId: 'mill-10' }), { s: null, f: null, ap: null, passes: null })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  const mv = r.results[0].moves;
+  const arcs = mv.filter(m => m.m === 'arc');
+  assert.strictEqual(arcs.length, 2);
+  assert.deepStrictEqual(arcs.map(a => a.dir), ['G2', 'G2']);
+  assert.deepStrictEqual(arcs.map(a => a.r), [15, 15]);
+  /* быстрый вниз — внутри отверстия: точка (50 + 15 - 5 - 0.6, 30) = (59.4, 30) */
+  const down = mv.find(m => m.m === 'rapid' && m.z < 5);
+  assert.strictEqual(down.x, 59.4);
+  assert.strictEqual(down.y, 30);
+  assert(Math.hypot(down.x - 50, down.y - 30) + 5 < 15, 'фреза должна целиком входить в отверстие');
+  /* без отверстия — ошибка (врезание в материал) */
+  const s2 = boxState(100, 60, 12);
+  s2.stock.holes = [];
+  s2.ops = [M.normalizeOp({ type: 'chamfer_hole', x: 50, y: 30, edgeD: 30, depth: 1, toolId: 'mill-10' })];
+  const r2 = C.generate(s2);
+  assert.strictEqual(r2.ok, false);
+  assert(r2.errors.some(e => e.includes('не найдено среди готовых')));
+  /* после сверления — можно */
+  s2.ops = [
+    M.normalizeOp({ type: 'hole', x: 50, y: 30, d: 30, depth: 0, through: true, toolId: 'custom', toolD: 30 }),
+    M.normalizeOp({ type: 'chamfer_hole', x: 50, y: 30, edgeD: 30, depth: 1, toolId: 'mill-10' })
+  ];
+  const r3 = C.generate(s2);
+  assert.strictEqual(r3.ok, true, JSON.stringify(r3.errors));
+});
+
+t('резьба: G84 без M29, F = S × шаг; без подготовленного отверстия — ошибка', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [M.normalizeOp({ type: 'thread', x: 20, y: 20, d: 6, depth: 10, through: false, toolId: 'tap-m6' })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('отверстие под резьбу Ø6')));
+  s.ops.unshift(M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 5, depth: 12, through: false, toolId: 'drill-5' }));
+  const r2 = C.generate(s);
+  assert.strictEqual(r2.ok, true, JSON.stringify(r2.errors));
+  const th = r2.results[1];
+  assert.strictEqual(th.cycle.code, 'G84');
+  assert.strictEqual(th.f, Math.round(th.s * 1.0));
+  const code = r2.code;
+  assert(!code.includes('M29'));
+  const line = code.split('\n').find(l => l.startsWith('G98 G84 '));
+  assert(line, 'нет кадра G84');
+  assert(line.includes('Z-10.000 R2.000 F' + th.f + '.0'));
+  /* сквозная резьба: перебег 1 мм ниже низа при подкладках 10 мм */
+  s.ops[0].through = true;
+  s.ops[0].depth = 0;
+  s.ops[1].through = true;
+  s.ops[1].depth = 0;
+  const r3 = C.generate(s);
+  assert.strictEqual(r3.ok, true, JSON.stringify(r3.errors));
+  assert.strictEqual(r3.results[1].cycle.z, -13);
+});
+
+t('G83 для глубокого отверстия с Q; ручной Q включает G83', () => {
+  const s = boxState(100, 60, 40);
+  s.ops = [M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5' })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert.strictEqual(r.results[0].cycle.code, 'G83');
+  const line = r.code.split('\n').find(l => l.includes('G98 G83'));
+  assert(line && /Q\d+\.\d{3}\b/.test(line), 'нет Q в G83: ' + line);
+  const s2 = boxState(100, 60, 12);
+  s2.ops = [Object.assign(M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 8.5, depth: 8, through: false, toolId: 'drill-8.5' }), { ap: 2 })];
+  const r2 = C.generate(s2);
+  assert.strictEqual(r2.results[0].cycle.code, 'G83');
+  assert.strictEqual(r2.results[0].cycle.q, 2);
+});
+
+t('сквозное отверстие: перебег 1 мм при подкладках; без подкладок — ошибка', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5' })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.results[0].cycle.z, -13);
+  assert.strictEqual(r.breakthrough, 1);
+  const s2 = JSON.parse(JSON.stringify(s));
+  s2.fixture.onParallels = false;
+  const r2 = C.generate(s2);
+  assert.strictEqual(r2.ok, false);
+  assert(r2.errors.some(e => e.includes('перебег невозможен')));
+});
+
+t('прижимы: касание ловится на отрезке (не только в концах), безопасный прижим не мешает', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [Object.assign(M.normalizeOp({ type: 'slot', y: 30, depth: 4, toolId: 'mill-10' }), { s: null, f: null, ap: null, passes: null })];
+  s.fixture.clamps = [{ x: 50, y: 30, w: 10, d: 10, zTop: 5 }];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('задевает прижим/оснастку №1')), JSON.stringify(r.errors));
+  /* прижим далеко в стороне */
+  s.fixture.clamps = [{ x: 50, y: 100, w: 10, d: 10, zTop: 5 }];
+  const r2 = C.generate(s);
+  assert.strictEqual(r2.ok, true, JSON.stringify(r2.errors));
+  /* прижим низкий: ниже дна паза — не мешает */
+  s.fixture.clamps = [{ x: 50, y: 30, w: 10, d: 10, zTop: -10 }];
+  const r3 = C.generate(s);
+  assert.strictEqual(r3.ok, true, JSON.stringify(r3.errors));
+  /* прижим высокий: безопасная высота поднимается выше него */
+  s.fixture.clamps = [{ x: 50, y: 100, w: 10, d: 10, zTop: 40 }];
+  const r4 = C.generate(s);
+  assert.strictEqual(r4.ok, true, JSON.stringify(r4.errors));
+  assert.strictEqual(r4.safeZ, 45);
+});
+
+t('лимиты ходов и максимумы S/F: ручной ввод вне лимитов — ошибка', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [Object.assign(M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 8.5, depth: 5, through: false, toolId: 'drill-8.5' }), { s: 20000, f: 99999 })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('выше максимума 12000')));
+  assert(r.errors.some(e => e.includes('выше максимума 6000')));
+  const big = boxState(3000, 60, 12);
+  big.ops = [M.normalizeOp({ type: 'hole', x: 2900, y: 20, d: 8.5, depth: 5, through: false, toolId: 'drill-8.5' })];
+  const rb = C.generate(big);
+  assert.strictEqual(rb.ok, false);
+  assert(rb.errors.some(e => e.includes('выход за лимиты ходов')));
+});
+
+t('лимиты станка из state.machine: переопределение и очистка', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 8.5, depth: 5, through: false, toolId: 'drill-8.5' })];
+  s.machine = { xMax: 15 };
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('выход за лимиты ходов')));
+  s.machine = { xMax: 50 };
+  assert.strictEqual(C.generate(s).ok, true);
+  assert.strictEqual(C.machineOf(s).xMax, 50);
+  assert.strictEqual(C.machineOf(s).xMin, -1100);
+  s.machine = { sMax: 500 };
+  assert.strictEqual(C.autoParams(s, s.ops[0]).s, 500, 'авто S упирается в лимит sMax');
+  const r2 = C.generate(s);
+  assert.strictEqual(r2.ok, true);
+  assert(r2.results[0].s <= 500);
+  const n = M.normalize({ stock: { x: 100, y: 60, z: 12 }, origin: { xy: 'bl' }, machine: { xMax: 50, sMax: -5, junk: 1, fMax: '700' } });
+  assert.deepStrictEqual(n.machine, { xMax: 50, fMax: 700 });
+  assert.deepStrictEqual(M.emptyState().machine, {});
+});
+
+t('pocket: слои по глубине, один инструмент — одна смена, повторное использование T', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [
+    Object.assign(M.normalizeOp({ type: 'pocket', x: 30, y: 30, w: 20, h: 12, r: 4, depth: 5, toolId: 'mill-8' }), { s: null, f: null, ap: 2.5, passes: null }),
+    Object.assign(M.normalizeOp({ type: 'slot', y: 15, depth: 3, toolId: 'mill-10' }), { s: null, f: null, ap: null, passes: null }),
+    Object.assign(M.normalizeOp({ type: 'slot', y: 45, depth: 3, toolId: 'mill-10' }), { s: null, f: null, ap: null, passes: null })
+  ];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  const zs = [...new Set(r.results[0].moves.filter(m => m.m === 'cut').map(m => m.z))];
+  assert.deepStrictEqual(zs, [-2.5, -5]);
+  const code = strip(r.code);
+  assert.strictEqual(code.filter(l => /^T\d+ M6$/.test(l)).length, 2, 'две смены инструмента');
+  assert.strictEqual(r.results[1].tno, r.results[2].tno);
+  assert(r.results[0].warnings.some(w => w.includes('врезание вертикальное')));
+});
+
+t('неизвестный тип операции пропускается с предупреждением, пустой список — каркас', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [{ type: 'contour', depth: 3 }];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert(r.warnings.some(w => w.includes('не поддерживается CAM')));
+  assert(r.results.length === 0);
+  const empty = boxState(100, 60, 12);
+  const re = C.generate(empty);
+  assert.strictEqual(re.ok, true);
+  assert(re.warnings.some(w => w.includes('Операций нет')));
+  assert(re.code.includes('M30'));
+  assert(!re.code.includes('T1 M6'));
+});
+
+t('неизвестный пост — ошибка', () => {
+  const s = boxState(100, 60, 12);
+  const r = C.generate(s, 'sinumerik');
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('Неизвестный пост')));
+});
+
+t('G-код default.nc: только допустимые слова, нет A/B/C, без G41/G42', () => {
+  const s = M.defaultState();
+  const r = C.generate(s);
+  const body = r.code.split('\n').filter(l => l && !l.startsWith('(') && !l.startsWith('O') && l !== '%');
+  const bare = r.code.replace(/\([^)]*\)/g, '');
+  assert(!/\b[ABC][-0-9.]/.test(bare), 'оси A/B/C не должны выводиться');
+  assert(!/G4[12]\b/.test(bare), 'G41/G42 не должны выводиться без коррекции');
+  assert(!/G5\.1|G8\.1|M29|G65/.test(bare));
+});
+
+t('библиотека инструмента: свои фрезы/метчики, нормализация, ссылки операций', () => {
+  const raw = M.normalize({
+    stock: { x: 100, y: 60, z: 12 }, origin: { xy: 'bl', z: 'top' },
+    tools: [
+      { id: 'u1', kind: 'endmill', name: 'Фреза Ø12 R1', d: 12, rc: 1, flutes: 3, stickout: 70, holderD: 40, holderLen: 45 },
+      { id: 'u7', kind: 'tap', d: 6, pitch: 1.0 },
+      { id: 'u1', kind: 'drill', d: 5 },
+      { id: 'bad', kind: 'nope', d: 5 }
+    ],
+    ops: [
+      { type: 'pocket', x: 50, y: 30, w: 30, h: 20, r: 5, depth: 4, toolId: 'u1' },
+      { type: 'thread', x: 20, y: 20, d: 6, depth: 10, through: false, toolId: 'u7' },
+      { type: 'hole', x: 10, y: 10, d: 5, depth: 5, through: false, toolId: 'u2' },
+      { type: 'slot', y: 30, depth: 3, toolId: 'u7' }
+    ]
+  });
+  assert.strictEqual(raw.tools.length, 3, 'некорректный тип отброшен, дубль id переименован');
+  assert.strictEqual(raw.tools[0].id, 'u1');
+  assert.strictEqual(raw.tools[0].rc, 1);
+  assert.strictEqual(raw.tools[0].stickout, 70);
+  assert.strictEqual(raw.tools[0].holderD, 40);
+  assert.strictEqual(raw.tools[1].id, 'u7');
+  assert.strictEqual(raw.tools[1].pitch, 1);
+  assert.strictEqual(raw.tools[1].name, 'Метчик Ø6');
+  assert.strictEqual(raw.tools[2].kind, 'drill');
+  assert.strictEqual(raw.tools[2].id, 'u2');
+  assert.strictEqual(raw.ops[0].toolId, 'u1');
+  assert.strictEqual(raw.ops[1].toolId, 'u7');
+  assert.strictEqual(raw.ops[2].toolId, 'u2');
+  assert.strictEqual(raw.ops[3].toolId, 'custom', 'метчик не годится для паза');
+  const t1 = M.toolFor(raw.ops[0], raw.tools);
+  assert.strictEqual(t1.key, 'lib:u1');
+  assert.strictEqual(t1.kind, 'endmill');
+  assert.strictEqual(t1.d, 12);
+  assert.strictEqual(t1.rc, 1);
+  assert.strictEqual(t1.name, 'Фреза Ø12 R1');
+  assert.strictEqual(t1.holderD, 40);
+  assert.strictEqual(t1.stickout, 70);
+  assert.strictEqual(t1.custom, true);
+  const p = M.toolPlan(raw);
+  assert.strictEqual(p.list.length, 4);
+  assert.strictEqual(p.list[0].tno, 1);
+  assert.strictEqual(p.list[0].key, 'lib:u1');
+  assert.strictEqual(p.list[1].key, 'lib:u7');
+  assert.strictEqual(p.list[2].key, 'lib:u2');
+  /* правка библиотеки меняет все операции с этим инструментом */
+  raw.tools[0].d = 14;
+  assert.strictEqual(M.toolFor(raw.ops[0], raw.tools).d, 14);
+  const v = M.validate(raw);
+  assert(v.opIssues[0].some(x => x.includes('Скругление')), JSON.stringify(v.opIssues[0]));
+  const sum = M.summary(raw);
+  assert(sum.includes('Фреза Ø12 R1') && sum.includes('Ø14') && sum.includes('держ. Ø40×45'));
+});
+
+t('CAM: свой инструмент в операции — диаметр, T, G-код и пересчёт после правки', () => {
+  const s = boxState(100, 60, 12);
+  s.tools = M.normalizeTools([
+    { id: 'u1', kind: 'endmill', name: 'Фреза Ø12 R1', d: 12, rc: 1, flutes: 3, stickout: 70, holderD: 40, holderLen: 45 },
+    { id: 'u2', kind: 'endmill', name: 'Фреза Ø12 R1 (дубль)', d: 12, rc: 1, flutes: 3, stickout: 70, holderD: 40, holderLen: 45 }
+  ]);
+  s.ops = [
+    M.normalizeOp({ type: 'pocket', x: 50, y: 30, w: 40, h: 24, r: 8, depth: 4, toolId: 'u1' }, s.tools),
+    M.normalizeOp({ type: 'slot', y: 12, depth: 3, toolId: 'u1' }, s.tools),
+    M.normalizeOp({ type: 'slot', y: 48, depth: 3, toolId: 'u2' }, s.tools)
+  ];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert.strictEqual(r.results[0].tool.id, 'u1');
+  assert.strictEqual(r.results[0].tno, 1);
+  assert.strictEqual(r.results[1].tno, 1, 'та же фреза — тот же T');
+  assert.strictEqual(r.results[2].tno, 2, 'другой инструмент с тем же Ø — отдельный T');
+  assert(r.code.includes('(OP 1 POCKET D12.00)'));
+  assert(!r.code.includes('D8.00'));
+  /* паз: xStart = x0 - R - 5 = 0 - 6 - 5 = -11 */
+  assert(r.results[1].moves.some(m => m.m === 'rapid' && m.x === -11), JSON.stringify(r.results[1].moves[0]));
+  assert.strictEqual((r.code.match(/^T\d+ M6$/gm) || []).length, 2);
+  /* изменили диаметр в библиотеке — поменялись глубина за проход и траектория */
+  const deepSlot = M.normalizeOp({ type: 'slot', y: 12, depth: 20, toolId: 'u1' }, s.tools);
+  const oldAp = C.autoParams(s, deepSlot).ap;
+  s.tools[0].d = 16;
+  const ap2 = C.autoParams(s, deepSlot).ap;
+  assert(ap2 > oldAp, 'глубина за проход должна вырасти с диаметром: ' + oldAp + ' → ' + ap2);
+  const r2 = C.generate(s);
+  assert.strictEqual(r2.ok, true, JSON.stringify(r2.errors));
+  assert(r2.code.includes('(OP 1 POCKET D16.00)'));
+  assert.strictEqual(r2.results[0].tool.d, 16);
+  assert(r2.results[1].moves.some(m => m.m === 'rapid' && m.x === -13));
+  /* свой метчик с шагом: F = S × шаг, T и G84 */
+  const s2 = boxState(100, 60, 12);
+  s2.tools = M.normalizeTools([{ id: 'u1', kind: 'tap', name: 'Метчик M6 спец', d: 6, pitch: 1.25 }]);
+  s2.ops = [
+    M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 5, depth: 12, through: false, toolId: 'drill-5' }),
+    M.normalizeOp({ type: 'thread', x: 20, y: 20, d: 6, depth: 8, through: false, toolId: 'u1' }, s2.tools)
+  ];
+  const r3 = C.generate(s2);
+  assert.strictEqual(r3.ok, true, JSON.stringify(r3.errors));
+  const th = r3.results[1];
+  assert.strictEqual(th.tool.key, 'lib:u1');
+  assert.strictEqual(th.tool.pitch, 1.25);
+  assert.strictEqual(th.f, Math.round(th.s * 1.25));
+  assert(r3.code.includes('G98 G84'));
+});
+
+t('CAM: статистика, статусы и разметка сегментов для прогона', () => {
+  const s = M.defaultState();
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.stats.ops, 5);
+  assert.strictEqual(r.stats.tools, 2);
+  assert.strictEqual(r.stats.toolChanges, 1);
+  assert.strictEqual(r.stats.toolLoads, 2);
+  assert(r.stats.cutting > 0 && r.stats.rapid > 0 && r.stats.time > 0);
+  assert(Math.abs(r.stats.time - r.results.reduce((a, x) => a + x.stats.time, 0)) < 0.06);
+  r.results.forEach(res => {
+    assert(res.stats && res.stats.cutLen >= 0 && res.stats.time >= 0);
+    assert(['ok', 'warn', 'error'].includes(res.status));
+    assert(res.moveCount >= 2, 'ходов: ' + res.moveCount);
+  });
+  assert.strictEqual(r.results[0].status, 'ok');
+  assert.strictEqual(r.results[4].status, 'warn');
+  assert(r.results[4].checkWarnings.some(w => w.includes('врезание вертикальное')));
+  const kinds = new Set(r.preview.segments.map(x => x.kind));
+  assert(kinds.has('rapid') && kinds.has('cycle') && kinds.has('plunge') && kinds.has('cut'));
+  r.preview.segments.forEach(seg => {
+    assert(typeof seg.op === 'number' && typeof seg.seq === 'number' && typeof seg.kind === 'string');
+    assert(seg.op === r.results.find(x => x.index === seg.op).index);
+  });
+  r.preview.points.forEach(p => assert(typeof p.op === 'number'));
+  assert.strictEqual(r.results[0].tool.holderD, 40);
+  assert.strictEqual(r.results[4].tool.stickout, 60);
+  /* ошибка попадает в checkErrors операции */
+  const bad = JSON.parse(JSON.stringify(s));
+  bad.ops[4].f = 99999;
+  const rb = C.generate(bad);
+  assert.strictEqual(rb.ok, false);
+  const res5 = rb.results.find(x => x.index === 4);
+  assert.strictEqual(res5.status, 'error');
+  assert(res5.checkErrors.some(e => e.includes('выше максимума')));
+});
+
+t('CAM: типы ходов фасок (arc/lead), счётчик ходов и две дуги = два хода', () => {
+  const s = cylState(60, 30);
+  s.stock.holes = [{ x: 0, y: 0, d: 30, depth: 0, through: true }];
+  s.ops = [
+    M.normalizeOp({ type: 'chamfer_outer', depth: 1, toolId: 'mill-10' }),
+    M.normalizeOp({ type: 'chamfer_hole', x: 0, y: 0, edgeD: 30, depth: 1, toolId: 'mill-10' })
+  ];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  [0, 1].forEach(i => {
+    const k = new Set(r.results[i].segments.map(x => x.kind));
+    assert(k.has('arc') && k.has('lead') && k.has('rapid'), [...k].join(','));
+  });
+  const arcs = r.results[0].segments.filter(x => x.kind === 'arc');
+  assert(arcs.length > 40, 'адаптивное разбиение дуг: ' + arcs.length);
+  assert.strictEqual(new Set(arcs.map(x => x.seq)).size, 2, 'две дуги — два хода');
+  /* стрелка хорды не больше 0.02 мм на каждом микросегменте дуги */
+  const bySeq = new Map();
+  arcs.forEach(a => { if(!bySeq.has(a.seq)) bySeq.set(a.seq, []); bySeq.get(a.seq).push(a); });
+  bySeq.forEach(list => {
+    list.forEach(a => {
+      const chord = Math.hypot(a.b.x - a.a.x, a.b.y - a.a.y);
+      const sag = 30 - Math.sqrt(Math.max(0, 30 * 30 - (chord / 2) * (chord / 2)));
+      assert(sag <= 0.0205, 'стрелка хорды ' + sag + ' больше допуска');
+    });
+  });
+  assert.strictEqual(r.results[0].moveCount, 8, 'подвод на Zsafe, G0 до R-плоскости, G1 врезание, вход, 2 дуги, выход, подъём');
+});
+
+t('карман: изнутри наружу, по часовой, отвод вертикальный (многоконтурный)', () => {
+  const s = boxState(100, 60, 12);
+  s.stock.holes = [];
+  s.ops = [Object.assign(M.normalizeOp({ type: 'pocket', x: 50, y: 30, w: 40, h: 30, r: 4, depth: 4, toolId: 'mill-8' }), { s: null, f: null, ap: null, passes: null })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  const res = r.results[0];
+  const mv = res.moves;
+  /* слой 1 (z=-2): врезание, затем 3 контура по 4 точки (12.8×2.8, 22.4×12.4, 32×22) */
+  const cuts = mv.filter(m => Math.abs(m.z + 2) < 1e-6 && m.m === 'cut');
+  assert.strictEqual(cuts[0].kind, 'plunge', 'сначала вертикальное врезание');
+  assert.strictEqual(cuts[0].f, Math.max(5, Math.round(res.f * 0.3)));
+  const plunge = cuts[0];
+  /* врезание — во внутреннем контуре: полуоси 6.4 и 1.4 */
+  assert(Math.abs(plunge.x - 50) <= 6.4 + 1e-6 && Math.abs(plunge.y - 30) <= 1.4 + 1e-6,
+    'врезание не во внутреннем контуре: ' + plunge.x + ',' + plunge.y);
+  /* первые 4 реза после врезания замыкают внутренний контур по часовой стрелке */
+  const pts = [{ x: plunge.x, y: plunge.y }];
+  for(let i = 1; i <= 4; i++) pts.push({ x: cuts[i].x, y: cuts[i].y });
+  assert(Math.abs(pts[0].x - pts[4].x) < 1e-6 && Math.abs(pts[0].y - pts[4].y) < 1e-6, 'контур должен замкнуться');
+  assert(M.signedArea(pts.slice(0, 4)) < -1, 'внутренний контур должен идти по часовой стрелке: ' + M.signedArea(pts.slice(0, 4)));
+  const maxInner = Math.max(...pts.slice(0, 4).map(p => Math.hypot(p.x - 50, p.y - 30)));
+  assert(maxInner < 7, 'внутренний контур слишком большой: ' + maxInner);
+  /* переход на следующий контур — дальше от центра (изнутри наружу) */
+  const next = cuts[5];
+  const dNext = Math.hypot(next.x - 50, next.y - 30);
+  assert(dNext > maxInner, 'контуры должны идти изнутри наружу: ' + dNext + ' vs ' + maxInner);
+  /* отвод после слоя — строго вертикальный из точки последнего (внешнего) контура: (34, 19) */
+  const ri = mv.findIndex((m, i) => i > 0 && m.m === 'rapid' && m.z === 5 && Math.abs(m.x - 34) < 1e-6 && Math.abs(m.y - 19) < 1e-6);
+  assert(ri > 0, 'нет отвода из внешнего контура');
+  const prev = mv[ri - 1];
+  assert(Math.abs(prev.x - mv[ri].x) < 1e-6 && Math.abs(prev.y - mv[ri].y) < 1e-6, 'отвод должен быть вертикальным');
+  assert.deepStrictEqual(res.checkErrors, []);
+  assert(!r.code.split('\n').some(l => /^G0 X.*Z-/.test(l)), 'нет G0 по XY одновременно с уходом вниз');
+  assert(r.warnings.some(w => w.includes('врезание вертикальное')));
+});
+
+t('резьба: M29 только при включённом жёстком нарезании (tapRigid)', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [
+    M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 5, depth: 12, through: false, toolId: 'drill-5' }),
+    M.normalizeOp({ type: 'thread', x: 20, y: 20, d: 6, depth: 8, through: false, toolId: 'tap-m6' })
+  ];
+  const off = C.generate(s);
+  assert.strictEqual(off.ok, true, JSON.stringify(off.errors));
+  assert(!off.code.includes('M29'), 'по умолчанию M29 не выводится (патрон с компенсацией)');
+  assert.strictEqual(off.stats.tools, 2);
+  s.machine = { tapRigid: true };
+  assert.strictEqual(C.machineOf(s).tapRigid, true);
+  const on = C.generate(s);
+  assert.strictEqual(on.ok, true, JSON.stringify(on.errors));
+  const lines = on.code.split('\n');
+  const i = lines.findIndex(l => l.startsWith('G98 G84 '));
+  assert(i > 0, 'нет кадра G84');
+  assert.strictEqual(lines[i - 1], `M29 S${Math.round(on.results[1].s)}`);
+  assert.strictEqual((on.code.match(/M29/g) || []).length, 1);
+  /* настройка сохраняется в machine и нормализуется */
+  const n = M.normalize({ stock: { x: 100, y: 60, z: 12 }, origin: { xy: 'bl' }, machine: { tapRigid: true, xMax: 50 } });
+  assert.deepStrictEqual(n.machine, { xMax: 50, tapRigid: true });
+  assert(!M.normalize({ stock: { x: 100, y: 60, z: 12 }, machine: { tapRigid: false } }).machine.tapRigid);
+});
+
+console.log(ok + ' tests passed');

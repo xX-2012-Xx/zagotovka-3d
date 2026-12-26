@@ -1,0 +1,11 @@
+{
+  "name": "zagotovka-3d",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Локальный CAM-конструктор для VMC1160 / Fanuc 0i-MF Plus: заготовка, операции, инструмент, траектории, G-код. Работает из браузера по file://",
+  "scripts": {
+    "test": "node tests/run.cjs",
+    "test:ui": "node tests/run.cjs --ui",
+    "test:all": "node tests/run.cjs --all"
+  }
+}

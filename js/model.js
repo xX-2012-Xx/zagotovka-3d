@@ -150,6 +150,7 @@
         out[k] = v;
       }
     });
+    if(m.tapRigid === true) out.tapRigid = true;
     return out;
   }
 
