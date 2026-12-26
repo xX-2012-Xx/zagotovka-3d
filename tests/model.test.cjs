@@ -298,7 +298,8 @@ t('normalize invalid tool ids / shape hex / origin', () => {
 });
 
 t('резьба: метчики, нормализация, проверки', () => {
-  assert.strictEqual(window.ZagTools.listFor('thread').length, 6);
+  /* 6 метчиков по акту (M4–M14) + 4 типовых (M3, M5, M16, M20) */
+  assert.strictEqual(window.ZagTools.listFor('thread').length, 10);
   const op = M.normalizeOp({ type:'thread', x:70, y:45, d:6, depth:12, through:false, toolId:'tap-m6' });
   assert.strictEqual(op.type, 'thread');
   assert.strictEqual(op.toolId, 'tap-m6');
@@ -426,6 +427,55 @@ t('элементы заготовки: выступы и вырезы — но�
   assert(v.opIssues[4].some(m => m.includes('задевает выступ заготовки В1')), JSON.stringify(v.opIssues[4]));
   assert(v.opIssues[5].some(m => m.includes('задевает выступ заготовки В1')), JSON.stringify(v.opIssues[5]));
   assert(v.opIssues[6].some(m => m.includes('задевает выступ заготовки В1')), JSON.stringify(v.opIssues[6]));
+});
+
+t('каталог инструмента: расширен, источники, фасочные фрезы, резьбофрезы', () => {
+  const T = window.ZagTools;
+  assert.strictEqual(T.CATALOG.length, 58);
+  const act = T.CATALOG.filter(t => !t.src || t.src === 'act');
+  const typ = T.CATALOG.filter(t => t.src === 'typical');
+  const stock = T.CATALOG.filter(t => t.src === 'stock');
+  assert.deepStrictEqual([act.length, typ.length, stock.length], [26, 27, 5]);
+  assert.strictEqual(new Set(T.CATALOG.map(t => t.id)).size, T.CATALOG.length, 'id уникальны');
+  ['eap300r-16','eap300r-20','mill-3','mill-4','mill-5','mill-25','drill-2.5','drill-4.2','tap-m3','tap-m16','chamfer-10-90','threadmill-m6']
+    .forEach(id => assert(T.byId[id], 'нет в каталоге: ' + id));
+  assert.strictEqual(T.byId['eap300r-16'].flutes, 2);
+  assert.strictEqual(T.byId['eap300r-16'].code, 'EAP300R-C16-16-120L-2T');
+  assert.strictEqual(T.sourceLabel(T.byId['mill-10']), '');
+  assert.strictEqual(T.sourceLabel(T.byId['mill-3']), 'типовой · проверить');
+  assert.strictEqual(T.sourceLabel(T.byId['threadmill-m6']), 'склад · не закреплён');
+  assert.strictEqual(T.sourceShort(T.byId['mill-10']), 'по акту');
+  assert.strictEqual(T.sourceShort(T.byId['drill-4.2']), 'типовой');
+  assert.strictEqual(T.sourceShort(T.byId['threadmill-m6']), 'склад');
+  const tm = T.byId['threadmill-m6'];
+  assert.strictEqual(tm.d, 4.8);
+  assert.strictEqual(tm.pitch, 1.0);
+  assert(tm.code.includes('D3MT060480D13-1.00ISO'), tm.code);
+  assert.strictEqual(T.byId['threadmill-m12'].d, 11.6);
+  /* фасочные фрезы допустимы для фасок, но не для кармана/паза/ступени */
+  assert(T.kindsFor('chamfer_hole').includes('chamfer') && T.kindsFor('chamfer_outer').includes('chamfer'));
+  assert(!T.kindsFor('pocket').includes('chamfer') && !T.kindsFor('step').includes('chamfer') && !T.kindsFor('slot').includes('chamfer'));
+  /* резьбофрезы пока не участвуют в операциях */
+  assert(!T.kindsFor('thread').includes('threadmill'));
+  assert.strictEqual(T.listFor('thread').length, 10);
+  assert(!T.USER_KINDS.includes('threadmill') && T.USER_KINDS.includes('chamfer'));
+  /* свой инструмент типа «фасочная фреза» нормализуется и работает в фаске */
+  const s = M.defaultState(); s.ops = [];
+  s.tools = M.normalizeTools([{ id:'u1', kind:'chamfer', name:'Фасочная Ø10 своя', d:10, flutes:2, stickout:55, holderD:42, holderLen:50 }]);
+  assert.strictEqual(s.tools[0].kind, 'chamfer');
+  assert.strictEqual(s.tools[0].flutes, 2);
+  const op = M.normalizeOp({ type:'chamfer_hole', x:50, y:30, edgeD:20, depth:1, toolId:'u1' }, s.tools);
+  assert.strictEqual(op.toolId, 'u1');
+  const tf = M.toolFor(op, s.tools);
+  assert.strictEqual(tf.kind, 'chamfer');
+  assert.strictEqual(tf.library, true);
+  const chOp = M.normalizeOp({ type:'chamfer_hole', x:50, y:30, edgeD:20, depth:1, toolId:'chamfer-10-90' });
+  assert.strictEqual(chOp.toolId, 'chamfer-10-90');
+  assert.strictEqual(M.normalizeOp({ type:'chamfer_hole', x:50, y:30, edgeD:20, depth:1, toolId:'threadmill-m6' }).toolId, 'custom');
+  assert.strictEqual(M.normalizeOp({ type:'pocket', x:50, y:30, w:30, h:20, r:5, depth:3, toolId:'chamfer-10-90' }).toolId, 'custom');
+  const catT = M.toolFor(M.normalizeOp({ type:'hole', x:20, y:20, d:4.2, through:true, toolId:'drill-4.2' }));
+  assert.strictEqual(catT.src, 'typical');
+  assert.strictEqual(T.sourceLabel(catT), 'типовой · проверить');
 });
 
 console.log(ok + ' tests passed');

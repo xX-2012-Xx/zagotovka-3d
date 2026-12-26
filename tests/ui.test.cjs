@@ -1280,8 +1280,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("select[data-k=holeRef]").value'), 'op:0');
     assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("[data-k=pilotD]").value'), '5');
     assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("[data-k=stepD]").value'), '10');
-    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("select[data-k=toolId]").value'), 'custom');
-    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("[data-k=toolD]").value'), '4');
+    /* теперь в каталоге есть типовая концевая Ø4: она проходит в отверстие Ø5 с зазором 1 мм */
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("select[data-k=toolId]").value'), 'mill-4');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("[data-k=toolD]") === null'), true);
     await click('#camGenerate');
     await sleep(150);
     msg = await text('#camMsg');
@@ -1607,6 +1608,57 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await hidden('#faceMenu'), false);
     await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))'); await sleep(100);
     assert.strictEqual(await hidden('#faceMenu'), true);
+    await click('#preset');
+  });
+
+  await test('расширенный каталог: состав, источники, фасочная фреза в фаске, «+ Инструмент»', async () => {
+    await click('#preset'); await click('#clear'); await sleep(120);
+    /* блок каталога в карточке «Инструменты» */
+    assert.strictEqual(await hidden('#catalogBox'), false);
+    const sum = await text('#catalogSum');
+    assert(sum.includes('58 шт.') && sum.includes('по акту 26') && sum.includes('типовые 27') && sum.includes('склад 5'), sum);
+    await evaluate('document.getElementById("catalogBox").open = true');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#catalogList .cat-row").length'), 58);
+    assert((await text('#catalogList')).includes('D3MT060480D13-1.00ISO BR205'));
+    assert((await evaluate('document.querySelector("#catalogList [data-cat=\\"threadmill-m6\\"] .cat-note").textContent')).includes('не поддерживается'));
+    assert((await text('#catalogList')).includes('Концевая корпусная Ø16 EAP300R'));
+    /* выбор инструмента сверления: типовое сверло с пометкой */
+    await click('#addHole'); await sleep(120);
+    const holeOpts = await evaluate('[...document.querySelectorAll("#ops .op-card select[data-k=toolId] option")].map(o => o.textContent)');
+    assert(holeOpts.some(o => o.includes('Сверло Ø4,2') && o.includes('типовой · проверить')), holeOpts.slice(0, 5).join(' | '));
+    /* фасочная фреза в списке фаски отверстия и УП с ней */
+    await click('#clear'); await sleep(80);
+    await click('#addChamferHole'); await sleep(150);
+    const chOpts = await evaluate('[...document.querySelectorAll("#ops .op-card select[data-k=toolId] option")].map(o => ({ v: o.value, t: o.textContent }))');
+    assert(chOpts.some(o => o.v === 'chamfer-10-90' && o.t.includes('Фасочная фреза Ø10 90°') && o.t.includes('типовой · проверить')), JSON.stringify(chOpts.slice(0, 3)));
+    assert(!chOpts.some(o => o.v.includes('threadmill')), 'резьбофрезы не в выборе инструмента');
+    await opSet(0, 'toolId', 'chamfer-10-90'); await sleep(120);
+    await click('#camGenerate'); await sleep(220);
+    const msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    const code = await text('#gcodePreview');
+    assert(code.includes('(OP 1 CHAMFER_HOLE D10.00)'), code.slice(0, 300));
+    const toolsTxt = await text('#toolsList');
+    assert(toolsTxt.includes('Фасочная фреза Ø10 90°') && toolsTxt.includes('типовой · проверить'), toolsTxt.slice(0, 400));
+    /* + Инструмент: тип «Фасочная фреза» есть в форме, свой инструмент создаётся */
+    const tfKinds = await evaluate('[...document.querySelectorAll("#tfKind option")].map(o => o.value)');
+    assert(tfKinds.includes('chamfer') && !tfKinds.includes('threadmill'), tfKinds.join(','));
+    await click('#addTool');
+    await setVal('tfKind', 'chamfer', 'change'); await sleep(120);
+    await setVal('tfName', 'Фасочная Ø12 своя', 'input'); await setVal('tfD', '12', 'input');
+    await click('#tfAdd'); await sleep(180);
+    const st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.tools.length, 1);
+    assert.strictEqual(st.tools[0].kind, 'chamfer');
+    assert.strictEqual(st.tools[0].flutes, 2);
+    assert.strictEqual(st.tools[0].rc, undefined);
+    /* свой фасочный инструмент появился в списке фаски и принимается операцией */
+    await opSet(0, 'toolId', 'u1'); await sleep(150);
+    await click('#camGenerate'); await sleep(220);
+    const msg2 = await text('#camMsg');
+    assert(!msg2.includes('✖'), msg2);
+    assert((await text('#gcodePreview')).includes('(OP 1 CHAMFER_HOLE D12.00)'));
+    await evaluate('document.getElementById("catalogBox").open = false');
     await click('#preset');
   });
 

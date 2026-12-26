@@ -3,19 +3,23 @@
   'use strict';
 
   const KIND_META = {
-    drill:    { label: 'Сверло',         short: 'сверло',   rc: false, pitch: false },
-    tap:      { label: 'Метчик',         short: 'метчик',   rc: false, pitch: true  },
-    endmill:  { label: 'Концевая фреза', short: 'фреза',    rc: true,  pitch: false },
-    facemill: { label: 'Торцевая фреза', short: 'торцевая', rc: true,  pitch: false }
+    drill:      { label: 'Сверло',           short: 'сверло',      rc: false, pitch: false },
+    tap:        { label: 'Метчик',           short: 'метчик',      rc: false, pitch: true  },
+    endmill:    { label: 'Концевая фреза',   short: 'фреза',       rc: true,  pitch: false },
+    facemill:   { label: 'Торцевая фреза',   short: 'торцевая',    rc: true,  pitch: false },
+    chamfer:    { label: 'Фасочная фреза',   short: 'фасочная',    rc: false, pitch: false },
+    threadmill: { label: 'Резьбофреза',      short: 'резьбофреза', rc: false, pitch: true  }
   };
+  /* Типы, которые пользователь может создать в «Моих инструментах» (резьбофреза пока только в каталоге). */
+  const USER_KINDS = ['endmill', 'facemill', 'drill', 'tap', 'chamfer'];
 
   const OP_KINDS = {
     hole: ['drill'],
     thread: ['tap'],
     pocket: ['endmill'],
     slot: ['endmill'],
-    chamfer_outer: ['endmill'],
-    chamfer_hole: ['endmill'],
+    chamfer_outer: ['endmill', 'chamfer'],
+    chamfer_hole: ['endmill', 'chamfer'],
     step: ['endmill'],
     face: ['facemill', 'endmill'],
     contour: ['endmill']
@@ -23,18 +27,39 @@
   function kindsFor(opType){ return OP_KINDS[opType] || ['endmill']; }
 
   /* Геометрия каталога: вылет и державка — ориентировочные (для показа и прогона). */
+  /* src: не указан / 'act' — из акта VMC1160; 'typical' — типовой размер (наличие проверить);
+     'stock' — есть по складу, но за станком не закреплён. */
   const CATALOG = [
-    /* Свёрла */
+    /* Свёрла — комплект станка (акт) */
     { id:'drill-3.3',  kind:'drill',   d:3.3,  flutes:2, name:'Сверло Ø3,3',  code:'TTW05033D6' },
     { id:'drill-5',    kind:'drill',   d:5,    flutes:2, name:'Сверло Ø5',    code:'TTW05050D6' },
     { id:'drill-6.8',  kind:'drill',   d:6.8,  flutes:2, name:'Сверло Ø6,8',  code:'TTW05068D8' },
     { id:'drill-8.5',  kind:'drill',   d:8.5,  flutes:2, name:'Сверло Ø8,5',  code:'TTW05085D10' },
     { id:'drill-10.3', kind:'drill',   d:10.3, flutes:2, name:'Сверло Ø10,3', code:'TTW05103D12' },
     { id:'drill-12',   kind:'drill',   d:12,   flutes:2, name:'Сверло Ø12',   code:'TTW05120D12' },
-    { id:'drill-13',   kind:'drill',   d:13,   flutes:2, name:'Сверло Ø13',   code:'ZD04-13.0' },
-    { id:'drill-20',   kind:'drill',   d:20,   flutes:2, name:'Сверло Ø20',   code:'ZD05-20.0' },
+    { id:'drill-13',   kind:'drill',   d:13,   flutes:2, name:'Сверло Ø13',   code:'ZD04-13.0-XP25-SP05-02' },
+    { id:'drill-20',   kind:'drill',   d:20,   flutes:2, name:'Сверло Ø20',   code:'ZD05-20.0-XP25-SP06-02' },
 
-    /* Концевые монолитные фрезы */
+    /* Свёрла типовые (наличие на складе проверить) */
+    { id:'drill-2.5',  kind:'drill', d:2.5,  flutes:2, name:'Сверло Ø2,5',  src:'typical' },
+    { id:'drill-3',    kind:'drill', d:3,    flutes:2, name:'Сверло Ø3',    src:'typical' },
+    { id:'drill-4.2',  kind:'drill', d:4.2,  flutes:2, name:'Сверло Ø4,2',  src:'typical' },
+    { id:'drill-5.5',  kind:'drill', d:5.5,  flutes:2, name:'Сверло Ø5,5',  src:'typical' },
+    { id:'drill-6.5',  kind:'drill', d:6.5,  flutes:2, name:'Сверло Ø6,5',  src:'typical' },
+    { id:'drill-7',    kind:'drill', d:7,    flutes:2, name:'Сверло Ø7',    src:'typical' },
+    { id:'drill-9',    kind:'drill', d:9,    flutes:2, name:'Сверло Ø9',    src:'typical' },
+    { id:'drill-10',   kind:'drill', d:10,   flutes:2, name:'Сверло Ø10',   src:'typical' },
+    { id:'drill-11',   kind:'drill', d:11,   flutes:2, name:'Сверло Ø11',   src:'typical' },
+    { id:'drill-14.5', kind:'drill', d:14.5, flutes:2, name:'Сверло Ø14,5', src:'typical' },
+    { id:'drill-16',   kind:'drill', d:16,   flutes:2, name:'Сверло Ø16',   src:'typical' },
+    { id:'drill-18',   kind:'drill', d:18,   flutes:2, name:'Сверло Ø18',   src:'typical' },
+
+    /* Концевые фрезы: типовые малые и большая */
+    { id:'mill-3',  kind:'endmill', d:3,  flutes:4, name:'Концевая фреза Ø3',  src:'typical' },
+    { id:'mill-4',  kind:'endmill', d:4,  flutes:4, name:'Концевая фреза Ø4',  src:'typical' },
+    { id:'mill-5',  kind:'endmill', d:5,  flutes:4, name:'Концевая фреза Ø5',  src:'typical' },
+
+    /* Концевые монолитные фрезы TOTIME48 — комплект станка (акт) */
     { id:'mill-6',  kind:'endmill', d:6,  flutes:4, name:'Концевая фреза Ø6',  code:'TOTIME48-060S' },
     { id:'mill-8',  kind:'endmill', d:8,  flutes:4, name:'Концевая фреза Ø8',  code:'TOTIME48-080S' },
     { id:'mill-10', kind:'endmill', d:10, flutes:4, name:'Концевая фреза Ø10', code:'TOTIME48-100S' },
@@ -44,28 +69,60 @@
     { id:'mill-18', kind:'endmill', d:18, flutes:4, name:'Концевая фреза Ø18', code:'TOTIME48-180S' },
     { id:'mill-20', kind:'endmill', d:20, flutes:4, name:'Концевая фреза Ø20', code:'TOTIME48-200S' },
 
-    /* Торцевые фрезы */
+    /* Концевые корпусные EAP300R — комплект станка (акт), 2 пластины APMT1135 */
+    { id:'eap300r-16', kind:'endmill', d:16, flutes:2, name:'Концевая корпусная Ø16 EAP300R', code:'EAP300R-C16-16-120L-2T' },
+    { id:'eap300r-20', kind:'endmill', d:20, flutes:2, name:'Концевая корпусная Ø20 EAP300R', code:'EAP300R-C20-20-150L-2T' },
+    { id:'mill-25', kind:'endmill', d:25, flutes:4, name:'Концевая фреза Ø25', src:'typical' },
+
+    /* Торцевые корпусные — комплект станка (акт) */
     { id:'face-63-eap', kind:'facemill', d:63, flutes:4, rc:0.8, name:'Торцевая фреза Ø63 EAP400R', code:'EAP400R-63-22-4T' },
     { id:'face-63-tse', kind:'facemill', d:63, flutes:5, rc:0.8, name:'Торцевая фреза Ø63 TSE45',   code:'TSE45-63R05SE12M22' },
+    /* Торцевые типовые */
+    { id:'face-50-eap', kind:'facemill', d:50, flutes:4, rc:0.8, name:'Торцевая фреза Ø50 EAP400R', src:'typical' },
+    { id:'face-80-eap', kind:'facemill', d:80, flutes:5, rc:0.8, name:'Торцевая фреза Ø80 EAP400R', src:'typical' },
 
-    /* Метчики */
+    /* Фасочные фрезы 90° — типовые */
+    { id:'chamfer-6-90',  kind:'chamfer', d:6,  flutes:2, name:'Фасочная фреза Ø6 90°',  src:'typical' },
+    { id:'chamfer-8-90',  kind:'chamfer', d:8,  flutes:2, name:'Фасочная фреза Ø8 90°',  src:'typical' },
+    { id:'chamfer-10-90', kind:'chamfer', d:10, flutes:2, name:'Фасочная фреза Ø10 90°', src:'typical' },
+    { id:'chamfer-12-90', kind:'chamfer', d:12, flutes:2, name:'Фасочная фреза Ø12 90°', src:'typical' },
+    { id:'chamfer-16-90', kind:'chamfer', d:16, flutes:2, name:'Фасочная фреза Ø16 90°', src:'typical' },
+
+    /* Метчики TOTIME TAJ — комплект станка (акт), патрон BT40-M3-M14 с осевой компенсацией */
     { id:'tap-m4',  kind:'tap', d:4,  pitch:0.7,  name:'Метчик M4×0,7',  code:'TOTIME TAJ' },
     { id:'tap-m6',  kind:'tap', d:6,  pitch:1.0,  name:'Метчик M6×1,0',  code:'TOTIME TAJ' },
     { id:'tap-m8',  kind:'tap', d:8,  pitch:1.25, name:'Метчик M8×1,25', code:'TOTIME TAJ' },
     { id:'tap-m10', kind:'tap', d:10, pitch:1.5,  name:'Метчик M10×1,5', code:'TOTIME TAJ' },
     { id:'tap-m12', kind:'tap', d:12, pitch:1.75, name:'Метчик M12×1,75', code:'TOTIME TAJ' },
-    { id:'tap-m14', kind:'tap', d:14, pitch:2.0,  name:'Метчик M14×2,0', code:'TOTIME TAJ' }
+    { id:'tap-m14', kind:'tap', d:14, pitch:2.0,  name:'Метчик M14×2,0', code:'TOTIME TAJ' },
+    /* Метчики типовые (M16/M20 — вне патрона M3–M14: нужен другой патрон) */
+    { id:'tap-m3',  kind:'tap', d:3,  pitch:0.5,  name:'Метчик M3×0,5',  src:'typical' },
+    { id:'tap-m5',  kind:'tap', d:5,  pitch:0.8,  name:'Метчик M5×0,8',  src:'typical' },
+    { id:'tap-m16', kind:'tap', d:16, pitch:2.0,  name:'Метчик M16×2,0', src:'typical' },
+    { id:'tap-m20', kind:'tap', d:20, pitch:2.5,  name:'Метчик M20×2,5', src:'typical' },
+
+    /* Резьбофрезы D3MT — есть по складу, за станком не закреплены.
+       Операция резьбофрезерования пока не реализована: в выборе инструмента не участвуют,
+       показаны в каталоге (d — диаметр резания по маркировке). */
+    { id:'threadmill-m6',    kind:'threadmill', d:4.8,  pitch:1.0,  name:'Резьбофреза M6×1,0 D3MT',    code:'D3MT060480D13-1.00ISO BR205', src:'stock' },
+    { id:'threadmill-m8-1',  kind:'threadmill', d:6.7,  pitch:1.0,  name:'Резьбофреза M8×1,0 D3MT',    code:'D3MT080670D17-1.00ISO BR205', src:'stock' },
+    { id:'threadmill-m8-125',kind:'threadmill', d:6.5,  pitch:1.25, name:'Резьбофреза M8×1,25 D3MT',   code:'D3MT080650D17-1.25ISO BR205', src:'stock' },
+    { id:'threadmill-m10',   kind:'threadmill', d:10,   pitch:1.5,  name:'Резьбофреза M10×1,5 D3MT',   code:'D3MT101000D25-1.50ISO BR205', src:'stock' },
+    { id:'threadmill-m12',   kind:'threadmill', d:11.6, pitch:2.0,  name:'Резьбофреза M12×2,0 D3MT',   code:'D3MT121160D29-2.00ISO BR205', src:'stock' }
   ];
 
   const GEOM = {
-    drill:    { stickout: 50, holderD: 40, holderLen: 55 },
-    tap:      { stickout: 55, holderD: 45, holderLen: 65 },
-    endmill:  { stickout: 60, holderD: 42, holderLen: 50 },
-    facemill: { rc: 0.8, stickout: 40, holderD: 50, holderLen: 60 }
+    drill:      { stickout: 50, holderD: 40, holderLen: 55 },
+    tap:        { stickout: 55, holderD: 45, holderLen: 65 },
+    endmill:    { stickout: 60, holderD: 42, holderLen: 50 },
+    facemill:   { rc: 0.8, stickout: 40, holderD: 50, holderLen: 60 },
+    chamfer:    { stickout: 55, holderD: 42, holderLen: 50 },
+    threadmill: { stickout: 55, holderD: 42, holderLen: 50 }
   };
   function defaultsForKind(kind){
     const g = GEOM[kind] || GEOM.endmill;
-    const out = { stickout: g.stickout, holderD: g.holderD, holderLen: g.holderLen, flutes: kind === 'facemill' ? 4 : kind === 'endmill' ? 4 : kind === 'drill' ? 2 : 1 };
+    const flutes = kind === 'facemill' ? 4 : kind === 'endmill' ? 4 : kind === 'drill' ? 2 : kind === 'chamfer' ? 2 : 1;
+    const out = { stickout: g.stickout, holderD: g.holderD, holderLen: g.holderLen, flutes };
     if(g.rc != null) out.rc = g.rc;
     if(kind === 'tap') out.pitch = 1.0;
     return out;
@@ -106,5 +163,21 @@
     return parts.join(' · ');
   }
 
-  window.ZagTools = { CATALOG, byId, listFor, KIND_META, kindsFor, defaultsForKind, describeTool };
+  /* Пометка происхождения для выпадающих списков: пусто для комплекта по акту и своих. */
+  function sourceLabel(t){
+    if(!t) return '';
+    if(t.src === 'typical') return 'типовой · проверить';
+    if(t.src === 'stock') return 'склад · не закреплён';
+    return '';
+  }
+  function sourceShort(t){
+    if(t && t.src === 'typical') return 'типовой';
+    if(t && t.src === 'stock') return 'склад';
+    return 'по акту';
+  }
+
+  window.ZagTools = {
+    CATALOG, byId, listFor, KIND_META, USER_KINDS, kindsFor, defaultsForKind, describeTool,
+    sourceLabel, sourceShort
+  };
 })();

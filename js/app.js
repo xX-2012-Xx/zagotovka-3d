@@ -29,6 +29,7 @@
     exportStep: $('exportStep'), exportDxf: $('exportDxf'),
     cardTools: $('cardTools'), toolsSum: $('toolsSum'), toolsList: $('toolsList'), toolsOwn: $('toolsOwn'),
     toolsEmpty: $('toolsEmpty'), addTool: $('addTool'), toolForm: $('toolForm'),
+    catalogBox: $('catalogBox'), catalogSum: $('catalogSum'), catalogList: $('catalogList'),
     tfKind: $('tfKind'), tfName: $('tfName'), tfD: $('tfD'), tfRc: $('tfRc'), tfFlutes: $('tfFlutes'), tfPitch: $('tfPitch'),
     tfStick: $('tfStick'), tfHd: $('tfHd'), tfHl: $('tfHl'), tfAdd: $('tfAdd'), tfCancel: $('tfCancel'),
     cardCam: $('cardCam'), camSum: $('camSum'), material: $('material'), post: $('post'),
@@ -118,9 +119,10 @@
 
   function toolOptions(type, selectedId){
     const kinds = T.kindsFor(type);
-    const cat = T.listFor(type).map(t =>
-      `<option value="${t.id}"${t.id === selectedId ? ' selected' : ''}>${esc(t.name)}${t.code ? ' · ' + esc(t.code) : ''}</option>`
-    ).join('');
+    const cat = T.listFor(type).map(t => {
+      const note = T.sourceLabel(t);
+      return `<option value="${t.id}"${t.id === selectedId ? ' selected' : ''}>${esc(t.name)}${t.code ? ' · ' + esc(t.code) : ''}${note ? ' · ' + esc(note) : ''}</option>`;
+    }).join('');
     const own = (state.tools || []).filter(t => kinds.includes(t.kind)).map(t =>
       `<option value="${t.id}"${t.id === selectedId ? ' selected' : ''}>${esc(t.name)} · ${esc(T.describeTool(t))}</option>`
     ).join('');
@@ -988,6 +990,30 @@
     }
   }
 
+  const CATALOG_KIND_ORDER = ['drill', 'endmill', 'facemill', 'chamfer', 'tap', 'threadmill'];
+  let catalogRendered = false;
+  function renderCatalog(){
+    if(!els.catalogList || catalogRendered) return;
+    const list = T.CATALOG;
+    const counts = { act: 0, typical: 0, stock: 0 };
+    list.forEach(t => { counts[t.src === 'typical' ? 'typical' : t.src === 'stock' ? 'stock' : 'act']++; });
+    els.catalogSum.textContent = `${list.length} шт. · по акту ${counts.act} · типовые ${counts.typical} · склад ${counts.stock}`;
+    els.catalogList.innerHTML = CATALOG_KIND_ORDER.map(kind => {
+      const items = list.filter(t => t.kind === kind);
+      if(!items.length) return '';
+      const rows = items.map(t => {
+        const cls = t.src === 'typical' ? ' warn' : t.src === 'stock' ? ' stock' : '';
+        return `<div class="cat-row" data-cat="${esc(t.id)}">
+          <div class="cat-main"><span class="cat-name">${esc(t.name)}</span><span class="tool-tag${cls}">${esc(T.sourceShort(t))}</span></div>
+          <div class="cat-meta">${esc(T.describeTool(t))}${t.code ? ' · ' + esc(t.code) : ''}</div>
+          ${kind === 'threadmill' ? '<div class="cat-note">Резьбофрезерование пока не поддерживается (резьба в УП — метчиком G84); в выборе инструмента не участвует.</div>' : ''}
+        </div>`;
+      }).join('');
+      return `<div class="cat-group">${esc(T.KIND_META[kind].label)} · ${items.length}</div>${rows}`;
+    }).join('');
+    catalogRendered = true;
+  }
+
   function renderTools(){
     if(!state.stock) return;
     const own = Array.isArray(state.tools) ? state.tools : [];
@@ -996,6 +1022,7 @@
       ? `${p.list.length} в программе${own.length ? ' · своих ' + own.length : ''}`
       : (own.length ? 'своих: ' + own.length : 'не назначены');
     els.toolsEmpty.textContent = 'Свои инструменты сохраняются вместе с проектом (JSON и браузер). Номер T в программе можно задать вручную (1–24, магазин станка) — по умолчанию он назначается по порядку.';
+    renderCatalog();
 
     const openIds = new Set();
     els.toolsOwn.querySelectorAll('.tool-edit[open]').forEach(d => openIds.add(d.dataset.toolId));
@@ -1013,11 +1040,12 @@
         row.className = 'tool-row';
         row.dataset.tkey = t.key;
         const tag = t.library ? 'свой' : (t.custom ? 'по диаметру' : 'каталог');
+        const tSrc = (!t.library && !t.custom) ? T.sourceLabel(t) : '';
         row.innerHTML = `
           <input class="tno-input tool-t" data-tno="${esc(t.key)}" type="number" min="1" max="${M.TOOL_TNO_MAX}" step="1" value="${t.tno}" aria-label="Номер T инструмента ${esc(t.name)}" title="${t.manualTno ? 'Номер T задан вручную' : 'Номер T по порядку'} (1–${M.TOOL_TNO_MAX}); пусто — автоматически">
           <div class="tool-main">
             <div class="tool-name">${esc(t.name)}<span class="tool-tag${t.library ? ' own' : ''}">${tag}</span></div>
-            <div class="tool-meta">${esc(T.describeTool(t))}${t.code ? ' · ' + esc(t.code) : ''}</div>
+            <div class="tool-meta">${esc(T.describeTool(t))}${t.code ? ' · ' + esc(t.code) : ''}${tSrc ? ' · ' + esc(tSrc) : ''}</div>
             <div class="tool-use">${t.ops.map(i => 'оп. ' + (i + 1)).join(', ')} · H${t.tno} / D${t.tno}${t.manualTno ? ' · T вручную' : ''}</div>
             <div class="tool-path-stats">${esc(toolStatsText(t.key))}</div>
             ${t.library ? '' : `<div class="tool-row-actions"><button class="mini tool-own-btn" type="button" data-toown title="Скопировать в «Мои инструменты» и привязать эти операции — потом можно менять параметры и тип">Сделать своим</button></div>`}
@@ -1080,7 +1108,8 @@
         fields.push(['stickout', 'Вылет, мм', 'number', u.stickout, { min: 1, step: 5 }]);
         fields.push(['holderD', 'Ø державки, мм', 'number', u.holderD, { min: 0.1, step: 1 }]);
         fields.push(['holderLen', 'Длина державки, мм', 'number', u.holderLen, { min: 0, step: 5 }]);
-        const kindOpts = Object.keys(T.KIND_META).map(k =>
+        const ownKinds = T.USER_KINDS.includes(u.kind) ? T.USER_KINDS : T.USER_KINDS.concat([u.kind]);
+        const kindOpts = ownKinds.map(k =>
           `<option value="${k}"${k === u.kind ? ' selected' : ''}>${esc(T.KIND_META[k].label)}</option>`).join('');
         const stateText = entry ? `T${entry.tno} · ${entry.ops.map(i => 'оп. ' + (i + 1)).join(', ')}` : 'не используется';
         det.innerHTML = `

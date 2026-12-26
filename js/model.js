@@ -795,7 +795,8 @@
       const t = tools.byId[op.toolId];
       if(t && allowed.includes(t.kind)){
         return {
-          key: 'cat:' + t.id, id: t.id, kind: t.kind, d: t.d, name: t.name, code: t.code,
+          key: 'cat:' + t.id, id: t.id, kind: t.kind, d: t.d, name: t.name, code: t.code || '',
+          src: t.src || 'act',
           flutes: t.flutes || 4, pitch: t.pitch != null ? t.pitch : null, rc: t.rc != null ? t.rc : null,
           stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
           custom: false

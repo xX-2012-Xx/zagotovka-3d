@@ -227,6 +227,7 @@
               <option value="facemill">Торцевая фреза</option>
               <option value="drill">Сверло</option>
               <option value="tap">Метчик</option>
+              <option value="chamfer">Фасочная фреза</option>
             </select></div>
             <div class="fld"><label>Название</label><input id="tfName" type="text" maxlength="60" placeholder="Например, Фреза Ø10 R1" aria-label="Название инструмента"></div>
             <div class="fld"><label>Ø, мм</label><input id="tfD" type="number" min="0.1" step="0.5" value="10" aria-label="Диаметр инструмента"></div>
@@ -244,6 +245,12 @@
           <div class="tune-hint">Вылет и державка — упрощённые, для показа инструмента при прогоне. Реальный вылет проверяйте на станке.</div>
         </div>
         <div id="toolsEmpty" class="note"></div>
+
+        <details class="catalog-box" id="catalogBox">
+          <summary>Каталог VMC1160 · <span id="catalogSum"></span></summary>
+          <div id="catalogList"></div>
+          <div class="tune-hint">«По акту» — из комплекта станка VMC1160; «типовой» — добавлен для удобства, наличие и державку проверьте; «склад» — есть по складу, но за станком не закреплён. Каталожные инструменты справочные: чтобы изменить параметры, в операции нажмите «Сделать своим».</div>
+        </details>
       </div>
     </section>
 

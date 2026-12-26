@@ -912,4 +912,26 @@ t('элементы заготовки: выступ поднимает безо
   assert(rf.errors.some(e => e.includes('несовместимо с выступами заготовки')), JSON.stringify(rf.errors));
 });
 
+t('каталог: фасочная фреза в фаске отверстия, типовая концевая в кармане; резьбофреза не идёт в резьбу', () => {
+  const raw = M.defaultState(); raw.ops = [
+    { type:'chamfer_hole', x:50, y:30, edgeD:20, depth:1, toolId:'chamfer-10-90' },
+    { type:'pocket', x:25, y:20, w:20, h:12, r:3, depth:2, toolId:'mill-4' }
+  ];
+  const s = M.normalize(raw);
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert(r.code.includes('(OP 1 CHAMFER_HOLE D10.00)'), r.code.slice(0, 400));
+  assert(r.code.includes('(OP 2 POCKET D4.00)'));
+  assert.strictEqual(r.results[0].tool.kind, 'chamfer');
+  assert.strictEqual(r.results[1].tool.kind, 'endmill');
+  const raw2 = M.defaultState(); raw2.ops = [{ type:'thread', x:20, y:20, d:6, through:true, depth:5, toolId:'threadmill-m6' }];
+  const s2 = M.normalize(raw2);
+  assert.strictEqual(s2.ops[0].toolId, 'custom');
+  /* типовая фреза Ø3 в кармане R3 не проходит (R меньше радиуса фрезы) — модель ловит */
+  const raw3 = M.defaultState(); raw3.ops = [{ type:'pocket', x:25, y:20, w:20, h:12, r:3, depth:2, toolId:'mill-3' }];
+  const r3 = C.generate(M.normalize(raw3));
+  assert.strictEqual(r3.ok, true, JSON.stringify(r3.errors));
+  assert(r3.code.includes('(OP 1 POCKET D3.00)'));
+});
+
 console.log(ok + ' tests passed');
