@@ -115,6 +115,31 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     for(let i = 3; i < data.length; i += 4 * 53) if(data[i] > 0) n++;
     return n;
   })()`);
+  const elSet = (i, k, value) => evaluate(`(() => {
+    const card = document.querySelectorAll('#stockElements .op-card')[${i}];
+    if(!card) return 'NO_CARD';
+    const el = card.querySelector('[data-k="${k}"]');
+    if(!el) return 'NO_EL';
+    if(el.type === 'checkbox'){ el.checked = ${value ? 'true' : 'false'}; el.dispatchEvent(new Event('change', { bubbles:true })); }
+    else if(el.tagName === 'SELECT'){ el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event('change', { bubbles:true })); }
+    else { el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event('input', { bubbles:true })); }
+    return el.value;
+  })()`);
+  const elCards = () => evaluate('document.querySelectorAll("#stockElements .op-card").length');
+  const menuTitle = () => evaluate('(() => { const t = document.querySelector("#faceMenu .fm-title"); return t ? t.textContent : null; })()');
+  const menuText = () => evaluate('document.getElementById("faceMenu").innerText');
+  const menuClick = label => evaluate(`(() => {
+    const b = [...document.querySelectorAll('#faceMenu .fm-item')].find(x => x.innerText.includes(${JSON.stringify(label)}));
+    if(!b) return null;
+    if(b.disabled) return 'DISABLED';
+    b.click();
+    return 'OK';
+  })()`);
+  const dblAt = (id, dx, dy) => evaluate(`(() => {
+    const c = document.getElementById(${JSON.stringify(id)});
+    const r = c.getBoundingClientRect();
+    c.dispatchEvent(new MouseEvent('dblclick', { bubbles:true, clientX: r.left + r.width / 2 + ${dx}, clientY: r.top + r.height / 2 + ${dy} }));
+  })()`);
   const sketchClick = async (wx, wy) => {
     const pos = await evaluate(`(() => {
       const c = document.getElementById('ctop');
@@ -1453,6 +1478,135 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await sleep(900);
     assert.strictEqual(await evaluate(`document.querySelector('#toolsList [data-tno="lib:u1"]').value`), '5');
     assert.deepStrictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).toolTno'), { 'lib:u1': 5 });
+    await click('#preset');
+  });
+
+  await test('элементы заготовки: + Выступ/+ Вырез, редактирование, проверки, виды и перезагрузка', async () => {
+    await click('#preset'); await click('#clear'); await sleep(100);
+    await evaluate('document.querySelector("#stockHoles [data-del]").click()'); await sleep(150);
+    assert.strictEqual(await shCards(), 0);
+    await click('#addBoss'); await sleep(200);
+    assert.strictEqual(await elCards(), 1);
+    let cardText = await text('#stockElements');
+    assert(cardText.includes('В1') && cardText.includes('Выступ'));
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.deepStrictEqual(st.stock.elements[0], { kind:'boss', shape:'cyl', depth:5, through:false, d:15, x:50, y:30 });
+    /* редактируем выступ */
+    await elSet(0, 'x', '25'); await elSet(0, 'y', '20'); await elSet(0, 'd', '16'); await elSet(0, 'depth', '6');
+    await sleep(120);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.deepStrictEqual(st.stock.elements[0], { kind:'boss', shape:'cyl', depth:6, through:false, d:16, x:25, y:20 });
+    let s = await summary();
+    assert(s.includes('Элементы заготовки (выступы и вырезы):') && s.includes('В1. Выступ: X 25  Y 20  Ø16  высота 6'), s);
+    assert(s.includes('(с выступами до Z6)'), s);
+    /* добавляем вырез бруском, ставим в (75; 30) */
+    await click('#addCutout'); await sleep(200);
+    assert.strictEqual(await elCards(), 2);
+    await elSet(1, 'x', '75'); await sleep(120);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.deepStrictEqual(st.stock.elements[1], { kind:'cut', shape:'box', depth:3, through:false, w:24, h:16, r:2, x:75, y:30 });
+    assert.strictEqual(await warnHidden(), true);
+    /* пересечение с выступом → предупреждение и красная карточка */
+    await elSet(1, 'x', '25'); await sleep(150);
+    let w = await warn();
+    assert(w.includes('Элемент заготовки У1: пересекается с элементом В1'), w);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#stockElements .op-card")[1].classList.contains("bad")'), true);
+    /* глубже высоты заготовки */
+    await elSet(1, 'x', '75'); await elSet(1, 'depth', '13'); await sleep(150);
+    w = await warn();
+    assert(w.includes('Элемент заготовки У1: глубина 13 мм больше высоты заготовки 12 мм'), w);
+    /* сквозной — глубина блокируется, предупреждение уходит */
+    await elSet(1, 'through', true); await sleep(150);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#stockElements .op-card")[1].querySelector(\'[data-k="depth"]\').disabled'), true);
+    assert.strictEqual(await warnHidden(), true);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.stock.elements[1].through, true);
+    /* смена формы выступа цилиндр → брусок */
+    assert.strictEqual(await elSet(0, 'shape', 'box'), 'box'); await sleep(150);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.stock.elements[0].shape, 'box');
+    assert(st.stock.elements[0].w > 0 && st.stock.elements[0].h > 0 && st.stock.elements[0].r >= 0);
+    assert.strictEqual(st.stock.elements[0].d, undefined);
+    assert((await text('#stockElements')).includes('Дл, мм'));
+    /* виды спереди/слева рисуются с элементами */
+    await click('#viewBtn'); await sleep(150);
+    assert((await canvasInk('ctop')) > 10, 'вид спереди с элементами');
+    await click('#viewBtn'); await sleep(150);
+    assert((await canvasInk('ctop')) > 10, 'вид слева с элементами');
+    await click('#viewBtn'); await sleep(100);
+    /* перезагрузка сохраняет элементы */
+    await send('Page.reload'); await sleep(900);
+    assert.strictEqual(await elCards(), 2);
+    const afterReload = await text('#stockElements');
+    assert(afterReload.includes('В1') && afterReload.includes('У1'));
+    await click('#preset');
+  });
+
+  await test('двойной клик по грани: меню отверстия и верхней грани, фаска, ступень, элемент, УП', async () => {
+    await click('#preset'); await click('#clear'); await sleep(120);
+    /* 1) вид сверху: центр = готовое отверстие Г1 → фаска по ссылке */
+    await dblAt('ctop', 0, 0); await sleep(150);
+    assert.strictEqual(await hidden('#faceMenu'), false);
+    assert((await menuTitle()).includes('Готовое отверстие Г1'), await menuTitle());
+    assert.strictEqual(await menuClick('Фаска по отверстию (Г1)'), 'OK');
+    await sleep(200);
+    assert.strictEqual(await hidden('#faceMenu'), true);
+    assert.strictEqual(await cards(), 1);
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.ops[0].type, 'chamfer_hole');
+    assert.deepStrictEqual(st.ops[0].holeRef, { kind:'stock', index:0 });
+    assert.strictEqual(st.ops[0].edgeD, 20);
+    assert.strictEqual(st.ops[0].toolId, 'mill-10');
+
+    /* 2) 3D-вид: центр = то же отверстие → ступень по ссылке */
+    await dblAt('c3d', 0, 0); await sleep(150);
+    assert((await menuTitle()).includes('Г1'), await menuTitle());
+    assert.strictEqual(await menuClick('Ступень в отверстии'), 'OK');
+    await sleep(200);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.ops.length, 2);
+    assert.strictEqual(st.ops[1].type, 'step');
+    assert.deepStrictEqual(st.ops[1].holeRef, { kind:'stock', index:0 });
+    assert.strictEqual(st.ops[1].pilotD, 20);
+    assert.strictEqual(st.ops[1].stepD, 25);
+    assert.strictEqual(st.ops[1].toolId, 'mill-18');
+
+    /* 3) верхняя грань вдали от отверстия (вид сверху): выступ цилиндром */
+    await dblAt('ctop', -135, 8); await sleep(150);
+    assert.strictEqual(await menuTitle(), 'Верхняя грань заготовки');
+    assert((await menuText()).includes('Выступ цилиндром'));
+    assert.strictEqual(await menuClick('Выступ цилиндром'), 'OK');
+    await sleep(250);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.stock.elements.length, 1);
+    assert.strictEqual(st.stock.elements[0].kind, 'boss');
+    assert(st.stock.elements[0].x < 20, 'выступ слева от отверстия: ' + st.stock.elements[0].x);
+    assert.strictEqual(await hidden('#faceMenu'), true);
+
+    /* 4) выступ блокирует торцевание; сверление в другой точке добавляет операцию */
+    await dblAt('ctop', 80, 20); await sleep(150);
+    assert.strictEqual(await menuTitle(), 'Верхняя грань заготовки');
+    assert.strictEqual(await menuClick('Торцевание верхней грани'), 'DISABLED');
+    assert.strictEqual(await menuClick('Сверление Ø8.5 здесь'), 'OK');
+    await sleep(200);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.ops.length, 3);
+    assert.strictEqual(st.ops[2].type, 'hole');
+    assert.strictEqual(st.ops[2].d, 8.5);
+    assert(st.ops[2].x > 60 && st.ops[2].y < 30, 'сверление справа: ' + st.ops[2].x + ',' + st.ops[2].y);
+
+    /* 5) УП считается: безопасная высота поднята выступом (Z10), ошибок нет */
+    await click('#camGenerate'); await sleep(350);
+    const msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    const code = await text('#gcodePreview');
+    assert(code.includes('G0 Z10.000') && code.includes('G43 H'), 'безопасная высота с выступом: ' + code.split('\n').filter(l => /Z10|G43/.test(l)).join(' | '));
+
+    /* 6) Escape закрывает меню */
+    await dblAt('ctop', 0, 0); await sleep(150);
+    assert.strictEqual(await hidden('#faceMenu'), false);
+    await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))'); await sleep(100);
+    assert.strictEqual(await hidden('#faceMenu'), true);
     await click('#preset');
   });
 

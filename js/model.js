@@ -71,7 +71,7 @@
   function newStock(shape){
     const base = {
       shape: 'box', x: 100, y: 60, z: 12, r: 6, dia: 60, s: 50,
-      axis: 'x', points: [], holes: []
+      axis: 'x', points: [], holes: [], elements: []
     };
     if(shape === 'cyl') return Object.assign(base, { shape: 'cyl', z: 40 });
     if(shape === 'hex') return Object.assign(base, { shape: 'hex', z: 40 });
@@ -86,7 +86,8 @@
       stock: {
         shape: 'box', x: 100, y: 60, z: 12, r: 6, dia: 60, s: 50,
         axis: 'x', points: [],
-        holes: [{ x: 50, y: 30, d: 20, depth: 0, through: true, steps: [] }]
+        holes: [{ x: 50, y: 30, d: 20, depth: 0, through: true, steps: [] }],
+        elements: []
       },
       origin: { xy: 'bl', z: 'top' },
       wcs: 'G54',
@@ -318,6 +319,31 @@
     return pts.length >= 3 ? pts : [];
   }
 
+  /* Элемент заготовки — выступ (boss, выдавливание вверх от верхней грани)
+     или вырез (cut, выдавливание вниз в тело). Форма — цилиндр (d) или брусок (w×h, r). */
+  function normalizeStockElement(e){
+    if(!e || typeof e !== 'object') return null;
+    const kind = e.kind === 'cut' ? 'cut' : (e.kind === 'boss' ? 'boss' : null);
+    const shape = e.shape === 'cyl' ? 'cyl' : (e.shape === 'box' ? 'box' : null);
+    if(!kind || !shape) return null;
+    const out = {
+      kind, shape,
+      x: lim(e.x, 0, -MAX_COORD, MAX_COORD),
+      y: lim(e.y, 0, -MAX_COORD, MAX_COORD),
+      depth: lim(e.depth, 3, 0.1, MAX_COORD),
+      through: false
+    };
+    if(kind === 'cut') out.through = !!e.through;
+    if(shape === 'cyl'){
+      out.d = lim(e.d, 16, 0.1, MAX_COORD);
+    } else {
+      out.w = lim(e.w, 20, 0.1, MAX_COORD);
+      out.h = lim(e.h, 12, 0.1, MAX_COORD);
+      out.r = lim(e.r, 0, 0, MAX_COORD);
+    }
+    return out;
+  }
+
   function normalizeStock(st){
     if(!st || typeof st !== 'object') return null;
     const shapeSet = ['box', 'cyl', 'hex', 'prism', 'revolve'];
@@ -340,7 +366,8 @@
       s: lim(st.s, 50, 0.1, MAX_COORD),
       axis,
       points: (shape === 'prism' || shape === 'revolve') ? points : [],
-      holes: Array.isArray(st.holes) ? st.holes.map(normalizeStockHole).filter(Boolean) : []
+      holes: Array.isArray(st.holes) ? st.holes.map(normalizeStockHole).filter(Boolean) : [],
+      elements: Array.isArray(st.elements) ? st.elements.map(normalizeStockElement).filter(Boolean).slice(0, 100) : []
     };
   }
 
@@ -601,7 +628,7 @@
     return { aMin, aMax, Rmax, samples };
   }
 
-  function geom(s){
+  function geomBase(s){
     const st = s.stock;
     if(!st) return null;
     const origin = s.origin || { xy: 'center', z: 'top' };
@@ -717,6 +744,21 @@
       w: x1 - x0, h: y1 - y0,
       rEff: clamp(st.r, 0, Math.min(SX, SY) / 2)
     };
+  }
+
+  /* Геометрия заготовки + элементы (выступы/вырезы). z1/z0 — базовый верх/низ;
+     zMax — верх с учётом выступов (для безопасной высоты и вписывания видов). */
+  function geom(s){
+    const g = geomBase(s);
+    if(!g) return null;
+    const els = s && s.stock && Array.isArray(s.stock.elements) ? s.stock.elements : [];
+    g.elements = els;
+    g.bosses = els.filter(e => e.kind === 'boss');
+    g.cuts = els.filter(e => e.kind === 'cut');
+    let top = g.z1;
+    g.bosses.forEach(e => { if(e.depth > 0) top = Math.max(top, g.z1 + e.depth); });
+    g.zMax = top;
+    return g;
   }
 
   function stockFromSketch(kind, points, opts){
@@ -906,10 +948,70 @@
     return -roundRectSDF(x, y, g.cx, g.cy, g.w, g.h, g.rEff);
   }
 
+  /* ---------- элементы заготовки: выступы и вырезы ---------- */
+
+  function elementFootprint(el, n){
+    const cnt = Math.max(8, n || 32);
+    if(el.shape === 'cyl') return circlePoints(el.x, el.y, el.d / 2, cnt);
+    const rr = clamp(el.r || 0, 0, Math.min(el.w, el.h) / 2);
+    return roundedRectPoints(el.x, el.y, el.w, el.h, rr, Math.max(1, Math.min(6, Math.round(cnt / 8))));
+  }
+
+  /* Расстояние со знаком до контура элемента внутрь (>0 — внутри). */
+  function elementInsideDist(el, px, py){
+    if(el.shape === 'cyl') return el.d / 2 - Math.hypot(px - el.x, py - el.y);
+    const rr = clamp(el.r || 0, 0, Math.min(el.w, el.h) / 2);
+    return -roundRectSDF(px, py, el.x, el.y, el.w, el.h, rr);
+  }
+
+  function elementBounds(el){
+    if(el.shape === 'cyl'){
+      const r = el.d / 2;
+      return { x0: el.x - r, x1: el.x + r, y0: el.y - r, y1: el.y + r };
+    }
+    return { x0: el.x - el.w / 2, x1: el.x + el.w / 2, y0: el.y - el.h / 2, y1: el.y + el.h / 2 };
+  }
+
+  /* Обозначение элемента: В1, В2… для выступов, У1, У2… для вырезов. */
+  function elementLabel(els, idx){
+    const e = els && els[idx];
+    if(!e) return '?';
+    const prefix = e.kind === 'boss' ? 'В' : 'У';
+    let n = 0;
+    for(let k = 0; k <= idx; k++) if(els[k] && els[k].kind === e.kind) n++;
+    return prefix + n;
+  }
+
+  function segCross(a, b, c, d){
+    const cr = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    const d1 = cr(a, b, c), d2 = cr(a, b, d), d3 = cr(c, d, a), d4 = cr(c, d, b);
+    const e = 1e-9;
+    return ((d1 > e && d2 < -e) || (d1 < -e && d2 > e)) && ((d3 > e && d4 < -e) || (d3 < -e && d4 > e));
+  }
+
+  function polygonsOverlap(A, B){
+    if(!A || !B || !A.length || !B.length) return false;
+    /* касание/совпадение контуров тоже считаем пересечением (допуск на округление) */
+    if(A.some(p => polygonInsideDist(p.x, p.y, B) >= -1e-7)) return true;
+    if(B.some(p => polygonInsideDist(p.x, p.y, A) >= -1e-7)) return true;
+    for(let i = 0; i < A.length; i++){
+      const a = A[i], b = A[(i + 1) % A.length];
+      for(let j = 0; j < B.length; j++){
+        const c = B[j], d = B[(j + 1) % B.length];
+        if(segCross(a, b, c, d)) return true;
+      }
+    }
+    return false;
+  }
+
+  function elementsOverlap(a, b){
+    return polygonsOverlap(elementFootprint(a, 32), elementFootprint(b, 32));
+  }
+
   /* ---------- проверки ---------- */
 
   function validate(s){
-    if(!s || !s.stock) return { warnings: [], opIssues: [], holeIssues: [] };
+    if(!s || !s.stock) return { warnings: [], opIssues: [], holeIssues: [], elementIssues: [] };
     const g = geom(s);
     const st = s.stock;
     const zH = g.z1 - g.z0;
@@ -917,6 +1019,8 @@
     const opIssues = s.ops.map(() => []);
     const stockHoles = Array.isArray(st.holes) ? st.holes : [];
     const holeIssues = stockHoles.map(() => []);
+    const elements = Array.isArray(st.elements) ? st.elements : [];
+    const elementIssues = elements.map(() => []);
 
     if(st.shape === 'box'){
       const maxR = Math.min(st.x, st.y) / 2;
@@ -963,6 +1067,43 @@
       }
     }
 
+    /* --- элементы заготовки: выступы (boss) и вырезы (cut) --- */
+    elements.forEach((el, ei) => {
+      const add = msg => { elementIssues[ei].push(msg); };
+      if(g.shape === 'revolve') add('элементы заготовки недоступны для тела вращения (верх не плоский)');
+      if(!(el.depth > 0)) add('глубина должна быть больше 0');
+      if(el.kind === 'cut' && !el.through && el.depth > zH + EPS){
+        add(`глубина ${fmt(el.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+      }
+      if(el.shape === 'box'){
+        if(!(el.w > 0.1) || !(el.h > 0.1)) add('размеры бруска должны быть больше 0');
+        const maxR = Math.min(el.w, el.h) / 2;
+        if((el.r || 0) > maxR + EPS) add(`скругление R${fmt(el.r)} больше половины меньшей стороны — при расчёте ограничено до R${fmt(maxR)}`);
+      } else if(!(el.d > 0.1)){
+        add('диаметр должен быть больше 0');
+      }
+      const fp = elementFootprint(el, 24);
+      if(fp.some(p => stockInsideDist(g, p.x, p.y) < -EPS)) add('выходит за габарит заготовки');
+      stockHoles.forEach((h, j) => {
+        if(elementInsideDist(el, h.x, h.y) > -stockHoleMaxD(h) / 2 + EPS){
+          add(`пересекается с готовым отверстием Г${j + 1}`);
+        }
+      });
+      for(let k = 0; k < ei; k++){
+        if(elementsOverlap(el, elements[k])) add(`пересекается с элементом ${elementLabel(elements, k)}`);
+      }
+      elementIssues[ei].forEach(msg => warnings.push(`Элемент заготовки ${elementLabel(elements, ei)}: ${msg}`));
+    });
+
+    const addBossIssues = (add, fp) => {
+      elements.forEach((el, ei) => {
+        if(el.kind !== 'boss') return;
+        if(polygonsOverlap(fp, elementFootprint(el, 24))){
+          add(`задевает выступ заготовки ${elementLabel(elements, ei)} — уберите выступ или перенесите операцию`);
+        }
+      });
+    };
+
     /* --- операции обработки --- */
     s.ops.forEach((op, i) => {
       const add = msg => { opIssues[i].push(msg); };
@@ -998,6 +1139,7 @@
             add(`пересекается с готовым отверстием Г${j + 1} в заготовке`);
           }
         });
+        addBossIssues(add, circlePoints(op.x, op.y, Math.max(op.d, t.d) / 2, 24));
       } else if(op.type === 'pocket'){
         const halfMin = Math.min(op.w, op.h) / 2;
         const rr = effectivePocketRadius(op);
@@ -1024,6 +1166,7 @@
             add(`пересекает готовое отверстие Г${j + 1} в заготовке`);
           }
         });
+        addBossIssues(add, roundedRectPoints(op.x, op.y, op.w, op.h, rr, 12));
       } else if(op.type === 'face'){
         if(g.shape === 'revolve') add('Торцевание недоступно для тела вращения (верх не плоский)');
         if(!(op.depth > 0)) add('Глубина торцевания должна быть больше 0');
@@ -1032,16 +1175,24 @@
           add('Припуск на чистовой проход должен быть меньше общей глубины');
         }
         if(!(t.d > 0.1)) add('Некорректный диаметр фрезы');
+        if(elements.some(el => el.kind === 'boss')) add('торцевание всей верхней грани несовместимо с выступами заготовки — уберите выступы или обработайте грань иначе');
       } else if(op.type === 'slot'){
         if(g.shape === 'revolve') add('Паз недоступен для тела вращения (верх не плоский)');
         if(!(op.depth > 0)) add('Глубина паза должна быть больше 0');
         else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
         if(op.y < g.y0 - EPS || op.y > g.y1 + EPS) add('Линия паза вне габарита заготовки по Y');
         if(stockInsideDist(g, g.cx, op.y) + EPS < t.d / 2) add('Паз выходит за габарит заготовки по ширине');
+        addBossIssues(add, roundedRectPoints((g.x0 + g.x1) / 2, op.y, (g.x1 - g.x0) + 2 * t.d, t.d, 0, 1));
       } else if(op.type === 'chamfer_outer'){
         if(g.shape === 'revolve') add('Фаска наружного контура недоступна для тела вращения');
         if(!(op.depth > 0)) add('Глубина фаски должна быть больше 0');
         else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        elements.forEach((el, ei) => {
+          if(el.kind !== 'boss') return;
+          if(elementFootprint(el, 24).some(p => stockInsideDist(g, p.x, p.y) < t.d / 2 - EPS)){
+            add(`задевает выступ заготовки ${elementLabel(elements, ei)} у наружного контура — уберите выступ или уменьшите фрезу`);
+          }
+        });
       } else if(op.type === 'chamfer_hole'){
         if(!(op.edgeD > 0.1)) add('Диаметр отверстия под фаску должен быть больше 0');
         if(!(op.depth > 0)) add('Глубина фаски должна быть больше 0');
@@ -1049,6 +1200,7 @@
         if(stockInsideDist(g, op.x, op.y) + EPS < op.edgeD / 2) add('Отверстие под фаску выходит за габарит заготовки');
         if(op.edgeD - t.d < 1 - EPS) add(`Фреза Ø${fmt(t.d)} не помещается в отверстие Ø${fmt(op.edgeD)} для захода`);
         if(op.holeRef && !holeSourceInfo(s, op.holeRef, g)) add('Источник отверстия не найден — выберите отверстие заново');
+        addBossIssues(add, circlePoints(op.x, op.y, op.edgeD / 2 + t.d / 2, 24));
       } else if(op.type === 'step'){
         if(op.holeRef && !holeSourceInfo(s, op.holeRef, g)) add('Источник отверстия не найден — выберите отверстие заново');
         if(!(op.pilotD > 0.1)) add('Диаметр исходного отверстия должен быть больше 0');
@@ -1064,6 +1216,7 @@
           if(src.kind === 'op' && src.opType !== 'hole') add('Ступень делается только по отверстию (не по резьбе)');
           else if(src.avail + EPS < op.depth) add(`Отверстие-источник глубиной ${fmt(src.avail)} мм недостаточно для ступени ${fmt(op.depth)} мм`);
         }
+        addBossIssues(add, circlePoints(op.x, op.y, Math.max(op.stepD, op.pilotD) / 2, 24));
       }
     });
 
@@ -1071,7 +1224,7 @@
       arr.forEach(msg => warnings.push(`Операция ${i + 1}: ${msg}`));
     });
 
-    return { warnings, opIssues, holeIssues };
+    return { warnings, opIssues, holeIssues, elementIssues };
   }
 
   /* ---------- итог ---------- */
@@ -1101,7 +1254,7 @@
       ? 'Z=0 на оси вращения'
       : (s.origin.z === 'top' ? 'Z=0 сверху' : 'Z=0 снизу');
     out.push(`Ноль: ${labels[s.origin.xy] || s.origin.xy}; ${zText}`);
-    out.push(`Габарит в ${s.wcs}: X ${fmt(g.x0)}…${fmt(g.x1)} | Y ${fmt(g.y0)}…${fmt(g.y1)} | Z ${fmt(g.z0)}…${fmt(g.z1)}`);
+    out.push(`Габарит в ${s.wcs}: X ${fmt(g.x0)}…${fmt(g.x1)} | Y ${fmt(g.y0)}…${fmt(g.y1)} | Z ${fmt(g.z0)}…${fmt(g.z1)}${g.zMax > g.z1 + EPS ? ` (с выступами до Z${fmt(g.zMax)})` : ''}`);
 
     out.push('');
     if(stockHoles.length){
@@ -1113,6 +1266,22 @@
       });
     } else {
       out.push('Готовые отверстия в заготовке: нет');
+    }
+
+    const elements = Array.isArray(st.elements) ? st.elements : [];
+    if(elements.length){
+      out.push('');
+      out.push('Элементы заготовки (выступы и вырезы):');
+      elements.forEach((el, i) => {
+        const dims = el.shape === 'cyl'
+          ? `Ø${fmt(el.d)}`
+          : `${fmt(el.w)}×${fmt(el.h)}${el.r > 0 ? ` R${fmt(el.r)}` : ''}`;
+        if(el.kind === 'boss'){
+          out.push(`  ${elementLabel(elements, i)}. Выступ: X ${fmt(el.x)}  Y ${fmt(el.y)}  ${dims}  высота ${fmt(el.depth)}`);
+        } else {
+          out.push(`  ${elementLabel(elements, i)}. Вырез: X ${fmt(el.x)}  Y ${fmt(el.y)}  ${dims}  ${el.through ? 'сквозной' : 'глуб. ' + fmt(el.depth)}`);
+        }
+      });
     }
 
     out.push('');
@@ -1167,9 +1336,10 @@
     num, fmt, clamp,
     MACHINE_LIMIT_KEYS,
     emptyState, defaultState, newStock, stockFromSketch,
-    normalize, normalizeStock, normalizeOp, normalizeStockHole, normalizeTools, normalizeToolTno,
+    normalize, normalizeStock, normalizeOp, normalizeStockHole, normalizeStockElement, normalizeTools, normalizeToolTno,
     geom, toolFor, toolPlan, effectivePocketRadius,
     roundedRectPoints, circlePoints, hexPoints, stockInsideDist,
+    elementFootprint, elementInsideDist, elementBounds, elementLabel, elementsOverlap, polygonsOverlap,
     revolveProfile, revolveEnvelope, signedArea,
     stockHoleTopD, stockHoleMaxD, holeSourceInfo, syncHoleRefs, normalizeHoleRef,
     validate, summary

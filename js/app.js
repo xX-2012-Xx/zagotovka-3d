@@ -21,6 +21,7 @@
     revolveAxis: $('revolveAxis'), revolveR: $('revolveR'), redrawRevolve: $('redrawRevolve'),
     shapeNote: $('shapeNote'), stockSum: $('stockSum'), opsSum: $('opsSum'),
     stockHoles: $('stockHoles'), addStockHole: $('addStockHole'),
+    stockElementsBlock: $('stockElementsBlock'), stockElements: $('stockElements'), addBoss: $('addBoss'), addCutout: $('addCutout'),
     wcs: $('wcs'), oxy: $('oxy'), oz: $('oz'),
     ops: $('ops'), addHole: $('addHole'), addThread: $('addThread'), addPocket: $('addPocket'),
     addFace: $('addFace'), addSlot: $('addSlot'), addChamferOuter: $('addChamferOuter'), addChamferHole: $('addChamferHole'), addStep: $('addStep'),
@@ -38,7 +39,7 @@
     replaySpeed: $('replaySpeed'), replayScope: $('replayScope'), replayPos: $('replayPos'),
     replayInfo: $('replayInfo'), replayTool: $('replayTool'),
     preset: $('preset'), clear: $('clear'), save: $('save'), load: $('load'), loadBtn: $('loadBtn'),
-    c3d: $('c3d'), ctop: $('ctop'), view3d: $('view3d'), viewTop: $('viewTop'), tip: $('tip'),
+    c3d: $('c3d'), ctop: $('ctop'), view3d: $('view3d'), viewTop: $('viewTop'), tip: $('tip'), faceMenu: $('faceMenu'),
     viewBtn: $('viewBtn'), viewBtnLabel: $('viewBtnLabel'), viewHint2d: $('viewHint2d'),
     sketchBadge: $('sketchBadge'), emptyBadge: $('emptyBadge'),
     empty3d: $('empty3d'), empty2d: $('empty2d'),
@@ -59,7 +60,7 @@
   const VIEW_ORDER = ['top', 'front', 'left'];
   const VIEW_LABELS = { top: 'Вид сверху', front: 'Вид спереди', left: 'Вид слева' };
   const VIEW_HINTS = {
-    top: 'X → вправо · Y ↑ вверх · наведи на элемент',
+    top: 'X → вправо · Y ↑ вверх · наведи на элемент · двойной клик по грани — меню',
     front: 'Спереди: X → вправо · Z ↑ вверх · пунктир — полости',
     left: 'Слева: Y ← влево · Z ↑ вверх · пунктир — полости'
   };
@@ -68,8 +69,10 @@
   let state = null;
   let viewMode = 'top';
   let topT = null;
+  let view3dInfo = null;
   let hover = null;
-  let validation = { warnings: [], opIssues: [], holeIssues: [] };
+  let menuHit = null;
+  let validation = { warnings: [], opIssues: [], holeIssues: [], elementIssues: [] };
   let plan = { list: [], map: new Map() };
   let summaryCopy = '';
   let camResult = null;
@@ -217,6 +220,7 @@
         els.revolveR.value = g ? M.fmt(g.Rmax) : '0';
       }
       els.stockHolesBlock.classList.remove('hidden');
+      els.stockElementsBlock.classList.remove('hidden');
       els.removeStockWrap.classList.remove('hidden');
       els.shapeNote.textContent = shapeNoteText(st.shape);
       fillOriginOptions();
@@ -237,6 +241,7 @@
       shapeTiles.forEach(btn => btn.setAttribute('aria-pressed', 'false'));
       ['boxFields', 'cylFields', 'hexFields', 'prismFields', 'revolveFields'].forEach(k => els[k].classList.add('hidden'));
       els.stockHolesBlock.classList.add('hidden');
+      els.stockElementsBlock.classList.add('hidden');
       els.removeStockWrap.classList.add('hidden');
       els.shapeNote.textContent = shapeNoteText(null);
       els.oxy.innerHTML = '';
@@ -398,6 +403,117 @@
       });
 
       els.stockHoles.appendChild(card);
+    });
+  }
+
+  /* ---------- элементы заготовки: выступы и вырезы ---------- */
+
+  function renderStockElements(){
+    els.stockElements.innerHTML = '';
+    if(!state.stock) return;
+    state.stock.elements = Array.isArray(state.stock.elements) ? state.stock.elements : [];
+    const list = state.stock.elements;
+    const isRev = state.stock.shape === 'revolve';
+    if(els.addBoss) els.addBoss.disabled = isRev;
+    if(els.addCutout) els.addCutout.disabled = isRev;
+    if(!list.length){
+      const d = document.createElement('div');
+      d.className = 'note';
+      d.textContent = isRev
+        ? 'Для тела вращения элементы заготовки недоступны (верх не плоский).'
+        : 'Элементов нет: заготовка сплошная по контуру. Двойной клик по верхней грани на 3D-виде или виде сверху добавит выступ/вырез или обработку.';
+      els.stockElements.appendChild(d);
+      return;
+    }
+    const okVal = (k, v) => {
+      if(!isFinite(v)) return false;
+      if(k === 'x' || k === 'y') return v >= -M.MAX_COORD && v <= M.MAX_COORD;
+      if(k === 'depth') return v > 0 && v <= M.MAX_COORD;
+      if(k === 'r') return v >= 0 && v <= M.MAX_COORD;
+      if(k === 'd' || k === 'w' || k === 'h') return v >= 0.1 && v <= M.MAX_COORD;
+      return false;
+    };
+    list.forEach((el, i) => {
+      const label = M.elementLabel(list, i);
+      const isBoss = el.kind === 'boss';
+      const card = document.createElement('div');
+      card.className = 'op-card sh-card el-card' + (isBoss ? '' : ' cut-el');
+      card.dataset.i = i;
+      const dims = el.shape === 'cyl'
+        ? `<div class="fld"><label>Ø, мм</label><input data-k="d" type="number" min="0.1" step="0.5" value="${el.d}" aria-label="Диаметр ${esc(label)}"></div>`
+        : `<div class="fld"><label>Ш, мм</label><input data-k="w" type="number" min="0.1" step="0.5" value="${el.w}" aria-label="Ширина ${esc(label)}"></div>
+           <div class="fld"><label>Дл, мм</label><input data-k="h" type="number" min="0.1" step="0.5" value="${el.h}" aria-label="Длина ${esc(label)}"></div>
+           <div class="fld"><label>R угла</label><input data-k="r" type="number" min="0" step="0.5" value="${el.r || 0}" aria-label="Скругление ${esc(label)}"></div>`;
+      card.innerHTML = `
+        <div class="op-head">
+          <span class="op-no">${esc(label)}</span>
+          <span class="op-name">${isBoss ? 'Выступ' : 'Вырез'}</span>
+          <span class="op-type">выдавливание</span>
+          <button class="icon-btn" data-del title="Удалить ${isBoss ? 'выступ' : 'вырез'}" aria-label="Удалить элемент ${esc(label)}">✕</button>
+        </div>
+        <div class="grid4">
+          <div class="fld"><label>X</label><input data-k="x" type="number" step="1" value="${el.x}" aria-label="X элемента ${esc(label)}"></div>
+          <div class="fld"><label>Y</label><input data-k="y" type="number" step="1" value="${el.y}" aria-label="Y элемента ${esc(label)}"></div>
+          <div class="fld"><label>${isBoss ? 'Выс.' : 'Глуб.'}</label><input data-k="depth" type="number" min="0.1" step="0.5" value="${el.depth}"${el.kind === 'cut' && el.through ? ' disabled' : ''} aria-label="Глубина элемента ${esc(label)}"></div>
+          <div class="fld"><label>Форма</label><select data-k="shape" aria-label="Форма элемента ${esc(label)}">
+            <option value="cyl"${el.shape === 'cyl' ? ' selected' : ''}>Цилиндр</option>
+            <option value="box"${el.shape === 'box' ? ' selected' : ''}>Брусок</option>
+          </select></div>
+        </div>
+        <div class="el-dims">${dims}</div>
+        ${isBoss ? '' : `<label class="chk"><input type="checkbox" data-k="through"${el.through ? ' checked' : ''}> Сквозной (на всю высоту)</label>`}
+        <div class="tune-hint">${isBoss ? 'Выступ поднят над верхней гранью на высоту; безопасная высота быстрых ходов учитывает его.' : 'Вырез уходит вниз от верхней грани; обработка, попадающая на выступ, блокируется проверкой.'}</div>`;
+
+      card.querySelector('[data-del]').addEventListener('click', () => {
+        state.stock.elements.splice(i, 1);
+        hover = null;
+        renderStockElements();
+        refresh();
+      });
+
+      const shapeSel = card.querySelector('[data-k="shape"]');
+      shapeSel.addEventListener('change', () => {
+        const ns = shapeSel.value === 'box' ? 'box' : 'cyl';
+        if(ns === el.shape) return;
+        if(ns === 'cyl'){
+          el.shape = 'cyl';
+          const dd = Math.min(el.w || 16, el.h || 16);
+          el.d = el.d || Math.max(2, Math.round(dd * 2) / 2);
+          delete el.w; delete el.h; delete el.r;
+        } else {
+          el.shape = 'box';
+          const dd = el.d || 16;
+          el.w = el.w || Math.max(4, Math.round(dd * 1.4 * 10) / 10);
+          el.h = el.h || Math.max(4, Math.round(dd * 0.8 * 10) / 10);
+          el.r = el.r || 0;
+          delete el.d;
+        }
+        renderStockElements();
+        refresh();
+      });
+
+      card.querySelectorAll('[data-k]').forEach(inp => {
+        const k = inp.dataset.k;
+        if(k === 'shape') return;
+        if(inp.type === 'checkbox'){
+          inp.addEventListener('change', () => {
+            el.through = inp.checked;
+            const dInp = card.querySelector('[data-k="depth"]');
+            if(dInp) dInp.disabled = el.through;
+            refresh();
+          });
+          return;
+        }
+        inp.addEventListener('input', () => {
+          const v = parseFloat(inp.value.replace(',', '.'));
+          if(okVal(k, v)){ el[k] = v; refresh(); }
+        });
+        inp.addEventListener('blur', () => {
+          const v = parseFloat(inp.value.replace(',', '.'));
+          if(inp.value.trim() === '' || !okVal(k, v)) inp.value = String(el[k] == null ? '' : el[k]);
+        });
+      });
+      els.stockElements.appendChild(card);
     });
   }
 
@@ -1232,6 +1348,7 @@
         tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView
       });
       topT = null;
+      view3dInfo = null;
       return;
     }
 
@@ -1239,6 +1356,7 @@
       clearCanvas(els.c3d);
       clearCanvas(els.ctop);
       topT = null;
+      view3dInfo = null;
       sketchT = null;
       els.empty3d.innerHTML = EMPTY_3D;
       els.empty3d.classList.remove('hidden');
@@ -1262,7 +1380,7 @@
     topT = null;
     sketchT = null;
     updateViewButton();
-    V.draw3D(els.c3d, state, view, validation, replayCtl.camView());
+    view3dInfo = V.draw3D(els.c3d, state, view, validation, replayCtl.camView());
     if(viewMode === 'top'){
       topT = V.drawTop(els.ctop, state, hover, validation, replayCtl.camView());
     } else {
@@ -1289,7 +1407,7 @@
   function refresh(){
     invalidateCam();
     if(!state.stock){
-      validation = { warnings: [], opIssues: [], holeIssues: [] };
+      validation = { warnings: [], opIssues: [], holeIssues: [], elementIssues: [] };
       plan = { list: [], map: new Map() };
       summaryCopy = '';
       els.summary.textContent = '';
@@ -1362,10 +1480,19 @@
       const bad = !!(validation.holeIssues[j] && validation.holeIssues[j].length);
       card.classList.toggle('bad', bad);
     });
+    if(els.stockElements){
+      els.stockElements.querySelectorAll('.op-card').forEach(card => {
+        const j = +card.dataset.i;
+        if(!state.stock.elements || !state.stock.elements[j]) return;
+        const bad = !!(validation.elementIssues && validation.elementIssues[j] && validation.elementIssues[j].length);
+        card.classList.toggle('bad', bad);
+      });
+    }
 
     if(hover){
       if(hover.kind === 'op' && hover.index >= state.ops.length) hover = null;
       if(hover.kind === 'sh' && hover.index >= state.stock.holes.length) hover = null;
+      if(hover.kind === 'el' && hover.index >= (state.stock.elements || []).length) hover = null;
     }
     els.tip.style.display = 'none';
 
@@ -1374,6 +1501,7 @@
   }
 
   function applyState(next){
+    closeFaceMenu();
     state = next;
     sketch.active = false;
     sketch.points = [];
@@ -1384,6 +1512,7 @@
     els.tip.style.display = 'none';
     syncUI();
     renderStockHoles();
+    renderStockElements();
     renderOps();
     refresh();
   }
@@ -1420,6 +1549,7 @@
       state.wcs = 'G54';
       syncUI();
       renderStockHoles();
+      renderStockElements();
       renderOps();
       refresh();
       return;
@@ -1428,6 +1558,7 @@
     state.stock.shape = shapeName;
     ensureOriginDefaults(shapeName);
     syncUI();
+    renderStockElements();
     refresh();
   }
   shapeTiles.forEach(btn => btn.addEventListener('click', () => onTileClick(btn.dataset.shape)));
@@ -1489,6 +1620,7 @@
     els.tip.style.display = 'none';
     syncUI();
     renderStockHoles();
+    renderStockElements();
     renderOps();
     refresh();
   });
@@ -1769,6 +1901,7 @@
     els.sketchMsg.classList.add('hidden');
     syncUI();
     renderStockHoles();
+    renderStockElements();
     renderOps();
     refresh();
   }
@@ -2147,6 +2280,253 @@
     }
   });
 
+  /* ---------- элементы заготовки: добавление, размещение ---------- */
+
+  function elementSpec(kind, shape, g){
+    const W = Math.max(1, g.x1 - g.x0), H = Math.max(1, g.y1 - g.y0);
+    const base = { kind, shape, depth: kind === 'boss' ? 5 : 3, through: false };
+    if(shape === 'cyl'){
+      const d = Math.round(Math.max(2, Math.min(16, W * 0.25, H * 0.25)) * 2) / 2;
+      return Object.assign(base, { d });
+    }
+    const w = Math.round(Math.max(4, Math.min(24, W * 0.3)) * 10) / 10;
+    const h = Math.round(Math.max(4, Math.min(16, H * 0.3)) * 10) / 10;
+    return Object.assign(base, { w, h, r: Math.min(2, w / 2, h / 2) });
+  }
+
+  function elementFits(g, el){
+    if(g.shape === 'revolve') return false;
+    return M.elementFootprint(el, 24).every(p => M.stockInsideDist(g, p.x, p.y) >= 0.2);
+  }
+
+  /* Если контур не влезает в заготовку в точке клика — сдвигаем точку по отрезку
+     к центру заготовки до первого вписывания (с округлением до 0.1 мм). */
+  function fitPointInside(g, x, y, fits){
+    const r1 = v => Math.round(v * 10) / 10;
+    if(fits(x, y)) return { x: r1(x), y: r1(y) };
+    const cx = g.cx, cy = g.cy;
+    if(!fits(cx, cy)) return { x: r1(x), y: r1(y) };
+    let lo = 0, hi = 1, best = { x: cx, y: cy };
+    for(let k = 0; k < 28; k++){
+      const mid = (lo + hi) / 2;
+      const px = cx + (x - cx) * mid, py = cy + (y - cy) * mid;
+      if(fits(px, py)){ lo = mid; best = { x: px, y: py }; }
+      else hi = mid;
+    }
+    return { x: r1(best.x), y: r1(best.y) };
+  }
+
+  function pickEndmillFor(minSide){
+    const fits = T.listFor('pocket').filter(t => t.d <= minSide + 1e-9);
+    if(fits.length){
+      const best = fits[fits.length - 1];
+      return { toolId: best.id, toolD: best.d };
+    }
+    return { toolId: 'custom', toolD: Math.max(0.5, Math.round(Math.min(minSide, 10) * 2) / 2) };
+  }
+
+  function addElementAt(kind, shape, wx, wy){
+    if(!state.stock) return;
+    const g = M.geom(state);
+    if(g.shape === 'revolve'){
+      window.alert('Элементы заготовки недоступны для тела вращения (верх не плоский).');
+      return;
+    }
+    const el = elementSpec(kind, shape, g);
+    const pos = fitPointInside(g, wx, wy, (px, py) => elementFits(g, Object.assign({}, el, { x: px, y: py })));
+    el.x = pos.x; el.y = pos.y;
+    state.stock.elements = Array.isArray(state.stock.elements) ? state.stock.elements : [];
+    state.stock.elements.push(el);
+    hover = null;
+    renderStockElements();
+    refresh();
+    const last = els.stockElements.lastElementChild;
+    if(last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
+  }
+
+  els.addBoss.addEventListener('click', () => {
+    if(!state.stock) return;
+    const g = M.geom(state);
+    addElementAt('boss', 'cyl', g.cx, g.cy);
+  });
+  els.addCutout.addEventListener('click', () => {
+    if(!state.stock) return;
+    const g = M.geom(state);
+    addElementAt('cut', 'box', g.cx, g.cy);
+  });
+
+  /* ---------- фаска/ступень по выбранному источнику ---------- */
+
+  function addChamferForSource(ref){
+    const info = M.holeSourceInfo(state, ref, M.geom(state));
+    if(!info) return;
+    const tool = pickChamferTool(info.topD);
+    pushOp({
+      type: 'chamfer_hole', x: info.x, y: info.y, edgeD: info.topD, depth: 1,
+      holeRef: ref, toolId: tool.toolId, toolD: tool.toolD
+    });
+  }
+
+  function addStepForSource(ref){
+    const g = M.geom(state);
+    const info = M.holeSourceInfo(state, ref, g);
+    if(!info || !(info.baseD > 0)) return;
+    const H = g.z1 - g.z0;
+    const pilotD = info.baseD;
+    const stepD = Math.max(Math.round((info.topD + 5) * 2) / 2, Math.round((pilotD + 5) * 2) / 2);
+    const tool = pickStepTool(pilotD, stepD);
+    const depth = Math.round(Math.min(3, Math.max(0.5, H * 0.3), Math.max(0.5, info.avail - 0.2)) * 10) / 10;
+    pushOp({
+      type: 'step', x: info.x, y: info.y, pilotD, stepD, depth,
+      holeRef: ref, toolId: tool.toolId, toolD: tool.toolD
+    });
+  }
+
+  /* ---------- меню по двойному клику на грань ---------- */
+
+  function closeFaceMenu(){
+    if(!els.faceMenu) return;
+    els.faceMenu.classList.add('hidden');
+    els.faceMenu.innerHTML = '';
+    menuHit = null;
+  }
+
+  function openFaceMenu(hit, clientX, clientY){
+    if(!hit || !state.stock) return;
+    closeFaceMenu();
+    menuHit = hit;
+    const menu = els.faceMenu;
+    const g = M.geom(state);
+    const addHead = (title, sub) => {
+      const h = document.createElement('div');
+      h.className = 'fm-head';
+      h.innerHTML = `<div class="fm-title">${esc(title)}</div>${sub ? `<div class="fm-sub">${sub}</div>` : ''}`;
+      menu.appendChild(h);
+    };
+    const addSec = text => {
+      const s = document.createElement('div');
+      s.className = 'fm-sec';
+      s.textContent = text;
+      menu.appendChild(s);
+    };
+    const addNote = text => {
+      const n = document.createElement('div');
+      n.className = 'fm-note';
+      n.textContent = text;
+      menu.appendChild(n);
+    };
+    const addBtn = (label, hint, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'fm-item';
+      b.setAttribute('role', 'menuitem');
+      b.innerHTML = esc(label) + (hint ? `<small>${esc(hint)}</small>` : '');
+      if(!fn) b.disabled = true;
+      else b.addEventListener('click', () => { closeFaceMenu(); fn(); });
+      menu.appendChild(b);
+      return b;
+    };
+    const elements = Array.isArray(state.stock.elements) ? state.stock.elements : [];
+
+    if(hit.kind === 'hole' || hit.kind === 'holeop'){
+      const ref = hit.kind === 'hole' ? { kind: 'stock', index: hit.index } : { kind: 'op', index: hit.index };
+      const info = M.holeSourceInfo(state, ref, g);
+      if(!info){ closeFaceMenu(); return; }
+      const what = hit.kind === 'hole'
+        ? `Готовое отверстие Г${hit.index + 1}`
+        : (info.opType === 'thread' ? `Резьба · операция ${hit.index + 1}` : `Сверление · операция ${hit.index + 1}`);
+      addHead(`${what} · Ø${M.fmt(info.topD)}`,
+        `X ${M.fmt(info.x)} · Y ${M.fmt(info.y)} · ${info.through ? 'сквозное' : 'глуб. ' + M.fmt(info.avail)}${info.topD !== info.baseD ? ` · основание Ø${M.fmt(info.baseD)}` : ''}`);
+      addSec('Обработка по отверстию');
+      const short = hit.kind === 'hole' ? 'Г' + (hit.index + 1) : 'оп. ' + (hit.index + 1);
+      addBtn(`Фаска по отверстию (${short})`, 'по верхней кромке; фреза подберётся сама', () => addChamferForSource(ref));
+      if(hit.kind === 'hole' || info.opType === 'hole'){
+        addBtn('Ступень в отверстии', 'внутренняя цилиндрическая ступень; фреза входит в отверстие', () => addStepForSource(ref));
+      } else {
+        addNote('Ступень по резьбе не делается — только по отверстию.');
+      }
+      addNote('Координаты и Ø операции привязаны к отверстию-источнику.');
+    } else if(hit.kind === 'el'){
+      const el = elements[hit.index];
+      if(!el){ closeFaceMenu(); return; }
+      const label = M.elementLabel(elements, hit.index);
+      const isBoss = el.kind === 'boss';
+      const dims = el.shape === 'cyl'
+        ? `Ø${M.fmt(el.d)}`
+        : `${M.fmt(el.w)}×${M.fmt(el.h)}${el.r > 0 ? ' R' + M.fmt(el.r) : ''}`;
+      addHead(`${isBoss ? 'Выступ' : 'Вырез'} ${label}${hit.side ? ' · боковая грань' : ''}`,
+        `X ${M.fmt(el.x)} · Y ${M.fmt(el.y)} · ${dims} · ${isBoss ? 'высота ' + M.fmt(el.depth) : (el.through ? 'сквозной' : 'глуб. ' + M.fmt(el.depth))}`);
+      addSec('Элемент заготовки');
+      addBtn(`Удалить ${isBoss ? 'выступ' : 'вырез'} ${label}`, 'вернуть заготовку без этого элемента', () => {
+        state.stock.elements.splice(hit.index, 1);
+        hover = null;
+        renderStockElements();
+        refresh();
+      });
+      addNote('Параметры — в карточке «Заготовка» → «Элементы заготовки».');
+    } else if(hit.kind === 'side'){
+      addHead('Боковая грань заготовки', 'наружный контур');
+      addSec('Обработка');
+      if(g.shape === 'revolve'){
+        addNote('Для тела вращения наружная фаска недоступна.');
+      } else {
+        addBtn('Фаска наружного контура', 'проход по наружному контуру, фреза Ø10', () => {
+          pushOp({ type: 'chamfer_outer', depth: 1, toolId: 'mill-10', toolD: 10 });
+        });
+      }
+      addNote('Выдавливание сбоку пока не поддерживается — элементы добавляются от верхней грани.');
+    } else if(hit.kind === 'top'){
+      const bosses = elements.filter(el => el.kind === 'boss');
+      const pt = { x: hit.x, y: hit.y };
+      addHead('Верхняя грань заготовки', `X ${M.fmt(hit.x)} · Y ${M.fmt(hit.y)}`);
+      addSec('Обработка в этой точке');
+      addBtn('Торцевание верхней грани',
+        bosses.length ? 'сначала уберите выступы заготовки' : 'вся верхняя грань, глубина 1 мм',
+        bosses.length ? null : () => pushOp({ type: 'face', depth: 1, finish: false, finishAllowance: 0.3, stepover: 0.75, toolId: 'face-63-eap', toolD: 63 }));
+      addBtn('Сверление Ø8.5 здесь', 'сквозное отверстие, сверло Ø8.5', () => {
+        const pos = fitPointInside(g, pt.x, pt.y, (px, py) => M.stockInsideDist(g, px, py) >= 8.5 / 2 + 0.2);
+        pushOp({ type: 'hole', x: pos.x, y: pos.y, d: 8.5, depth: 5, through: true, toolId: 'drill-8.5', toolD: 8.5 });
+      });
+      addBtn('Карман здесь', 'карман до 40×24 R5, глубина 4, фреза подберётся по размеру', () => {
+        const c = stockCenter();
+        const w = Math.round(Math.max(5, Math.min(40, c.w * 0.4)) * 10) / 10;
+        const h = Math.round(Math.max(5, Math.min(24, c.h * 0.4)) * 10) / 10;
+        const r = Math.min(5, w / 2, h / 2);
+        const tool = pickEndmillFor(Math.min(w, h));
+        const pos = fitPointInside(g, pt.x, pt.y, (px, py) =>
+          M.roundedRectPoints(px, py, w, h, r, 16).every(q => M.stockInsideDist(g, q.x, q.y) >= 0.2));
+        pushOp({ type: 'pocket', x: pos.x, y: pos.y, w, h, r, depth: 4, toolId: tool.toolId, toolD: tool.toolD });
+      });
+      if(g.shape === 'revolve'){
+        addSec('Элемент заготовки');
+        addNote('Для тела вращения выступы и вырезы недоступны (верх не плоский).');
+      } else {
+        addSec('Элемент заготовки · выдавливание');
+        addBtn('Выступ цилиндром', 'вверх от верхней грани; Ø и высота — в карточке', () => addElementAt('boss', 'cyl', pt.x, pt.y));
+        addBtn('Выступ бруском', 'вверх от верхней грани; размеры — в карточке', () => addElementAt('boss', 'box', pt.x, pt.y));
+        addBtn('Вырез цилиндром', 'вниз в тело заготовки; Ø и глубина — в карточке', () => addElementAt('cut', 'cyl', pt.x, pt.y));
+        addBtn('Вырез бруском', 'вниз в тело заготовки; размеры — в карточке', () => addElementAt('cut', 'box', pt.x, pt.y));
+      }
+      addNote('Элементы — часть заготовки; операции, задевающие выступ, блокируются проверкой.');
+    } else {
+      closeFaceMenu();
+      return;
+    }
+
+    menu.classList.remove('hidden');
+    const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
+    const mw = menu.offsetWidth, mh = menu.offsetHeight;
+    const topMin = 54;
+    let left = clientX + 8, top = clientY + 8;
+    if(left + mw > vw - 8) left = Math.max(8, clientX - mw - 8);
+    if(top + mh > vh - 8) top = clientY - mh - 8;
+    left = Math.max(8, Math.min(left, vw - mw - 8));
+    top = Math.max(topMin, Math.min(top, Math.max(topMin, vh - mh - 8)));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    els.tip.style.display = 'none';
+  }
+
   /* ---------- кнопки ---------- */
 
   els.preset.addEventListener('click', () => applyState(M.defaultState()));
@@ -2272,7 +2652,7 @@
     if(raf3d) return;
     raf3d = window.requestAnimationFrame(() => {
       raf3d = 0;
-      if(state.stock && !sketch.active) V.draw3D(els.c3d, state, view, validation, replayCtl.camView());
+      if(state.stock && !sketch.active) view3dInfo = V.draw3D(els.c3d, state, view, validation, replayCtl.camView());
     });
   }
   function resetView3D(){
@@ -2315,7 +2695,19 @@
     view.zoom = Math.max(0.45, Math.min(3.5, view.zoom * Math.exp(-e.deltaY * 0.0012)));
     schedule3D();
   }, { passive: false });
-  els.c3d.addEventListener('dblclick', () => { if(state.stock && !sketch.active) resetView3D(); });
+  els.c3d.addEventListener('dblclick', e => {
+    if(!state.stock || sketch.active) return;
+    closeFaceMenu();
+    const r = els.c3d.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const hit = view3dInfo && view3dInfo.pick ? view3dInfo.pick(mx, my) : null;
+    if(hit){
+      e.preventDefault();
+      openFaceMenu(hit, e.clientX, e.clientY);
+    } else {
+      resetView3D();
+    }
+  });
 
   els.c3d.addEventListener('keydown', e => {
     if(!state.stock || sketch.active) return;
@@ -2335,6 +2727,7 @@
 
   els.viewBtn.addEventListener('click', () => {
     if(!state.stock || sketch.active) return;
+    closeFaceMenu();
     const i = VIEW_ORDER.indexOf(viewMode);
     viewMode = VIEW_ORDER[(i + 1) % VIEW_ORDER.length];
     hover = null;
@@ -2377,6 +2770,10 @@
         if(Math.hypot(wx - op.x, wy - op.y) <= Math.max(op.stepD / 2, tol)) return { kind: 'op', index: i };
       }
     }
+    const elList = Array.isArray(state.stock.elements) ? state.stock.elements : [];
+    for(let i = elList.length - 1; i >= 0; i--){
+      if(M.elementInsideDist(elList[i], wx, wy) >= -tol) return { kind: 'el', index: i };
+    }
     const holes = state.stock.holes;
     for(let j = holes.length - 1; j >= 0; j--){
       const h = holes[j];
@@ -2408,6 +2805,19 @@
         lines.push(`ступени: ${steps.map(st => `Ø${M.fmt(st.d)}×${M.fmt(st.depth)}`).join(', ')}`);
       }
       issues.forEach(msg => lines.push(`<span class="bad">! ${esc(msg)}</span>`));
+    } else if(h.kind === 'el'){
+      const list = Array.isArray(state.stock.elements) ? state.stock.elements : [];
+      const el = list[h.index];
+      if(!el){ els.tip.style.display = 'none'; return; }
+      const isBoss = el.kind === 'boss';
+      const dims = el.shape === 'cyl'
+        ? `Ø${M.fmt(el.d)}`
+        : `${M.fmt(el.w)}×${M.fmt(el.h)}${el.r > 0 ? ' R' + M.fmt(el.r) : ''}`;
+      lines.push(`<b>${isBoss ? 'Выступ' : 'Вырез'} ${M.elementLabel(list, h.index)}</b>`);
+      lines.push(`<span class="tip-el">элемент заготовки — выдавливание</span>`);
+      lines.push(`X ${M.fmt(el.x)} · Y ${M.fmt(el.y)} · ${dims}<br>${isBoss ? 'высота ' + M.fmt(el.depth) + ' вверх' : (el.through ? 'сквозной' : 'глуб. ' + M.fmt(el.depth) + ' вниз')}`);
+      const eIssues = (validation.elementIssues && validation.elementIssues[h.index]) || [];
+      eIssues.forEach(msg => lines.push(`<span class="bad">! ${esc(msg)}</span>`));
     } else {
       const op = state.ops[h.index];
       if(!op){ els.tip.style.display = 'none'; return; }
@@ -2498,6 +2908,26 @@
     hideTopTip();
   });
   els.ctop.addEventListener('contextmenu', e => { if(sketch.active) e.preventDefault(); });
+  els.ctop.addEventListener('dblclick', e => {
+    if(sketch.active || viewMode !== 'top' || !state.stock || !topT) return;
+    const r = els.ctop.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const wx = (mx - topT.ox) / topT.scale;
+    const wy = (topT.oy - my) / topT.scale;
+    const hit = V.classifyPoint(state, M.geom(state), wx, wy);
+    e.preventDefault();
+    if(!hit || hit.kind === 'side'){ closeFaceMenu(); return; }
+    openFaceMenu(hit, e.clientX, e.clientY);
+  });
+  document.addEventListener('pointerdown', e => {
+    if(menuHit && els.faceMenu && !els.faceMenu.contains(e.target)) closeFaceMenu();
+  }, true);
+  window.addEventListener('keydown', e => {
+    if(e.key === 'Escape' && menuHit) closeFaceMenu();
+  });
+  window.addEventListener('scroll', e => {
+    if(menuHit && !(els.faceMenu && els.faceMenu.contains(e.target))) closeFaceMenu();
+  }, true);
   els.ctop.addEventListener('wheel', e => {
     if(!sketch.active || !sketchT) return;
     e.preventDefault();
@@ -2528,7 +2958,8 @@
       return;
     }
     topT = null;
-    V.draw3D(els.c3d, state, view, validation, replayCtl.camView());
+    closeFaceMenu();
+    view3dInfo = V.draw3D(els.c3d, state, view, validation, replayCtl.camView());
     if(viewMode === 'top') topT = V.drawTop(els.ctop, state, hover, validation, replayCtl.camView());
     else V.drawSide(els.ctop, state, validation, viewMode);
   }
@@ -2696,6 +3127,7 @@
   state = loadState();
   syncUI();
   renderStockHoles();
+  renderStockElements();
   renderOps();
   refresh();
 })();

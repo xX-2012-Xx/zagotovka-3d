@@ -205,13 +205,22 @@
     const included = [];
     const skipped = [];
     const stockHoles = Array.isArray(state.stock.holes) ? state.stock.holes : [];
+    const elements = Array.isArray(state.stock.elements) ? state.stock.elements : [];
     const ops = Array.isArray(state.ops) ? state.ops : [];
+    const skipElements = () => elements.forEach((el, i) => {
+      const label = M.elementLabel(elements, i);
+      const what = el.kind === 'boss' ? 'выступ' : 'вырез';
+      skipped.push(`${label} (${what} не отражён в STEP)`);
+    });
 
     if(isRevolve){
       stockHoles.forEach((h, i) => skipped.push(`Г${i + 1} (тело вращения)`));
       ops.forEach((op, i) => skipped.push(`Операция ${i + 1} (тело вращения)`));
+      skipElements();
       return { included, skipped };
     }
+
+    skipElements();
 
     const tryAdd = c => {
       if(!cutInsideStock(c, g)){
@@ -587,7 +596,9 @@
     if(!state || !state.stock) throw new Error('Заготовка не создана');
     const g = M.geom(state);
     const st = state.stock;
-    const stockHoles = Array.isArray(st.holes) ? st.holes : [];
+    const stock = state.stock;
+    const stockHoles = Array.isArray(stock.holes) ? stock.holes : [];
+    const elements = Array.isArray(stock.elements) ? stock.elements : [];
     const L = [];
 
     const pair = (code, val) => { L.push(String(code)); L.push(String(val)); };
@@ -618,7 +629,7 @@
     pair(9, '$MEASUREMENT'); pair(70, '1');
     pair(0, 'ENDSEC');
 
-    const layers = [['STOCK', 4], ['STOCK_HOLES', 3], ['OPERATIONS', 2], ['AXES', 1], ['TEXT', 7]];
+    const layers = [['STOCK', 4], ['STOCK_HOLES', 3], ['STOCK_ELEMENTS', 6], ['OPERATIONS', 2], ['AXES', 1], ['TEXT', 7]];
     pair(0, 'SECTION'); pair(2, 'TABLES');
     pair(0, 'TABLE'); pair(2, 'LAYER'); pair(70, String(layers.length));
     layers.forEach(([name, color]) => {
@@ -648,6 +659,18 @@
       (Array.isArray(h.steps) ? h.steps : []).forEach(st => circle('STOCK_HOLES', h.x, h.y, st.d / 2));
       const outerD = M.stockHoleMaxD(h);
       text('TEXT', h.x - 1.2, h.y - 1.2, Math.max(1.5, Math.min(3.5, outerD * 0.18)), 'G' + (i + 1));
+    });
+
+    /* элементы заготовки: выступы и вырезы */
+    elements.forEach((el, i) => {
+      if(el.shape === 'cyl'){
+        const r = el.d / 2;
+        circle('STOCK_ELEMENTS', el.x, el.y, r);
+        text('TEXT', el.x - 1.2, el.y - 1.2, Math.max(1.5, Math.min(3.5, el.d * 0.18)), M.elementLabel(elements, i));
+      } else {
+        poly('STOCK_ELEMENTS', M.elementFootprint(el, 16));
+        text('TEXT', el.x - el.w / 2 + 1.5, el.y + el.h / 2 - 3.5, 2.5, M.elementLabel(elements, i));
+      }
     });
 
     /* операции обработки */

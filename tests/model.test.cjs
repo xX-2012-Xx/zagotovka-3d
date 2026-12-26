@@ -348,4 +348,84 @@ t('аудит: ограничения экстремальных значени�
   assert.notStrictEqual(M.fmt(1e308), 'Infinity');
 });
 
+t('элементы заготовки: выступы и вырезы — нормализация, геометрия, проверки', () => {
+  const raw = M.defaultState();
+  raw.stock.holes = [];
+  raw.ops = [];
+  raw.stock.elements = [
+    { kind:'boss', shape:'cyl', x:20, y:30, d:16, depth:5 },
+    { kind:'cut', shape:'box', x:80, y:30, w:20, h:12, r:2, depth:4, through:false },
+    { kind:'boss', shape:'hex', x:0, y:0 },
+    { kind:'cut', shape:'box', x:0, y:0, w:-5, depth:-2 }
+  ];
+  const n = M.normalize(raw);
+  assert.strictEqual(n.stock.elements.length, 3, 'неизвестная форма отброшена');
+  assert.deepStrictEqual(n.stock.elements[0], { kind:'boss', shape:'cyl', x:20, y:30, depth:5, through:false, d:16 });
+  assert.strictEqual(n.stock.elements[1].through, false);
+  assert.strictEqual(n.stock.elements[2].depth, 0.1);
+  assert.strictEqual(n.stock.elements[2].w, 0.1);
+  const g = M.geom(n);
+  assert.strictEqual(g.zMax, 5);
+  assert.strictEqual(g.bosses.length, 1);
+  assert.strictEqual(g.cuts.length, 2);
+  assert.strictEqual(M.elementLabel(g.elements, 0), 'В1');
+  assert.strictEqual(M.elementLabel(g.elements, 1), 'У1');
+  assert.strictEqual(M.elementLabel(g.elements, 2), 'У2');
+
+  /* корректная пара без пересечений */
+  n.stock.elements = [
+    { kind:'boss', shape:'cyl', x:20, y:30, d:16, depth:5 },
+    { kind:'cut', shape:'box', x:80, y:30, w:20, h:12, r:2, depth:4 }
+  ].map(M.normalizeStockElement);
+  let v = M.validate(n);
+  assert.deepStrictEqual(v.elementIssues, [[], []]);
+  assert.deepStrictEqual(v.warnings, []);
+  const txt = M.summary(n);
+  assert(txt.includes('Элементы заготовки (выступы и вырезы):'));
+  assert(txt.includes('В1. Выступ: X 20  Y 30  Ø16  высота 5'));
+  assert(txt.includes('У1. Вырез: X 80  Y 30  20×12 R2  глуб. 4'));
+  assert(txt.includes('(с выступами до Z5)'));
+
+  /* проверки: выходит за габарит, глубже высоты, пересечения с отверстием и между собой */
+  const bad = M.defaultState(); bad.ops = [];
+  bad.stock.elements = [
+    { kind:'boss', shape:'box', x:95, y:30, w:20, h:10, r:0, depth:5 },
+    { kind:'cut', shape:'box', x:50, y:30, w:20, h:10, r:0, depth:13 },
+    { kind:'boss', shape:'cyl', x:50, y:30, d:8, depth:2 },
+    { kind:'boss', shape:'cyl', x:50, y:30, d:8, depth:2 }
+  ].map(M.normalizeStockElement);
+  v = M.validate(bad);
+  assert(v.elementIssues[0].some(m => m.includes('выходит за габарит')), JSON.stringify(v.elementIssues[0]));
+  assert(v.elementIssues[1].some(m => m.includes('больше высоты заготовки')), JSON.stringify(v.elementIssues[1]));
+  assert(v.elementIssues[2].some(m => m.includes('пересекается с готовым отверстием Г1')), JSON.stringify(v.elementIssues[2]));
+  assert(v.elementIssues[2].some(m => m.includes('пересекается с элементом У1')), JSON.stringify(v.elementIssues[2]));
+  assert(v.elementIssues[3].some(m => m.includes('пересекается с элементом В2')), JSON.stringify(v.elementIssues[3]));
+  assert(v.warnings.some(w => w.startsWith('Элемент заготовки В1:')));
+
+  /* тело вращения — элементы недоступны */
+  const rev = M.emptyState(); rev.stock = M.newStock('revolve'); rev.origin = { xy:'center', z:'axis' }; rev.wcs = 'G54';
+  rev.stock.elements = [M.normalizeStockElement({ kind:'boss', shape:'cyl', x:0, y:0, d:4, depth:2 })];
+  assert(M.validate(rev).elementIssues[0].some(m => m.includes('недоступны для тела вращения')));
+
+  /* операции, задевающие выступ, ловятся проверкой */
+  const opsState = M.defaultState(); opsState.ops = []; opsState.stock.holes = [];
+  opsState.stock.elements = [M.normalizeStockElement({ kind:'boss', shape:'cyl', x:4, y:30, d:6, depth:5 })];
+  const addOp = o => opsState.ops.push(M.normalizeOp(o));
+  addOp({ type:'hole', x:4, y:30, d:8.5, through:true, toolId:'drill-8.5' });
+  addOp({ type:'pocket', x:4, y:30, w:20, h:20, r:5, depth:3, toolId:'mill-10' });
+  addOp({ type:'face', depth:1, toolId:'face-63-eap' });
+  addOp({ type:'slot', y:30, depth:2, toolId:'mill-10' });
+  addOp({ type:'chamfer_hole', x:4, y:30, edgeD:20, depth:1, toolId:'mill-10' });
+  addOp({ type:'step', x:4, y:30, pilotD:8.5, stepD:14, depth:2, toolId:'mill-6' });
+  addOp({ type:'chamfer_outer', depth:1, toolId:'mill-10' });
+  v = M.validate(opsState);
+  assert(v.opIssues[0].some(m => m.includes('задевает выступ заготовки В1')), JSON.stringify(v.opIssues[0]));
+  assert(v.opIssues[1].some(m => m.includes('задевает выступ заготовки В1')), JSON.stringify(v.opIssues[1]));
+  assert(v.opIssues[2].some(m => m.includes('несовместимо с выступами заготовки')), JSON.stringify(v.opIssues[2]));
+  assert(v.opIssues[3].some(m => m.includes('задевает выступ заготовки В1')), JSON.stringify(v.opIssues[3]));
+  assert(v.opIssues[4].some(m => m.includes('задевает выступ заготовки В1')), JSON.stringify(v.opIssues[4]));
+  assert(v.opIssues[5].some(m => m.includes('задевает выступ заготовки В1')), JSON.stringify(v.opIssues[5]));
+  assert(v.opIssues[6].some(m => m.includes('задевает выступ заготовки В1')), JSON.stringify(v.opIssues[6]));
+});
+
 console.log(ok + ' tests passed');

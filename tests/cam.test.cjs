@@ -882,4 +882,34 @@ t('номера T: ручные 1–24, авто не занимает чужи�
   assert(r.code.includes('G43 H5 Z'));
 });
 
+t('элементы заготовки: выступ поднимает безопасную высоту, вырез безопасен, конфликт блокирует', () => {
+  const s = M.normalize({
+    stock: { x:100, y:60, z:12, elements: [
+      { kind:'boss', shape:'cyl', x:18, y:30, d:15, depth:5 },
+      { kind:'cut', shape:'box', x:75, y:30, w:20, h:12, r:2, depth:4 }
+    ] },
+    origin: { xy:'bl', z:'top' }, wcs: 'G54',
+    ops: [{ type:'hole', x:62, y:30, d:8.5, through:true, toolId:'drill-8.5' }]
+  });
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert(r.code.includes('G0 Z10.000') && r.code.includes('G43 H1 Z10.000'), 'безопасная высота Z10 с выступом 5');
+  const bad = M.normalize({
+    stock: { x:100, y:60, z:12, elements: [{ kind:'boss', shape:'cyl', x:30, y:30, d:12, depth:5 }] },
+    origin: { xy:'bl', z:'top' }, wcs: 'G54',
+    ops: [{ type:'hole', x:30, y:30, d:8.5, through:true, toolId:'drill-8.5' }]
+  });
+  const rb = C.generate(bad);
+  assert.strictEqual(rb.ok, false);
+  assert(rb.errors.some(e => e.includes('проверка модели') && e.includes('задевает выступ заготовки В1')), JSON.stringify(rb.errors));
+  const fb = M.normalize({
+    stock: { x:100, y:60, z:12, elements: [{ kind:'boss', shape:'cyl', x:30, y:30, d:12, depth:5 }] },
+    origin: { xy:'bl', z:'top' }, wcs: 'G54',
+    ops: [{ type:'face', depth:1, toolId:'face-63-eap' }]
+  });
+  const rf = C.generate(fb);
+  assert.strictEqual(rf.ok, false);
+  assert(rf.errors.some(e => e.includes('несовместимо с выступами заготовки')), JSON.stringify(rf.errors));
+});
+
 console.log(ok + ' tests passed');

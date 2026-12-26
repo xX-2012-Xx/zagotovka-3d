@@ -9,6 +9,10 @@
     stockFill: '125,211,252',
     stockHole: '#2dd4bf',
     stockHoleFill: '45,212,191',
+    boss: '#c4b5fd',
+    bossFill: '196,181,253',
+    cut: '#f0abfc',
+    cutFill: '240,171,252',
     op: '#fbbf24',
     opFill: '251,191,36',
     thread: '#e879f9',
@@ -339,6 +343,146 @@
     haloText(ctx, label, c.x, c.y + 3.5, color, BOLD, 'center');
   }
 
+  /* ---------- элементы заготовки: 3D, сверху, наложение ---------- */
+
+  function drawElement3D(ctx, P, g, el, label, bad){
+    const per = M.elementFootprint(el, 36);
+    const isBoss = el.kind === 'boss';
+    const col = bad ? COL.bad : (isBoss ? COL.boss : COL.cut);
+    const fill = bad ? COL.badFill : (isBoss ? COL.bossFill : COL.cutFill);
+    if(isBoss){
+      const zLo = g.z1, zHi = g.z1 + el.depth;
+      const top = per.map(p => P({ x: p.x, y: p.y, z: zHi }));
+      const bot = per.map(p => P({ x: p.x, y: p.y, z: zLo }));
+      const faces = [];
+      for(let i = 0; i < per.length; i++){
+        const j = (i + 1) % per.length;
+        const pts = [bot[i], bot[j], top[j], top[i]];
+        faces.push({ pts, depth: pts.reduce((a, p) => a + p.d, 0) / 4 });
+      }
+      faces.sort((a, b) => a.depth - b.depth);
+      faces.forEach(f => {
+        polygonPath(ctx, f.pts);
+        ctx.fillStyle = `rgba(${fill},.15)`;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(${fill},.7)`;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      });
+      polygonPath(ctx, top);
+      ctx.fillStyle = `rgba(${fill},.22)`;
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      const c = P({ x: el.x, y: el.y, z: zHi });
+      haloText(ctx, label, c.x, c.y + 3.5, col, BOLD, 'center');
+    } else {
+      const zBot = el.through ? g.z0 : Math.max(g.z0, g.z1 - el.depth);
+      const top = per.map(p => P({ x: p.x, y: p.y, z: g.z1 }));
+      const bot = per.map(p => P({ x: p.x, y: p.y, z: zBot }));
+      polygonPath(ctx, top);
+      ctx.fillStyle = `rgba(${fill},.10)`;
+      ctx.fill();
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.5;
+      polygonPath(ctx, top);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(${fill},.5)`;
+      ctx.lineWidth = 1;
+      polygonPath(ctx, bot);
+      ctx.stroke();
+      for(let k = 0; k < 4; k++){
+        const idx = Math.floor(k * per.length / 4);
+        ctx.beginPath();
+        ctx.moveTo(top[idx].x, top[idx].y);
+        ctx.lineTo(bot[idx].x, bot[idx].y);
+        ctx.stroke();
+      }
+      ctx.restore();
+      const c = P({ x: el.x, y: el.y, z: g.z1 });
+      haloText(ctx, label, c.x, c.y + 3.5, col, BOLD, 'center');
+    }
+  }
+
+  function drawElementTop(ctx, T, el, label, bad, hovered){
+    const per = M.elementFootprint(el, 40);
+    const isBoss = el.kind === 'boss';
+    const col = bad ? COL.bad : (isBoss ? COL.boss : COL.cut);
+    const fill = bad ? COL.badFill : (isBoss ? COL.bossFill : COL.cutFill);
+    ctx.save();
+    if(!isBoss) ctx.setLineDash([5, 4]);
+    polygonPath(ctx, per.map(p => T(p.x, p.y)));
+    ctx.fillStyle = hovered ? `rgba(${fill},.28)` : `rgba(${fill},.12)`;
+    ctx.fill();
+    ctx.strokeStyle = hovered ? '#f5d0fe' : col;
+    ctx.lineWidth = hovered ? 2.4 : 1.7;
+    ctx.stroke();
+    ctx.restore();
+    const c = T(el.x, el.y);
+    haloText(ctx, label, c.x, c.y + 3.5, hovered ? '#f5d0fe' : col, BOLD, 'center');
+  }
+
+  /* Точка в плане → что под ней: операция-отверстие, готовое отверстие, элемент,
+     верхняя грань или боковая грань/вне заготовки. */
+  function classifyPoint(state, g, wx, wy){
+    const ops = Array.isArray(state.ops) ? state.ops : [];
+    for(let i = ops.length - 1; i >= 0; i--){
+      const op = ops[i];
+      if((op.type === 'hole' || op.type === 'thread') && Math.hypot(wx - op.x, wy - op.y) <= op.d / 2 + 1e-9){
+        return { kind: 'holeop', index: i, x: wx, y: wy };
+      }
+    }
+    const holes = Array.isArray(state.stock.holes) ? state.stock.holes : [];
+    for(let j = holes.length - 1; j >= 0; j--){
+      const h = holes[j];
+      if(Math.hypot(wx - h.x, wy - h.y) <= M.stockHoleMaxD(h) / 2 + 1e-9){
+        return { kind: 'hole', index: j, x: wx, y: wy };
+      }
+    }
+    const els = Array.isArray(state.stock.elements) ? state.stock.elements : [];
+    for(let i = els.length - 1; i >= 0; i--){
+      if(M.elementInsideDist(els[i], wx, wy) >= -1e-9) return { kind: 'el', index: i, x: wx, y: wy, side: false };
+    }
+    if(M.stockInsideDist(g, wx, wy) >= -1e-9) return { kind: 'top', x: wx, y: wy };
+    return { kind: 'side', x: wx, y: wy };
+  }
+
+  function convexHull(pts){
+    const p = pts.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+    if(p.length <= 2) return p;
+    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const lo = [];
+    for(const q of p){
+      while(lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop();
+      lo.push(q);
+    }
+    const up = [];
+    for(let i = p.length - 1; i >= 0; i--){
+      const q = p[i];
+      while(up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop();
+      up.push(q);
+    }
+    lo.pop(); up.pop();
+    return lo.concat(up);
+  }
+
+  function pointInConvex(px, py, poly){
+    if(!poly || poly.length < 3) return false;
+    let sign = 0;
+    for(let i = 0; i < poly.length; i++){
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const cr = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
+      if(Math.abs(cr) < 1e-9) continue;
+      const s = cr > 0 ? 1 : -1;
+      if(sign === 0) sign = s;
+      else if(s !== sign) return false;
+    }
+    return true;
+  }
+
   function draw3D(canvas, state, view, validation, cam){
     const { ctx, W, H } = fitCanvas(canvas);
     ctx.clearRect(0, 0, W, H);
@@ -347,7 +491,9 @@
     const g = M.geom(state);
     const issues = (validation && validation.opIssues) || [];
     const holeIssues = (validation && validation.holeIssues) || [];
+    const elementIssues = (validation && validation.elementIssues) || [];
     const stockHoles = Array.isArray(state.stock.holes) ? state.stock.holes : [];
+    const stockEls = Array.isArray(state.stock.elements) ? state.stock.elements : [];
 
     const scx = (g.x0 + g.x1) / 2;
     const scy = (g.y0 + g.y1) / 2;
@@ -391,6 +537,13 @@
         { x: c.x - c.w / 2, y: c.y - c.d / 2, z }, { x: c.x + c.w / 2, y: c.y - c.d / 2, z },
         { x: c.x + c.w / 2, y: c.y + c.d / 2, z }, { x: c.x - c.w / 2, y: c.y + c.d / 2, z }
       ].forEach(p => fitPts.push(p));
+    });
+    stockEls.forEach(be => {
+      if(be.kind !== 'boss') return;
+      M.elementFootprint(be, 12).forEach(p => {
+        fitPts.push({ x: p.x, y: p.y, z: g.z1 });
+        fitPts.push({ x: p.x, y: p.y, z: g.z1 + be.depth });
+      });
     });
     /* траектории и точки CAM вписываем в кадр (по полной программе, чтобы вид не «прыгал» при прогоне) */
     const fitSegs3 = (cam && (cam.fitSegments || cam.segments)) || [];
@@ -479,6 +632,12 @@
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
+
+    /* ---- элементы заготовки: выступы и вырезы ---- */
+    stockEls.forEach((be, i) => {
+      const bad = !!(elementIssues[i] && elementIssues[i].length);
+      drawElement3D(ctx, P, g, be, M.elementLabel(stockEls, i), bad);
+    });
 
     /* ---- готовые отверстия заготовки ---- */
     stockHoles.forEach((h, j) => {
@@ -665,6 +824,67 @@
 
     /* инструмент в точке прогона — поверх всего */
     drawTool3D(ctx, P, cam && cam.anim);
+
+    /* выбор грани по экранной точке (для меню по двойному клику) */
+    const det = rx * uy - ry * ux;
+    const invZ = (mx, my, z) => {
+      const U = (mx - ox) / scale;
+      const V = (oy - my) / scale;
+      const qz = z - scz;
+      const b = V - qz * uz;
+      const qx = (U * uy - ry * b) / det;
+      const qy = (rx * b - U * ux) / det;
+      return { x: scx + qx, y: scy + qy, z };
+    };
+    const pick = (mx, my) => {
+      if(!state.stock || !(det > 0.08)) return null;
+      const ops = Array.isArray(state.ops) ? state.ops : [];
+      const els = Array.isArray(state.stock.elements) ? state.stock.elements : [];
+      /* выступы: силуэт = выпуклая оболочка проекций основания и верха */
+      for(let i = els.length - 1; i >= 0; i--){
+        const be = els[i];
+        if(be.kind !== 'boss') continue;
+        const per = M.elementFootprint(be, 24);
+        const zHi = g.z1 + be.depth;
+        const hull = convexHull(
+          per.map(p => P({ x: p.x, y: p.y, z: g.z1 }))
+            .concat(per.map(p => P({ x: p.x, y: p.y, z: zHi })))
+        );
+        if(!pointInConvex(mx, my, hull)) continue;
+        const topPt = invZ(mx, my, zHi);
+        if(topPt && M.elementInsideDist(be, topPt.x, topPt.y) >= -1e-6){
+          return { kind: 'el', index: i, x: topPt.x, y: topPt.y, side: false };
+        }
+        return { kind: 'el', index: i, x: be.x, y: be.y, side: true };
+      }
+      const p1 = invZ(mx, my, g.z1);
+      if(!p1) return null;
+      for(let i = ops.length - 1; i >= 0; i--){
+        const op = ops[i];
+        if((op.type === 'hole' || op.type === 'thread') && Math.hypot(p1.x - op.x, p1.y - op.y) <= op.d / 2 + 1e-9){
+          return { kind: 'holeop', index: i, x: p1.x, y: p1.y };
+        }
+      }
+      for(let j = stockHoles.length - 1; j >= 0; j--){
+        const h = stockHoles[j];
+        if(Math.hypot(p1.x - h.x, p1.y - h.y) <= M.stockHoleTopD(h) / 2 + 1e-9){
+          return { kind: 'hole', index: j, x: p1.x, y: p1.y };
+        }
+      }
+      for(let i = els.length - 1; i >= 0; i--){
+        const be = els[i];
+        if(be.kind === 'cut' && M.elementInsideDist(be, p1.x, p1.y) >= -1e-9){
+          return { kind: 'el', index: i, x: p1.x, y: p1.y, side: false };
+        }
+      }
+      if(M.stockInsideDist(g, p1.x, p1.y) >= -1e-9) return { kind: 'top', x: p1.x, y: p1.y };
+      const out = -M.stockInsideDist(g, p1.x, p1.y);
+      const span = Math.max(g.x1 - g.x0, g.y1 - g.y0, 1);
+      const maxOut = (g.z1 - g.z0) / Math.max(0.08, Math.tan(el)) + Math.max(6, span * 0.12);
+      if(out <= maxOut) return { kind: 'side', x: p1.x, y: p1.y };
+      return null;
+    };
+    return { W, H, pick };
   }
 
   /* ---------- вид сверху ---------- */
@@ -679,6 +899,8 @@
     const holeIssues = (validation && validation.holeIssues) || [];
     const stock = state.stock;
     const stockHoles = Array.isArray(stock.holes) ? stock.holes : [];
+    const stockEls = Array.isArray(stock.elements) ? stock.elements : [];
+    const elementIssues = (validation && validation.elementIssues) || [];
     const fx = state.fixture || {};
     const clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
     let bx0 = g.x0, bx1 = g.x1, by0 = g.y0, by1 = g.y1;
@@ -819,6 +1041,13 @@
       ctx.stroke();
       ctx.restore();
     }
+
+    /* элементы заготовки: выступы и вырезы */
+    stockEls.forEach((be, i) => {
+      const bad = !!(elementIssues[i] && elementIssues[i].length);
+      const hov = !!(hover && hover.kind === 'el' && hover.index === i);
+      drawElementTop(ctx, T, be, M.elementLabel(stockEls, i), bad, hov);
+    });
 
     /* готовые отверстия заготовки */
     stockHoles.forEach((h, j) => {
@@ -1169,11 +1398,15 @@
     const issues = (validation && validation.opIssues) || [];
     const holeIssues = (validation && validation.holeIssues) || [];
     const stockHoles = Array.isArray(stock.holes) ? stock.holes : [];
+    const elements = Array.isArray(stock.elements) ? stock.elements : [];
+    const elementIssues = (validation && validation.elementIssues) || [];
     const front = side !== 'left';
 
     const b = sideBounds(g, front);
+    let zFitMax = b.zMax;
+    elements.forEach(el => { if(el.kind === 'boss') zFitMax = Math.max(zFitMax, g.z1 + el.depth); });
     const spanU = Math.max(1e-6, b.uMax - b.uMin);
-    const spanV = Math.max(1e-6, b.zMax - b.zMin);
+    const spanV = Math.max(1e-6, zFitMax - b.zMin);
 
     const padL = 64, padR = 70, padT = 64, padB = 50;
     const availW = Math.max(40, W - padL - padR);
@@ -1182,7 +1415,7 @@
     const uLeft = padL + (availW - spanU * scale) / 2;
     const vTop = padT + (availH - spanV * scale) / 2;
     const ox = uLeft - b.uMin * scale;
-    const oy = vTop + b.zMax * scale;
+    const oy = vTop + zFitMax * scale;
     const U = u => ox + u * scale;
     const V = z => oy - z * scale;
     const P2 = (u, z) => ({ x: U(u), y: V(z) });
@@ -1258,6 +1491,28 @@
         ctx.stroke();
       }
     }
+
+    /* элементы заготовки: выступы над верхом, вырезы — скрытыми линиями */
+    elements.forEach((el, ei) => {
+      const bad = !!(elementIssues[ei] && elementIssues[ei].length);
+      const isBoss = el.kind === 'boss';
+      const col = bad ? COL.bad : (isBoss ? COL.boss : COL.cut);
+      const fill = bad ? COL.badFill : (isBoss ? COL.bossFill : COL.cutFill);
+      const uC = front ? el.x : -el.y;
+      const halfW = el.shape === 'cyl' ? el.d / 2 : (front ? el.w : el.h) / 2;
+      const zTop = g.z1;
+      const zBot = isBoss ? g.z1 + el.depth : (el.through ? g.z0 : Math.max(g.z0, g.z1 - el.depth));
+      const xa = U(uC - halfW), xb = U(uC + halfW);
+      const yA = V(Math.max(zTop, zBot)), yB = V(Math.min(zTop, zBot));
+      ctx.fillStyle = `rgba(${fill},${isBoss ? '.20' : '.08'})`;
+      ctx.fillRect(xa, yA, xb - xa, yB - yA);
+      ctx.save();
+      if(!isBoss) ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = isBoss ? 1.5 : 1.35;
+      ctx.strokeRect(xa, yA, xb - xa, yB - yA);
+      ctx.restore();
+    });
 
     /* скрытые контуры полостей */
     const drawHidden = (uC, halfW, zBot, color, fill) => {
@@ -1640,5 +1895,5 @@
     return tr;
   }
 
-  window.ZagViews = { draw3D, drawTop, drawSide, drawSketch, fitCanvas };
+  window.ZagViews = { draw3D, drawTop, drawSide, drawSketch, fitCanvas, classifyPoint };
 })();

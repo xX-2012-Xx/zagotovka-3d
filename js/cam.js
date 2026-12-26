@@ -162,7 +162,7 @@
     const fx = state.fixture || { onParallels: true, parallelH: 10, clamps: [] };
     const tableZ = fx.onParallels ? g.z0 - Math.max(0, fx.parallelH) : g.z0;
     const clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
-    let top = g.z1;
+    let top = Math.max(g.z1, g.zMax != null ? g.zMax : g.z1);
     clamps.forEach(c => { if(c.zTop > top) top = c.zTop; });
     const safeZ = r3(top + MACHINE.clearance);
     const available = fx.onParallels ? Math.max(0, g.z0 - tableZ - 0.5) : 0;

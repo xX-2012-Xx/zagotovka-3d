@@ -118,6 +118,16 @@
             <div class="note">Готовые отверстия — часть заготовки: видны на видах, учитываются в проверках и не входят в обработку.</div>
           </div>
 
+          <div id="stockElementsBlock">
+            <div class="subhead">
+              <span>Элементы заготовки</span>
+              <button class="mini" id="addBoss" type="button" title="Выступ цилиндром вверх от верхней грани">+ Выступ</button>
+              <button class="mini" id="addCutout" type="button" title="Вырез бруском вниз в тело заготовки">+ Вырез</button>
+            </div>
+            <div id="stockElements"></div>
+            <div class="note">Выступы и вырезы — выдавливание от верхней грани: выступ вверх, вырез вниз в тело. Двойной клик по грани на 3D-виде или виде сверху открывает меню: обработка или элемент заготовки.</div>
+          </div>
+
           <div class="stock-footer" id="removeStockWrap">
             <button class="mini danger" id="removeStock" type="button">Удалить заготовку</button>
           </div>
@@ -354,7 +364,7 @@
     <div class="view" id="view3d">
       <canvas id="c3d" tabindex="0" role="img" aria-label="3D-вид заготовки с операциями и осями координат. Стрелки — вращать, плюс и минус — масштаб, ноль — сброс." title="Стрелки — вращать, + и − — масштаб, 0 — сброс"></canvas>
       <div class="vbadge">3D</div>
-      <div class="vhint">ЛКМ или касание — вращать · колесо — масштаб · двойной клик — сброс</div>
+      <div class="vhint">ЛКМ или касание — вращать · колесо — масштаб · двойной клик по грани — меню, по пустому — сброс</div>
       <div class="empty-state" id="empty3d"></div>
     </div>
     <div class="view" id="viewTop">
@@ -366,6 +376,7 @@
       <div class="vbadge hidden" id="emptyBadge">Нет заготовки</div>
       <div class="vhint" id="viewHint2d">X → вправо · Y ↑ вверх · наведи на элемент</div>
       <div class="tip" id="tip"></div>
+<div class="face-menu hidden" id="faceMenu" role="menu" aria-label="Действия по грани"></div>
       <div class="empty-state" id="empty2d"></div>
       <div class="sketch-zoom hidden" id="sketchZoom" role="group" aria-label="Масштаб эскиза">
         <button class="mini" id="sketchZoomIn" type="button" title="Приблизить" aria-label="Приблизить">＋</button>

@@ -133,5 +133,24 @@ t('DXF содержит слои, контур, операции и оси', () 
   const nonEmpty = lines.filter(l => l !== ''); assert(nonEmpty[nonEmpty.length - 2] === '0' && nonEmpty[nonEmpty.length - 1] === 'EOF');
 });
 
+t('STEP/DXF: элементы заготовки пропускаются в STEP с сообщением и рисуются в DXF', () => {
+  const s = M.emptyState(); s.stock = M.newStock('box'); s.stock.r = 0; s.stock.holes = [];
+  s.origin = { xy:'bl', z:'top' }; s.wcs = 'G54';
+  s.stock.elements = [
+    { kind:'boss', shape:'cyl', x:30, y:30, d:16, depth:5 },
+    { kind:'cut', shape:'box', x:75, y:30, w:20, h:12, r:2, depth:4 }
+  ].map(M.normalizeStockElement);
+  const info = E.checkSTEP(s);
+  assert.strictEqual(info.ok, true, JSON.stringify(info.errors));
+  assert(info.skipped.some(x => x.includes('В1') && x.includes('выступ не отражён в STEP')), JSON.stringify(info.skipped));
+  assert(info.skipped.some(x => x.includes('У1') && x.includes('вырез не отражён в STEP')), JSON.stringify(info.skipped));
+  const stp = E.buildSTEP(s);
+  checkStepSyntax(stp.text);
+  assert(stp.skipped.some(x => x.includes('выступ не отражён в STEP')));
+  const d = E.dxfText(s);
+  assert(d.text.includes('STOCK_ELEMENTS'), 'слой элементов в DXF');
+  assert(d.text.includes('В1') && d.text.includes('У1'), 'подписи элементов в DXF');
+});
+
 console.log(ok + ' export tests passed');
 
