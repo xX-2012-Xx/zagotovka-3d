@@ -84,7 +84,7 @@
       stock: {
         shape: 'box', x: 100, y: 60, z: 12, r: 6, dia: 60, s: 50,
         axis: 'x', points: [],
-        holes: [{ x: 50, y: 30, d: 20, depth: 0, through: true }]
+        holes: [{ x: 50, y: 30, d: 20, depth: 0, through: true, steps: [] }]
       },
       origin: { xy: 'bl', z: 'top' },
       wcs: 'G54',
@@ -201,15 +201,95 @@
 
   /* ---------- нормализация ---------- */
 
+  function normalizeHoleStep(st){
+    if(!st || typeof st !== 'object') return null;
+    return { d: lim(st.d, 14, 0.1, MAX_COORD), depth: lim(st.depth, 2, 0, MAX_COORD) };
+  }
+
   function normalizeStockHole(h){
     if(!h || typeof h !== 'object') return null;
+    const steps = (Array.isArray(h.steps) ? h.steps : []).map(normalizeHoleStep).filter(Boolean).slice(0, 8);
+    steps.sort((a, b) => a.depth - b.depth);
     return {
       x: lim(h.x, 0, -MAX_COORD, MAX_COORD),
       y: lim(h.y, 0, -MAX_COORD, MAX_COORD),
       d: lim(h.d, 20, 0.1, MAX_COORD),
       depth: lim(h.depth, 0, 0, MAX_COORD),
-      through: !!h.through
+      through: !!h.through,
+      steps
     };
+  }
+
+  function normalizeHoleRef(r){
+    if(!r || typeof r !== 'object') return null;
+    if(r.kind !== 'stock' && r.kind !== 'op') return null;
+    const idx = optNum(r.index);
+    if(idx === null || idx < 0) return null;
+    return { kind: r.kind, index: Math.round(idx) };
+  }
+
+  /* Верхний диаметр отверстия (у ступенчатого — первая ступень) и максимальный наружный диаметр. */
+  function stockHoleTopD(h){
+    if(!h) return 0;
+    return Array.isArray(h.steps) && h.steps.length ? h.steps[0].d : (h.d || 0);
+  }
+  function stockHoleMaxD(h){
+    if(!h) return 0;
+    let m = h.d || 0;
+    if(Array.isArray(h.steps)) h.steps.forEach(st => { if(st && st.d > m) m = st.d; });
+    return m;
+  }
+
+  /* Источник-отверстие по ссылке holeRef ({kind:'stock'|'op', index}). */
+  function holeSourceInfo(state, ref, g){
+    if(!ref || typeof ref !== 'object' || !state || !state.stock) return null;
+    g = g || geom(state);
+    const idx = Math.round(num(ref.index, -1));
+    if(idx < 0) return null;
+    if(ref.kind === 'stock'){
+      const h = (state.stock.holes || [])[idx];
+      if(!h) return null;
+      const zBot = h.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, h.depth));
+      const avail = Math.max(0, g.z1 - zBot);
+      return {
+        kind: 'stock', index: idx, x: h.x, y: h.y,
+        topD: stockHoleTopD(h), baseD: h.d, zBot, avail,
+        through: !!h.through, label: 'Г' + (idx + 1)
+      };
+    }
+    if(ref.kind === 'op'){
+      const o = state.ops && state.ops[idx];
+      if(!o || (o.type !== 'hole' && o.type !== 'thread')) return null;
+      const zBot = o.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, o.depth));
+      return {
+        kind: 'op', index: idx, x: o.x, y: o.y,
+        topD: o.d, baseD: o.d, zBot, avail: Math.max(0, g.z1 - zBot),
+        through: !!o.through, opType: o.type,
+        label: `Оп ${idx + 1} · ${o.type === 'thread' ? 'резьба' : 'сверление'} Ø${fmt(o.d)}`
+      };
+    }
+    return null;
+  }
+
+  /* Привязка операций к отверстиям-источникам: координаты и Ø подтягиваются за отверстием.
+     Если источник исчез — ссылка снимается, остаются последние сохранённые значения (ручной режим). */
+  function syncHoleRefs(state){
+    if(!state || !state.stock || !Array.isArray(state.ops)) return;
+    const g = geom(state);
+    state.ops.forEach(op => {
+      if(!op || (op.type !== 'chamfer_hole' && op.type !== 'step')) return;
+      if(!op.holeRef) return;
+      const src = holeSourceInfo(state, op.holeRef, g);
+      if(!src){ op.holeRef = null; return; }
+      if(op.type === 'step' && src.kind === 'op' && src.opType !== 'hole'){
+        op.holeRef = null;
+        return;
+      }
+      op.x = src.x;
+      op.y = src.y;
+      if(op.type === 'chamfer_hole') op.edgeD = src.topD;
+      else op.pilotD = src.baseD;
+    });
   }
 
   function normalizePoints(arr){
@@ -341,6 +421,25 @@
         y: lim(o.y, 0, -MAX_COORD, MAX_COORD),
         edgeD: lim(o.edgeD, 20, 0.1, MAX_COORD),
         depth: lim(o.depth, 1, 0.1, MAX_COORD),
+        holeRef: normalizeHoleRef(o.holeRef),
+        toolId,
+        toolD: lim(o.toolD, defD, 0.1, MAX_COORD)
+      }, opt());
+    }
+
+    if(o.type === 'step'){
+      const toolId = pickNewTool('step', 'mill-6');
+      const defD = tools.byId[toolId] ? tools.byId[toolId].d : 6;
+      const pilotD = lim(o.pilotD, 8.5, 0.1, MAX_COORD);
+      const defStep = Math.round((pilotD + 4) * 2) / 2;
+      return Object.assign({
+        type: 'step',
+        x: lim(o.x, 0, -MAX_COORD, MAX_COORD),
+        y: lim(o.y, 0, -MAX_COORD, MAX_COORD),
+        pilotD,
+        stepD: lim(o.stepD, defStep, 0.1, MAX_COORD),
+        depth: lim(o.depth, 3, 0.1, MAX_COORD),
+        holeRef: normalizeHoleRef(o.holeRef),
         toolId,
         toolD: lim(o.toolD, defD, 0.1, MAX_COORD)
       }, opt());
@@ -412,6 +511,7 @@
       });
       out.ops = ops.filter(Boolean);
     }
+    syncHoleRefs(out);
     return out;
   }
 
@@ -646,6 +746,7 @@
       : op.type === 'face' ? 63
       : op.type === 'hole' ? 8.5
       : op.type === 'thread' ? 6
+      : op.type === 'step' ? 6
       : 10;
     const dd = Math.max(0.1, Math.min(MAX_COORD, num(op.toolD, fallbackD)));
     const def = tools.defaultsForKind(kind);
@@ -782,7 +883,7 @@
       }
     }
 
-    /* --- готовые отверстия заготовки --- */
+    /* --- готовые отверстия заготовки (включая внутренние цилиндрические ступени) --- */
     stockHoles.forEach((h, j) => {
       const add = msg => { holeIssues[j].push(msg); };
       if(h.d <= 0) add('Диаметр должен быть больше 0');
@@ -790,15 +891,31 @@
         if(h.depth <= 0) add('Глубина должна быть больше 0');
         else if(h.depth > zH + EPS) add(`Глубина ${fmt(h.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
       }
-      if(stockInsideDist(g, h.x, h.y) + EPS < h.d / 2){
+      const steps = Array.isArray(h.steps) ? h.steps : [];
+      const maxD = stockHoleMaxD(h);
+      if(stockInsideDist(g, h.x, h.y) + EPS < maxD / 2){
         add('Выходит за габарит заготовки');
       }
+      const totalDepth = h.through ? zH : Math.min(zH, Math.max(0, h.depth));
+      let prevD = h.d, prevDepth = 0;
+      steps.forEach((st, k) => {
+        const n = k + 1;
+        if(!(st.d > 0.1)) add(`Ступень ${n}: диаметр должен быть больше 0`);
+        if(!(st.depth > 0)) add(`Ступень ${n}: глубина должна быть больше 0`);
+        else if(st.depth > totalDepth + EPS) add(`Ступень ${n}: глубина ${fmt(st.depth)} мм больше глубины отверстия ${fmt(totalDepth)} мм`);
+        if(st.d > 0.1 && st.d <= h.d + EPS) add(`Ступень ${n}: Ø${fmt(st.d)} должен быть больше основного отверстия Ø${fmt(h.d)}`);
+        if(k > 0){
+          if(st.depth <= prevDepth + EPS) add(`Ступень ${n}: глубина должна быть больше глубины верхней ступени`);
+          if(st.d >= prevD - EPS) add(`Ступень ${n}: Ø${fmt(st.d)} должен быть меньше Ø верхней ступени ${fmt(prevD)} (ступени сужаются книзу)`);
+        }
+        prevD = st.d; prevDepth = st.depth;
+      });
       holeIssues[j].forEach(msg => warnings.push(`Готовое отверстие Г${j + 1}: ${msg}`));
     });
     for(let a = 0; a < stockHoles.length; a++){
       for(let b2 = a + 1; b2 < stockHoles.length; b2++){
         const A = stockHoles[a], B = stockHoles[b2];
-        if(Math.hypot(A.x - B.x, A.y - B.y) < A.d / 2 + B.d / 2 - EPS){
+        if(Math.hypot(A.x - B.x, A.y - B.y) < stockHoleMaxD(A) / 2 + stockHoleMaxD(B) / 2 - EPS){
           warnings.push(`Готовые отверстия Г${a + 1} и Г${b2 + 1} пересекаются`);
         }
       }
@@ -888,7 +1005,23 @@
         if(!(op.depth > 0)) add('Глубина фаски должна быть больше 0');
         else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
         if(stockInsideDist(g, op.x, op.y) + EPS < op.edgeD / 2) add('Отверстие под фаску выходит за габарит заготовки');
-        if(op.edgeD - t.d < 1) add(`Фреза Ø${fmt(t.d)} не помещается в отверстие Ø${fmt(op.edgeD)} для захода`);
+        if(op.edgeD - t.d < 1 - EPS) add(`Фреза Ø${fmt(t.d)} не помещается в отверстие Ø${fmt(op.edgeD)} для захода`);
+        if(op.holeRef && !holeSourceInfo(s, op.holeRef, g)) add('Источник отверстия не найден — выберите отверстие заново');
+      } else if(op.type === 'step'){
+        if(op.holeRef && !holeSourceInfo(s, op.holeRef, g)) add('Источник отверстия не найден — выберите отверстие заново');
+        if(!(op.pilotD > 0.1)) add('Диаметр исходного отверстия должен быть больше 0');
+        if(!(op.stepD > 0.1)) add('Диаметр ступени должен быть больше 0');
+        if(op.stepD <= op.pilotD + 0.1) add(`Ø ступени ${fmt(op.stepD)} должен быть больше Ø исходного отверстия ${fmt(op.pilotD)}`);
+        if(!(op.depth > 0)) add('Глубина ступени должна быть больше 0');
+        else if(op.depth > zH + EPS) add(`Глубина ступени ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        if(stockInsideDist(g, op.x, op.y) + EPS < op.stepD / 2) add('Ступень выходит за габарит заготовки');
+        if(op.pilotD - t.d < 1 - EPS) add(`Фреза Ø${fmt(t.d)} не проходит в исходное отверстие Ø${fmt(op.pilotD)} — нужен зазор не меньше 1 мм`);
+        if(t.d + 0.1 >= op.stepD) add(`Фреза Ø${fmt(t.d)} должна быть меньше Ø ступени ${fmt(op.stepD)}`);
+        const src = holeSourceInfo(s, op.holeRef, g);
+        if(src){
+          if(src.kind === 'op' && src.opType !== 'hole') add('Ступень делается только по отверстию (не по резьбе)');
+          else if(src.avail + EPS < op.depth) add(`Отверстие-источник глубиной ${fmt(src.avail)} мм недостаточно для ступени ${fmt(op.depth)} мм`);
+        }
       }
     });
 
@@ -932,7 +1065,9 @@
     if(stockHoles.length){
       out.push('Готовые отверстия в заготовке (уже есть):');
       stockHoles.forEach((h, i) => {
-        out.push(`  Г${i + 1}. X ${fmt(h.x)}  Y ${fmt(h.y)}  Ø${fmt(h.d)}  ${h.through ? 'сквозное' : 'глуб. ' + fmt(h.depth)}`);
+        const steps = Array.isArray(h.steps) ? h.steps : [];
+        const stText = steps.length ? `  ступени: ${steps.map(st => `Ø${fmt(st.d)}×${fmt(st.depth)}`).join(', ')}` : '';
+        out.push(`  Г${i + 1}. X ${fmt(h.x)}  Y ${fmt(h.y)}  Ø${fmt(h.d)}${stText}  ${h.through ? 'сквозное' : 'глуб. ' + fmt(h.depth)}`);
       });
     } else {
       out.push('Готовые отверстия в заготовке: нет');
@@ -970,7 +1105,11 @@
         } else if(op.type === 'chamfer_outer'){
           out.push(`  ${i + 1}. Фаска цилиндра: глуб. ${fmt(op.depth)}  [T${tno}]`);
         } else if(op.type === 'chamfer_hole'){
-          out.push(`  ${i + 1}. Фаска отверстия: X ${fmt(op.x)}  Y ${fmt(op.y)}  Ø${fmt(op.edgeD)}  глуб. ${fmt(op.depth)}  [T${tno}]`);
+          const src = holeSourceInfo(s, op.holeRef, g);
+          out.push(`  ${i + 1}. Фаска отверстия: X ${fmt(op.x)}  Y ${fmt(op.y)}  Ø${fmt(op.edgeD)}${src ? ' (' + src.label + ')' : ''}  глуб. ${fmt(op.depth)}  [T${tno}]`);
+        } else if(op.type === 'step'){
+          const src = holeSourceInfo(s, op.holeRef, g);
+          out.push(`  ${i + 1}. Ступень отверстия: X ${fmt(op.x)}  Y ${fmt(op.y)}  Ø${fmt(op.pilotD)} → Ø${fmt(op.stepD)}${src ? ' (' + src.label + ')' : ''}  глуб. ${fmt(op.depth)}  [T${tno}]`);
         }
       });
     } else {
@@ -990,6 +1129,7 @@
     geom, toolFor, toolPlan, effectivePocketRadius,
     roundedRectPoints, circlePoints, hexPoints, stockInsideDist,
     revolveProfile, revolveEnvelope, signedArea,
+    stockHoleTopD, stockHoleMaxD, holeSourceInfo, syncHoleRefs, normalizeHoleRef,
     validate, summary
   };
 })();

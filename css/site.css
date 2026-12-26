@@ -551,3 +551,14 @@ canvas{display:block;width:100%;height:100%}
 .lg-cut{border-color:#22d3ee}.lg-arc{border-color:#60a5fa}.lg-plunge{border-color:#fb923c}
 .lg-lead{border-color:#4ade80}.lg-cycle{border-color:#c084fc}
 .lg-rapid{border-color:#fbbf24;border-top-style:dashed}
+
+/* ---------- ступени готовых отверстий, источник отверстия для фаски/ступени ---------- */
+.hole-steps{margin-top:8px;padding-top:7px;border-top:1px dashed var(--line-2)}
+.hole-steps-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10.5px;color:var(--muted);letter-spacing:.03em}
+.hole-steps-list{margin-top:5px}
+.hole-steps-empty{font-size:10.5px;color:var(--dim);line-height:1.35}
+.hole-step-row{display:grid;grid-template-columns:1fr 1fr 26px;gap:5px;align-items:end;margin-top:5px}
+.hole-step-row .fld input{font-size:11px;padding:4px 5px}
+.hole-step-row .icon-btn{align-self:end;margin-bottom:1px}
+.hole-src{margin-bottom:7px}
+.hole-src-hint{margin-top:4px}

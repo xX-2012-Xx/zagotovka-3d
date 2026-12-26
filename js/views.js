@@ -273,42 +273,69 @@
 
   /* ---------- 3D ---------- */
 
+  /* Цилиндрические участки отверстия сверху вниз: верхние ступени (если есть) и основное отверстие. */
+  function holeSections(hole, g){
+    const z1 = g.z1;
+    const baseBot = hole.through ? g.z0 : Math.max(g.z0, z1 - Math.max(0, Number(hole.depth) || 0));
+    const steps = (Array.isArray(hole.steps) ? hole.steps : [])
+      .filter(st => st && st.d > 0.1 && st.depth > 0)
+      .slice().sort((a, b) => a.depth - b.depth);
+    const out = [];
+    let top = z1;
+    steps.forEach(st => {
+      const bot = Math.max(g.z0, z1 - st.depth);
+      if(bot < top - 1e-6 && bot > baseBot + 1e-6){
+        out.push({ d: st.d, zTop: top, zBot: bot });
+        top = bot;
+      }
+    });
+    if(top > baseBot + 1e-6) out.push({ d: hole.d, zTop: top, zBot: baseBot });
+    if(!out.length) out.push({ d: hole.d, zTop: z1, zBot: Math.min(z1, baseBot) });
+    return out;
+  }
+
   function drawHole3D(ctx, P, g, hole, color, fill, label){
-    const r = Math.max(0.01, hole.d / 2);
-    const zTop = g.z1;
-    const zBot = hole.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, hole.depth));
-    const top = M.circlePoints(hole.x, hole.y, r, 40).map(p => P({ x: p.x, y: p.y, z: zTop }));
-    const bot = M.circlePoints(hole.x, hole.y, r, 40).map(p => P({ x: p.x, y: p.y, z: zBot }));
-
-    ctx.strokeStyle = `rgba(${fill},.38)`;
-    ctx.lineWidth = 1;
-    for(let k = 0; k < 4; k++){
-      const a = Math.PI / 2 * k;
-      const ax = hole.x + r * Math.cos(a), ay = hole.y + r * Math.sin(a);
-      const p1 = P({ x: ax, y: ay, z: zTop });
-      const p2 = P({ x: ax, y: ay, z: zBot });
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
+    const secs = holeSections(hole, g);
+    secs.forEach((sec, si) => {
+      const r = Math.max(0.01, sec.d / 2);
+      const top = M.circlePoints(hole.x, hole.y, r, 36).map(p => P({ x: p.x, y: p.y, z: sec.zTop }));
+      const bot = M.circlePoints(hole.x, hole.y, r, 36).map(p => P({ x: p.x, y: p.y, z: sec.zBot }));
+      ctx.strokeStyle = `rgba(${fill},.36)`;
+      ctx.lineWidth = 1;
+      for(let k = 0; k < 4; k++){
+        const a = Math.PI / 2 * k;
+        const ax = hole.x + r * Math.cos(a), ay = hole.y + r * Math.sin(a);
+        const p1 = P({ x: ax, y: ay, z: sec.zTop });
+        const p2 = P({ x: ax, y: ay, z: sec.zBot });
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+      }
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      polygonPath(ctx, bot);
+      ctx.strokeStyle = `rgba(${fill},.55)`;
+      ctx.lineWidth = 1.15;
       ctx.stroke();
-    }
-
-    ctx.save();
-    ctx.setLineDash([4, 3]);
-    polygonPath(ctx, bot);
-    ctx.strokeStyle = `rgba(${fill},.55)`;
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.restore();
-
-    polygonPath(ctx, top);
-    ctx.fillStyle = `rgba(${fill},.16)`;
-    ctx.fill();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-
-    const c = P({ x: hole.x, y: hole.y, z: zTop });
+      ctx.restore();
+      polygonPath(ctx, top);
+      if(si === 0){
+        ctx.fillStyle = `rgba(${fill},.16)`;
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      } else {
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+        ctx.restore();
+      }
+    });
+    const c = P({ x: hole.x, y: hole.y, z: g.z1 });
     haloText(ctx, label, c.x, c.y + 3.5, color, BOLD, 'center');
   }
 
@@ -541,6 +568,28 @@
         ctx.stroke();
         const c = P({ x: (g.x0 + g.x1) / 2, y: op.y, z: g.z1 });
         haloText(ctx, String(i + 1), c.x, c.y - 6, col, BOLD, 'center');
+      } else if(op.type === 'step'){
+        const zBot = Math.max(g.z0, g.z1 - Math.max(0, op.depth));
+        const Rs = Math.max(0.1, op.stepD / 2);
+        const top = M.circlePoints(op.x, op.y, Rs, 32).map(p => P({ x: p.x, y: p.y, z: g.z1 }));
+        const bot = M.circlePoints(op.x, op.y, Rs, 32).map(p => P({ x: p.x, y: p.y, z: zBot }));
+        const inner = M.circlePoints(op.x, op.y, Math.max(0.05, op.pilotD / 2), 28).map(p => P({ x: p.x, y: p.y, z: g.z1 }));
+        ctx.strokeStyle = `rgba(${fill},.42)`;
+        ctx.lineWidth = 1;
+        for(let k = 0; k < 4; k++){
+          const a = Math.PI / 2 * k, ax = op.x + Rs * Math.cos(a), ay = op.y + Rs * Math.sin(a);
+          const p1 = P({ x: ax, y: ay, z: g.z1 }), p2 = P({ x: ax, y: ay, z: zBot });
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+        }
+        ctx.save(); ctx.setLineDash([4, 3]); polygonPath(ctx, bot);
+        ctx.strokeStyle = `rgba(${fill},.6)`; ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore();
+        polygonPath(ctx, top);
+        ctx.fillStyle = `rgba(${fill},.13)`; ctx.fill();
+        ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.stroke();
+        ctx.save(); ctx.setLineDash([3, 3]); polygonPath(ctx, inner);
+        ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.stroke(); ctx.restore();
+        const c = P({ x: op.x, y: op.y, z: zBot });
+        haloText(ctx, String(i + 1), c.x, c.y + 3.5, col, BOLD, 'center');
       } else if(op.type === 'chamfer_hole'){
         drawHole3D(ctx, P, g, { x: op.x, y: op.y, d: op.edgeD, depth: op.depth, through: false }, col, fill, String(i + 1));
       } else {
@@ -777,15 +826,29 @@
       const col = bad ? COL.bad : COL.stockHole;
       const fill = bad ? COL.badFill : COL.stockHoleFill;
       const p = T(h.x, h.y);
-      const rp = Math.max(3, h.d / 2 * scale);
+      const secs = holeSections(h, g);
+      const outerD = secs[0] ? secs[0].d : h.d;
+      const rp = Math.max(3, outerD / 2 * scale);
       const hov = hover && hover.kind === 'sh' && hover.index === j;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, rp, 0, Math.PI * 2);
-      ctx.fillStyle = hov ? 'rgba(94,234,212,.25)' : `rgba(${fill},.14)`;
-      ctx.fill();
-      ctx.strokeStyle = hov ? '#99f6e4' : col;
-      ctx.lineWidth = hov ? 2.4 : 1.7;
-      ctx.stroke();
+      secs.forEach((sec, si) => {
+        const rr = Math.max(2.5, sec.d / 2 * scale);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
+        if(si === 0){
+          ctx.fillStyle = hov ? 'rgba(94,234,212,.25)' : `rgba(${fill},.14)`;
+          ctx.fill();
+          ctx.strokeStyle = hov ? '#99f6e4' : col;
+          ctx.lineWidth = hov ? 2.4 : 1.7;
+          ctx.stroke();
+        } else {
+          ctx.save();
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = hov ? '#99f6e4' : col;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.restore();
+        }
+      });
       const label = 'Г' + (j + 1);
       const ty = rp >= 12 ? p.y + 3.5 : p.y - rp - 4;
       haloText(ctx, label, p.x, ty, hov ? '#99f6e4' : col, BOLD, 'center');
@@ -865,6 +928,26 @@
         }
         const c = T(g.cx, g.y0);
         haloText(ctx, String(i + 1), c.x, c.y + 15, ccol, BOLD, 'center');
+      } else if(op.type === 'step'){
+        const p = T(op.x, op.y);
+        const rp = Math.max(4, op.stepD / 2 * scale);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rp, 0, Math.PI * 2);
+        ctx.fillStyle = hov ? 'rgba(253,230,138,.2)' : `rgba(${fill},.14)`;
+        ctx.fill();
+        ctx.strokeStyle = ccol;
+        ctx.lineWidth = hov ? 2.4 : 1.7;
+        ctx.stroke();
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = ccol;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(3, op.pilotD / 2 * scale), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        const ty = rp >= 9 ? p.y + 3.5 : p.y - rp - 4;
+        haloText(ctx, String(i + 1), p.x, ty, ccol, BOLD, 'center');
       } else {
         const d = op.type === 'chamfer_hole' ? op.edgeD : op.d;
         const p = T(op.x, op.y);
@@ -1195,11 +1278,30 @@
       ctx.restore();
     };
 
+    /* ступенчатое отверстие в проекции: стенки и полки каждой цилиндрической секции */
+    const drawHiddenHole = (uC, hole, color, fill) => {
+      holeSections(hole, g).forEach(sec => {
+        const xa = U(uC - sec.d / 2), xb = U(uC + sec.d / 2);
+        const yt = V(sec.zTop), yb = V(sec.zBot);
+        ctx.fillStyle = `rgba(${fill},.08)`;
+        ctx.fillRect(xa, yt, xb - xa, yb - yt);
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.35;
+        ctx.beginPath();
+        ctx.moveTo(xa, yt); ctx.lineTo(xa, yb);
+        ctx.moveTo(xb, yt); ctx.lineTo(xb, yb);
+        ctx.moveTo(xa, yb); ctx.lineTo(xb, yb);
+        ctx.stroke();
+        ctx.restore();
+      });
+    };
+
     stockHoles.forEach((h, j) => {
       const bad = !!(holeIssues[j] && holeIssues[j].length);
       const uC = front ? h.x : -h.y;
-      const zBot = h.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, h.depth));
-      drawHidden(uC, h.d / 2, zBot, bad ? COL.bad : COL.stockHole, bad ? COL.badFill : COL.stockHoleFill);
+      drawHiddenHole(uC, h, bad ? COL.bad : COL.stockHole, bad ? COL.badFill : COL.stockHoleFill);
     });
 
     state.ops.forEach((op, i) => {
@@ -1224,6 +1326,10 @@
       } else if(op.type === 'chamfer_hole'){
         const uC = front ? op.x : -op.y;
         drawHidden(uC, op.edgeD / 2, Math.max(g.z0, g.z1 - Math.max(0, op.depth)), color, fill);
+      } else if(op.type === 'step'){
+        const uC = front ? op.x : -op.y;
+        drawHidden(uC, op.stepD / 2, Math.max(g.z0, g.z1 - Math.max(0, op.depth)), color, fill);
+        drawHidden(uC, op.pilotD / 2, g.z0, color, fill);
       } else if(op.type === 'chamfer_outer'){
         /* наружная фаска в проекции почти не видна — показываем только в 3D и сверху */
       } else {

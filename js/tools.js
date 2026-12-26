@@ -16,6 +16,7 @@
     slot: ['endmill'],
     chamfer_outer: ['endmill'],
     chamfer_hole: ['endmill'],
+    step: ['endmill'],
     face: ['facemill', 'endmill'],
     contour: ['endmill']
   };

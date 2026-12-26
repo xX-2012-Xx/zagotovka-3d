@@ -706,4 +706,142 @@ t('резьба: M29 только при включённом жёстком н�
   assert(!M.normalize({ stock: { x: 100, y: 60, z: 12 }, machine: { tapRigid: false } }).machine.tapRigid);
 });
 
+t('готовые отверстия со ступенями: нормализация, проверки и фаска по ссылке', () => {
+  const s = boxState(100, 60, 12);
+  s.stock.holes = [M.normalizeStockHole({ x: 30, y: 20, d: 10, depth: 0, through: true, steps: [{ d: 14, depth: 3 }, { d: 20, depth: 1 }] })];
+  assert.deepStrictEqual(s.stock.holes[0].steps, [{ d: 20, depth: 1 }, { d: 14, depth: 3 }], 'ступени сортируются по глубине от верха');
+  let v = M.validate(s);
+  assert.deepStrictEqual(v.holeIssues[0], [], JSON.stringify(v.holeIssues[0]));
+  assert.strictEqual(M.stockHoleTopD(s.stock.holes[0]), 20);
+  assert.strictEqual(M.stockHoleMaxD(s.stock.holes[0]), 20);
+  /* невалидные ступени */
+  s.stock.holes[0].steps = [{ d: 14, depth: 3 }, { d: 20, depth: 4 }];
+  v = M.validate(s);
+  assert(v.holeIssues[0].some(x => x.includes('должен быть меньше Ø верхней ступени')), JSON.stringify(v.holeIssues[0]));
+  s.stock.holes[0].steps = [{ d: 8, depth: 2 }];
+  v = M.validate(s);
+  assert(v.holeIssues[0].some(x => x.includes('должен быть больше основного отверстия')), JSON.stringify(v.holeIssues[0]));
+  s.stock.holes[0].steps = [{ d: 20, depth: 13 }];
+  v = M.validate(s);
+  assert(v.holeIssues[0].some(x => x.includes('больше глубины отверстия')), JSON.stringify(v.holeIssues[0]));
+  s.stock.holes[0].steps = [{ d: 44, depth: 2 }];
+  v = M.validate(s);
+  assert(v.holeIssues[0].some(x => x.includes('Выходит за габарит')), JSON.stringify(v.holeIssues[0]));
+
+  /* фаска по ссылке на ступенчатое отверстие: берёт верхний Ø (20) и следует за отверстием */
+  s.stock.holes[0] = M.normalizeStockHole({ x: 30, y: 20, d: 10, depth: 0, through: true, steps: [{ d: 20, depth: 2 }, { d: 14, depth: 4 }] });
+  s.ops = [M.normalizeOp({ type: 'chamfer_hole', depth: 1, toolId: 'mill-10', holeRef: { kind: 'stock', index: 0 } })];
+  M.syncHoleRefs(s);
+  assert.strictEqual(s.ops[0].holeRef.kind, 'stock');
+  assert.strictEqual(s.ops[0].x, 30);
+  assert.strictEqual(s.ops[0].y, 20);
+  assert.strictEqual(s.ops[0].edgeD, 20);
+  let r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert(r.code.includes('R10.000'), 'фаска должна идти по радиусу верхней ступени Ø20');
+  assert(r.code.includes('(OP 1 CHAMFER_HOLE D10.00)'));
+  /* отверстие сдвинули и расширили верхнюю ступень — фаска подтянулась */
+  s.stock.holes[0].x = 35; s.stock.holes[0].y = 25;
+  s.stock.holes[0].steps[0].d = 24;
+  M.syncHoleRefs(s);
+  assert.strictEqual(s.ops[0].x, 35);
+  assert.strictEqual(s.ops[0].y, 25);
+  assert.strictEqual(s.ops[0].edgeD, 24);
+  const sum = M.summary(s);
+  assert(sum.includes('ступени: Ø24×2, Ø14×4'), sum);
+  assert(sum.includes('Фаска отверстия: X 35  Y 25  Ø24 (Г1)'), sum);
+  r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert(r.code.includes('R12.000'));
+  /* убрали верхнюю ступень — фаска переходит на Ø14; убрали все — на основное Ø10 */
+  s.stock.holes[0].steps.shift();
+  M.syncHoleRefs(s);
+  assert.strictEqual(s.ops[0].edgeD, 14);
+  s.stock.holes[0].steps = [];
+  M.syncHoleRefs(s);
+  assert.strictEqual(s.ops[0].edgeD, 10);
+  /* источник исчез — ссылка снимается, значения остаются для ручного режима */
+  s.ops[0].toolId = 'mill-6'; s.ops[0].toolD = 6;
+  s.stock.holes = [];
+  M.syncHoleRefs(s);
+  assert.strictEqual(s.ops[0].holeRef, null);
+  assert.strictEqual(s.ops[0].edgeD, 10);
+  r = C.generate(s);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('не найдено среди готовых')), JSON.stringify(r.errors));
+});
+
+t('CAM: внутренняя ступень в отверстии — траектория, проверки, G-код', () => {
+  /* по готовому отверстию заготовки */
+  const s = boxState(100, 60, 12);
+  s.stock.holes = [{ x: 30, y: 20, d: 10, depth: 0, through: true, steps: [] }];
+  s.ops = [M.normalizeOp({ type: 'step', holeRef: { kind: 'stock', index: 0 }, stepD: 18, depth: 4, toolId: 'mill-8' })];
+  M.syncHoleRefs(s);
+  assert.strictEqual(s.ops[0].pilotD, 10);
+  assert.strictEqual(s.ops[0].x, 30);
+  let v = M.validate(s);
+  assert.deepStrictEqual(v.opIssues[0], []);
+  let r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  const res = r.results[0];
+  assert.strictEqual(res.tool.id, 'mill-8');
+  assert(r.code.includes('(OP 1 STEP D8.00)'));
+  /* врезание в центре отверстия на пониженной подаче, затем полные окружности (по две дуги G2) */
+  const mv = res.moves;
+  assert.strictEqual(mv[0].m, 'rapid');
+  const plunge = mv.find(m => m.kind === 'plunge');
+  assert(plunge && plunge.m === 'cut' && plunge.x === 30 && plunge.y === 20);
+  assert.strictEqual(plunge.f, Math.max(5, Math.round(res.f * 0.3)));
+  const arcs = mv.filter(m => m.m === 'arc');
+  assert.strictEqual(arcs.length, 8, 'две орбиты на слой × 2 слоя × 2 дуги');
+  assert(arcs.every(a => a.dir === 'G2'), 'ступень фрезеруется по часовой (попутно)');
+  const radii = [...new Set(arcs.map(a => a.r))];
+  assert.deepStrictEqual(radii, [1, 5], 'орбиты от стенки исходного Ø10 до радиуса 9−4=5');
+  assert.deepStrictEqual([...new Set(mv.filter(m => m.m === 'cut' || m.m === 'arc').map(m => m.z))], [-2, -4], 'два слоя по глубине');
+  assert.deepStrictEqual(res.checkErrors, []);
+  assert(res.stats.cutLen > 20);
+  assert.strictEqual(r.stats.tools, 1);
+  assert(r.preview.points.some(p => p.r === 9 && p.op === 0), 'маркер ступени Ø18 в превью');
+
+  /* по ранее просверленному отверстию: свой инструмент Ø3, отверстие Ø5 (операция раньше ступени) */
+  const s2 = boxState(100, 60, 12);
+  s2.ops = [
+    M.normalizeOp({ type: 'hole', x: 70, y: 20, d: 5, depth: 10, through: false, toolId: 'drill-5' }),
+    M.normalizeOp({ type: 'step', holeRef: { kind: 'op', index: 0 }, stepD: 12, depth: 3, toolId: 'custom', toolD: 3 })
+  ];
+  M.syncHoleRefs(s2);
+  assert.strictEqual(s2.ops[1].pilotD, 5);
+  assert.strictEqual(s2.ops[1].x, 70);
+  r = C.generate(s2);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert.strictEqual(r.results[1].tno, 2);
+  assert(r.code.includes('(OP 2 STEP D3.00)'));
+  const radii2 = [...new Set(r.results[1].moves.filter(m => m.m === 'arc').map(a => a.r))];
+  assert.strictEqual(radii2[0], 1);
+  assert.strictEqual(radii2[radii2.length - 1], 4.5, 'последняя орбита 6−1.5=4.5: ' + radii2.join(','));
+  /* отверстие-источник идёт позже по программе — ошибка */
+  const s3 = JSON.parse(JSON.stringify(s2));
+  s3.ops.reverse();
+  r = C.generate(s3);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('не найдено среди готовых или предыдущих операций')), JSON.stringify(r.errors));
+
+  /* ошибки ступени */
+  const s4 = boxState(100, 60, 12);
+  s4.stock.holes = [{ x: 30, y: 20, d: 8.5, depth: 0, through: true, steps: [] }];
+  s4.ops = [M.normalizeOp({ type: 'step', holeRef: { kind: 'stock', index: 0 }, stepD: 14, depth: 3, toolId: 'mill-10' })];
+  M.syncHoleRefs(s4);
+  assert(M.validate(s4).opIssues[0].some(x => x.includes('не проходит в исходное отверстие')));
+  r = C.generate(s4);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('не проходит в исходное отверстие')), JSON.stringify(r.errors));
+  s4.ops[0].stepD = 8;
+  s4.ops[0].toolId = 'mill-6';
+  assert(M.validate(s4).opIssues[0].some(x => x.includes('должен быть больше Ø исходного отверстия')));
+  s4.ops[0].stepD = 14;
+  s4.stock.holes[0].depth = 2; s4.stock.holes[0].through = false;
+  M.syncHoleRefs(s4);
+  assert(M.validate(s4).opIssues[0].some(x => x.includes('недостаточно для ступени')), JSON.stringify(M.validate(s4).opIssues[0]));
+});
+
 console.log(ok + ' tests passed');

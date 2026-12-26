@@ -41,11 +41,13 @@
 
   const OP_LABELS = {
     hole: 'Сверление', thread: 'Резьба', pocket: 'Карман', face: 'Торцевание',
-    slot: 'Паз', chamfer_outer: 'Фаска цилиндра', chamfer_hole: 'Фаска отверстия'
+    slot: 'Паз', chamfer_outer: 'Фаска цилиндра', chamfer_hole: 'Фаска отверстия',
+    step: 'Ступень отверстия'
   };
   const OP_ASCII = {
     hole: 'DRILL', thread: 'TAP', pocket: 'POCKET', face: 'FACE',
-    slot: 'SLOT', chamfer_outer: 'CHAMFER_OUTER', chamfer_hole: 'CHAMFER_HOLE'
+    slot: 'SLOT', chamfer_outer: 'CHAMFER_OUTER', chamfer_hole: 'CHAMFER_HOLE',
+    step: 'STEP'
   };
 
   const r2 = v => Math.round(v * 100) / 100;
@@ -110,7 +112,7 @@
     out.f = clamp(Math.round(out.s * mat.fz * flutes), 5, mac.fMax);
     out.ap = Math.max(0.1, r2(mat.apFactor * t.d));
 
-    if(op.type === 'pocket' || op.type === 'slot'){
+    if(op.type === 'pocket' || op.type === 'slot' || op.type === 'step'){
       const total = Math.max(0.1, op.depth);
       out.passes = Math.max(1, Math.ceil(total / out.ap));
       out.ap = Math.min(out.ap, total);
@@ -480,6 +482,31 @@
     res.note = `глубина ${M.fmt(op.depth)}, по часовой`;
   }
 
+  /* Поиск отверстия-источника в готовых отверстиях заготовки и предыдущих операциях.
+     opts.useTop — сравнивать с верхним диаметром (для фаски), иначе с основным Ø отверстия (для ступени).
+     Возвращает кандидатов с доступной глубиной от верха. */
+  function findSourceHole(state, priorOps, x, y, d, g, opts){
+    const useTop = !!(opts && opts.useTop);
+    const kinds = (opts && opts.opTypes) || ['hole', 'thread'];
+    const zH = g.z1 - g.z0;
+    const stockHoles = Array.isArray(state.stock.holes) ? state.stock.holes : [];
+    const cands = [];
+    stockHoles.forEach((h, j) => {
+      if(!h) return;
+      const hd = useTop ? M.stockHoleTopD(h) : h.d;
+      if(Math.hypot(h.x - x, h.y - y) < 0.6 && Math.abs(hd - d) < 0.6){
+        cands.push({ kind: 'stock', index: j, avail: h.through ? zH : Math.max(0, Math.min(zH, h.depth)) });
+      }
+    });
+    priorOps.forEach((o, i) => {
+      if(!o || !kinds.includes(o.type)) return;
+      if(Math.hypot(o.x - x, o.y - y) < 0.6 && Math.abs(o.d - d) < 0.6){
+        cands.push({ kind: 'op', index: i, avail: o.through ? zH : Math.max(0, Math.min(zH, o.depth)) });
+      }
+    });
+    return cands;
+  }
+
   function genChamferHole(res, state, g, fi, priorOps){
     const op = res.op, R = res.toolR, f = res.f;
     const eR = op.edgeD / 2;
@@ -488,11 +515,9 @@
       res.errors.push('Фреза не помещается в отверстие для захода');
       return;
     }
-    /* проверка существования отверстия: готовое или предыдущая операция */
-    const stockHoles = Array.isArray(state.stock.holes) ? state.stock.holes : [];
-    const found = stockHoles.some(h => Math.hypot(h.x - op.x, h.y - op.y) < 0.6 && Math.abs(h.d - op.edgeD) < 0.6)
-      || priorOps.some(o => (o.type === 'hole' || o.type === 'thread') && Math.hypot(o.x - op.x, o.y - op.y) < 0.6 && Math.abs(o.d - op.edgeD) < 0.6);
-    if(!found){
+    /* проверка существования отверстия: готовое (по верхнему Ø, с учётом ступеней) или предыдущая операция */
+    const cands = findSourceHole(state, priorOps, op.x, op.y, op.edgeD, g, { useTop: true, opTypes: ['hole', 'thread'] });
+    if(!cands.length){
       res.errors.push(`отверстие Ø${M.fmt(op.edgeD)} в (${M.fmt(op.x)}; ${M.fmt(op.y)}) не найдено среди готовых или предыдущих операций — заход фрезы врезался бы в материал`);
       return;
     }
@@ -511,6 +536,68 @@
     mvCut(res, pSafeX, pSafeY, z, f, 'lead');
     mvRapid(res, pSafeX, pSafeY, fi.safeZ);
     res.note = `X ${M.fmt(op.x)} Y ${M.fmt(op.y)} Ø${M.fmt(op.edgeD)}, глубина ${M.fmt(op.depth)}, по часовой`;
+  }
+
+  /* Внутренняя цилиндрическая ступень (расточка/цековка) в существующем отверстии:
+     концевая фреза входит в исходное отверстие (в воздухе), затем концентрическими
+     окружностями по часовой стрелке (попутно) расширяет отверстие до stepD на глубину depth. */
+  function genStep(res, state, g, fi, priorOps){
+    const op = res.op, R = res.toolR, f = res.f, t = res.tool;
+    const fPlunge = Math.max(5, Math.round(f * 0.3));
+    if(op.stepD <= op.pilotD + 0.1){
+      res.errors.push('Ø ступени должен быть больше Ø исходного отверстия');
+      return;
+    }
+    if(op.pilotD - t.d < 1 - 1e-6){
+      res.errors.push(`фреза Ø${M.fmt(t.d)} не проходит в исходное отверстие Ø${M.fmt(op.pilotD)}`);
+      return;
+    }
+    const cands = findSourceHole(state, priorOps, op.x, op.y, op.pilotD, g, { useTop: false, opTypes: ['hole'] });
+    if(!cands.length){
+      res.errors.push(`исходное отверстие Ø${M.fmt(op.pilotD)} в (${M.fmt(op.x)}; ${M.fmt(op.y)}) не найдено среди готовых или предыдущих операций — ступень не из чего делать`);
+      return;
+    }
+    if(!cands.some(c => c.avail + 1e-6 >= op.depth)){
+      const deep = Math.max(...cands.map(c => c.avail));
+      res.errors.push(`отверстие-источник глубиной ${M.fmt(deep)} мм недостаточно для ступени ${M.fmt(op.depth)} мм`);
+      return;
+    }
+    const stepR = op.stepD / 2;
+    const rMax = stepR - R;
+    if(!(rMax > 0.05)){
+      res.errors.push('фреза должна быть меньше диаметра ступени');
+      return;
+    }
+    /* радиусы проходов: от стенки исходного отверстия наружу с шагом 1.2R, последний — на полный Ø ступени */
+    const pilotR = op.pilotD / 2;
+    const step = Math.max(0.5, R * 1.2);
+    const radii = [];
+    let rc = Math.max(0, pilotR - R);
+    for(let k = 0; k < 200 && rc < rMax - 0.05; k++){
+      radii.push(rc);
+      rc += step;
+    }
+    radii.push(rMax);
+    const layers = layerCount(op.depth, res.ap, op.passes);
+    const stepZ = op.depth / layers;
+    const rPlane = r3(g.z1 + MACHINE.rClearance);
+    for(let li = 1; li <= layers; li++){
+      const z = r3(g.z1 - Math.min(op.depth, li * stepZ));
+      mvRapid(res, op.x, op.y, fi.safeZ);
+      mvRapid(res, op.x, op.y, rPlane);
+      /* врезание в центре исходного отверстия — фреза целиком в отверстии, в воздухе */
+      mvCut(res, op.x, op.y, z, fPlunge, 'plunge');
+      radii.forEach(r => {
+        if(r < 0.05) return;
+        mvCut(res, op.x + r, op.y, z, f);
+        mvArc(res, 'G2', op.x - r, op.y, z, r, f);
+        mvArc(res, 'G2', op.x + r, op.y, z, r, f);
+      });
+      mvRapid(res, op.x + rMax, op.y, fi.safeZ);
+    }
+    res.note = `Ø${M.fmt(op.pilotD)} → Ø${M.fmt(op.stepD)}, глубина ${M.fmt(op.depth)}, ${layers} прох.`;
+    res.passesUsed = layers;
+    res.points.push({ x: op.x, y: op.y, r: stepR, op: res.index });
   }
 
   /* ---------- проверка траекторий и пост ---------- */
@@ -735,6 +822,7 @@
         stats: { ops: 0, segments: 0, length: 0, cutting: 0, rapid: 0, cutTime: 0, rapidTime: 0, time: 0, tools: 0, toolLoads: 0, toolChanges: 0 }
       };
     }
+    if(typeof M.syncHoleRefs === 'function') M.syncHoleRefs(state);
     const g = M.geom(state);
     const fi = fixtureInfo(state, g);
     const plan = M.toolPlan(state);
@@ -755,6 +843,7 @@
       else if(op.type === 'slot') genSlot(res, state, g, fi);
       else if(op.type === 'chamfer_outer') genChamferOuter(res, state, g, fi);
       else if(op.type === 'chamfer_hole') genChamferHole(res, state, g, fi, state.ops.slice(0, idx));
+      else if(op.type === 'step') genStep(res, state, g, fi, state.ops.slice(0, idx));
 
       if(res.moves.length) runMoves(res, state, g, fi);
       results.push(res);

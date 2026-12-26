@@ -106,6 +106,23 @@ t('STEP: готовые отверстия (сквозное, глухое, не
   assert(info.ok && info.skipped.length === 1, 'конфликтующее отверстие должно пропускаться: ' + info.skipped);
 });
 
+t('STEP/DXF: ступенчатые отверстия и ступень операции', () => {
+  const s = M.emptyState(); s.stock = M.newStock('box'); s.stock.r = 0;
+  s.origin = { xy:'bl', z:'top' }; s.wcs = 'G54';
+  s.stock.holes = [M.normalizeStockHole({ x:30, y:20, d:10, depth:0, through:true, steps:[{d:20, depth:3}] })];
+  const info = E.checkSTEP(s);
+  assert.strictEqual(info.ok, true, JSON.stringify(info.errors));
+  assert(info.skipped.some(x => x.includes('Г1') && x.includes('ступенчатое отверстие не отражено в STEP')), JSON.stringify(info.skipped));
+  /* ступень-операция в STEP пока не входит — пропускается с сообщением */
+  s.ops = [M.normalizeOp({ type:'step', x:30, y:20, pilotD:10, stepD:20, depth:3, toolId:'mill-6' })];
+  const info2 = E.checkSTEP(s);
+  assert.strictEqual(info2.ok, true, JSON.stringify(info2.errors));
+  assert(info2.skipped.some(x => x.includes('Операция 1') && x.includes('ступень не отражена в STEP')), JSON.stringify(info2.skipped));
+  const d = E.dxfText(s);
+  const circles = d.text.split('\n').filter(l => l === 'CIRCLE').length;
+  assert(circles >= 4, 'ожидались окружности ступеней в DXF: ' + circles);
+});
+
 t('DXF содержит слои, контур, операции и оси', () => {
   const s = M.defaultState();
   const d = E.dxfText(s);

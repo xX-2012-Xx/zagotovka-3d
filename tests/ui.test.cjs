@@ -1112,6 +1112,185 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
+  await test('ступени готового отверстия и фаска по ссылке на источник', async () => {
+    await click('#preset');
+    await click('#clear');
+    await sleep(120);
+    assert.strictEqual(await shCards(), 1);
+    /* добавляем две ступени в готовое отверстие Г1 (Ø20, X50 Y30) */
+    await evaluate('document.querySelector("#stockHoles .op-card [data-add-step]").click()');
+    await sleep(100);
+    let steps = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).stock.holes[0].steps');
+    assert.deepStrictEqual(steps, [{ d: 24, depth: 2 }], JSON.stringify(steps));
+    const stepSet = (k, key, v) => evaluate(`(() => { const inp = document.querySelectorAll('#stockHoles .hole-step-row')[${k}].querySelector('[data-sk="${key}"]'); inp.value = ${JSON.stringify(String(v))}; inp.dispatchEvent(new Event('input', { bubbles: true })); return inp.value; })()`);
+    await stepSet(0, 'd', '30');
+    await stepSet(0, 'depth', '3');
+    steps = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).stock.holes[0].steps');
+    assert.deepStrictEqual(steps, [{ d: 30, depth: 3 }]);
+    await evaluate('document.querySelector("#stockHoles .op-card [data-add-step]").click()');
+    await sleep(100);
+    steps = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).stock.holes[0].steps');
+    assert.deepStrictEqual(steps, [{ d: 30, depth: 3 }, { d: 27, depth: 5 }], JSON.stringify(steps));
+    assert((await summary()).includes('ступени: Ø30×3, Ø27×5'), await summary());
+    assert.strictEqual(await warnHidden(), true, 'валидные ступени не должны давать предупреждений: ' + await warn());
+
+    /* фаска отверстия: по умолчанию берёт последнее отверстие-источник (Г1) и верхний Ø ступени 30 */
+    await click('#addChamferHole');
+    await sleep(150);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=holeRef]").value'), 'stock:0');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=x]").disabled'), true);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=edgeD]").value'), '30');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=toolId]").value'), 'mill-10');
+    let s = await summary();
+    assert(s.includes('Фаска отверстия: X 50  Y 30  Ø30 (Г1)'), s);
+    await click('#camGenerate');
+    await sleep(150);
+    let msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    let code = await text('#gcodePreview');
+    assert(code.includes('(OP 1 CHAMFER_HOLE D10.00)'));
+    assert(code.includes('R15.000'), 'фаска по верхней ступени Ø30: ' + code.split('\n').filter(l => l.includes('G2')).join(' | '));
+
+    /* двигаем отверстие и расширяем верхнюю ступень — фаска следует автоматически */
+    await shSet(0, 'x', '45');
+    await shSet(0, 'y', '22');
+    await stepSet(0, 'd', '32');
+    await sleep(140);
+    assert.strictEqual(await hidden('#gcodePreview'), true, 'правка источника сбрасывает УП');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=x]").value'), '45');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=edgeD]").value'), '32');
+    s = await summary();
+    assert(s.includes('Фаска отверстия: X 45  Y 22  Ø32 (Г1)'), s);
+    await click('#camGenerate');
+    await sleep(150);
+    msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    code = await text('#gcodePreview');
+    assert(code.includes('R16.000'));
+    assert(code.includes('X55.400 Y22.000'), 'фаска должна перейти к отверстию X45 Y22: ' + code.split('\n').filter(l => l.startsWith('G0 X')).join(' | '));
+
+    /* удаляем верхнюю ступень — фаска переходит на Ø27 */
+    await evaluate('document.querySelectorAll("#stockHoles .hole-step-row [data-sdel]")[0].click()');
+    await sleep(120);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=edgeD]").value'), '27');
+    /* удаляем все ступени — фаска на основное Ø20 */
+    await evaluate('document.querySelector("#stockHoles .hole-step-row [data-sdel]").click()');
+    await sleep(120);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=edgeD]").value'), '20');
+    await click('#camGenerate');
+    await sleep(120);
+    msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    assert((await text('#gcodePreview')).includes('R10.000'));
+
+    /* удаляем готовое отверстие: источник пропадает, операция остаётся ручной и ругается при расчёте */
+    await evaluate('document.querySelector("#stockHoles .op-card [data-del]").click()');
+    await sleep(120);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=holeRef]").value'), '');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=x]").disabled'), false);
+    await click('#camGenerate');
+    await sleep(120);
+    msg = await text('#camMsg');
+    assert(msg.includes('не найдено среди готовых или предыдущих операций'), msg);
+    await click('#preset');
+  });
+
+  await test('ступень в отверстии: источник, инструмент, УП, порядок и перезагрузка', async () => {
+    await click('#preset');
+    await click('#clear');
+    await sleep(100);
+    /* по готовому отверстию Г1 (Ø20, X50 Y30) */
+    await click('#addStep');
+    await sleep(150);
+    assert.strictEqual(await cards(), 1);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card .op-name").textContent'), 'Ступень отверстия');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=holeRef]").value'), 'stock:0');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=x]").disabled'), true);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=pilotD]").value'), '20');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=stepD]").value'), '25');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=depth]").value'), '3');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=toolId]").value'), 'mill-18');
+    await click('#camGenerate');
+    await sleep(150);
+    let msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    let code = await text('#gcodePreview');
+    assert(code.includes('(OP 1 STEP D18.00)'), code.slice(0, 200));
+    assert(code.includes('R1.000') && code.includes('R3.500'), 'орбиты Ø18→Ø25: ' + code.split('\n').filter(l => l.includes('G2')).join(' | '));
+    assert((await text('#toolsList')).includes('Концевая фреза Ø18'));
+    assert((await text('#cardOps')).includes('Траектория: ходов'));
+
+    /* инструмент больше исходного отверстия — ошибка и блокировка УП */
+    await opSet(0, 'toolId', 'mill-20');
+    await sleep(120);
+    await click('#camGenerate');
+    await sleep(150);
+    msg = await text('#camMsg');
+    assert(msg.includes('не проходит в исходное отверстие Ø20'), msg);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card").classList.contains("bad")'), true);
+
+    /* возвращаем Ø18 и пробуем Ø ступени меньше исходного — ошибка валидации */
+    await opSet(0, 'toolId', 'mill-18');
+    await opSet(0, 'stepD', '18');
+    await click('#camGenerate');
+    await sleep(120);
+    msg = await text('#camMsg');
+    assert(msg.includes('должен быть больше Ø исходного отверстия'), msg);
+    await opSet(0, 'stepD', '25');
+    await click('#camGenerate');
+    await sleep(120);
+    msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+
+    /* второй сценарий: отверстие просверлено операцией, ступень ссылается на него */
+    await click('#clear');
+    await click('#addHole');
+    await opSet(0, 'x', '25'); await opSet(0, 'y', '20'); await opSet(0, 'd', '5'); await opSet(0, 'toolId', 'drill-5');
+    await opSet(0, 'through', false); await opSet(0, 'depth', '10');
+    await sleep(100);
+    await click('#addStep');
+    await sleep(150);
+    assert.strictEqual(await cards(), 2);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("select[data-k=holeRef]").value'), 'op:0');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("[data-k=pilotD]").value'), '5');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("[data-k=stepD]").value'), '10');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("select[data-k=toolId]").value'), 'custom');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("[data-k=toolD]").value'), '4');
+    await click('#camGenerate');
+    await sleep(150);
+    msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    code = await text('#gcodePreview');
+    assert(code.includes('(OP 2 STEP D4.00)'), code.split('\n').filter(l => l.includes('STEP')).join(' | '));
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), false);
+
+    /* поднимаем ступень выше сверления: ссылка переезжает на отверстие (op:1), но источник теперь позже — ошибка */
+    await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("[data-up]").click()');
+    await sleep(150);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[0].querySelector("select[data-k=holeRef]").value'), 'op:1');
+    await click('#camGenerate');
+    await sleep(150);
+    msg = await text('#camMsg');
+    assert(msg.includes('не найдено среди готовых или предыдущих операций'), msg);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true);
+    /* возвращаем ступень вниз — снова считается */
+    await evaluate('document.querySelectorAll("#ops .op-card")[0].querySelector("[data-down]").click()');
+    await sleep(120);
+    await click('#camGenerate');
+    await sleep(150);
+    msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+
+    /* перезагрузка сохраняет ссылку */
+    await send('Page.reload');
+    await sleep(900);
+    assert.strictEqual(await cards(), 2);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("select[data-k=holeRef]").value'), 'op:0');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("[data-k=pilotD]").value'), '5');
+    await click('#preset');
+  });
+
   await test('виды спереди/слева с новыми операциями не ломаются', async () => {
     await click('#preset');
     await click('#clear');

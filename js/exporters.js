@@ -229,6 +229,10 @@
     stockHoles.forEach((h, i) => {
       const label = `Г${i + 1}`;
       if(!h || !(h.d > 0.1)){ skipped.push(`${label} (некорректный диаметр)`); return; }
+      if(Array.isArray(h.steps) && h.steps.length){
+        skipped.push(`${label} (ступенчатое отверстие не отражено в STEP)`);
+        return;
+      }
       const r = h.d / 2;
       if(!h.through && !(h.depth > 0)){ skipped.push(`${label} (нулевая глубина)`); return; }
       let zBot = h.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, h.depth));
@@ -241,7 +245,8 @@
       face: 'торцевание не отражено в STEP',
       slot: 'паз не отражён в STEP',
       chamfer_outer: 'фаска не отражена в STEP',
-      chamfer_hole: 'фаска не отражена в STEP'
+      chamfer_hole: 'фаска не отражена в STEP',
+      step: 'ступень не отражена в STEP'
     };
 
     ops.forEach((op, i) => {
@@ -640,7 +645,9 @@
     /* готовые отверстия заготовки */
     stockHoles.forEach((h, i) => {
       circle('STOCK_HOLES', h.x, h.y, h.d / 2);
-      text('TEXT', h.x - 1.2, h.y - 1.2, Math.max(1.5, Math.min(3.5, h.d * 0.18)), 'G' + (i + 1));
+      (Array.isArray(h.steps) ? h.steps : []).forEach(st => circle('STOCK_HOLES', h.x, h.y, st.d / 2));
+      const outerD = M.stockHoleMaxD(h);
+      text('TEXT', h.x - 1.2, h.y - 1.2, Math.max(1.5, Math.min(3.5, outerD * 0.18)), 'G' + (i + 1));
     });
 
     /* операции обработки */
@@ -658,6 +665,10 @@
       } else if(op.type === 'chamfer_hole'){
         circle('OPERATIONS', op.x, op.y, op.edgeD / 2);
         text('TEXT', op.x - 1.2, op.y - 1.2, Math.max(1.5, Math.min(3.5, op.edgeD * 0.18)), String(i + 1));
+      } else if(op.type === 'step'){
+        circle('OPERATIONS', op.x, op.y, op.stepD / 2);
+        circle('OPERATIONS', op.x, op.y, op.pilotD / 2);
+        text('TEXT', op.x - 1.2, op.y - 1.2, Math.max(1.5, Math.min(3.5, op.stepD * 0.18)), String(i + 1));
       }
     });
 

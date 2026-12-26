@@ -23,7 +23,7 @@
     stockHoles: $('stockHoles'), addStockHole: $('addStockHole'),
     wcs: $('wcs'), oxy: $('oxy'), oz: $('oz'),
     ops: $('ops'), addHole: $('addHole'), addThread: $('addThread'), addPocket: $('addPocket'),
-    addFace: $('addFace'), addSlot: $('addSlot'), addChamferOuter: $('addChamferOuter'), addChamferHole: $('addChamferHole'),
+    addFace: $('addFace'), addSlot: $('addSlot'), addChamferOuter: $('addChamferOuter'), addChamferHole: $('addChamferHole'), addStep: $('addStep'),
     summary: $('summary'), warn: $('warn'), copy: $('copy'),
     exportStep: $('exportStep'), exportDxf: $('exportDxf'),
     cardTools: $('cardTools'), toolsSum: $('toolsSum'), toolsList: $('toolsList'), toolsOwn: $('toolsOwn'),
@@ -264,7 +264,7 @@
       if(op.type === 'hole' || op.type === 'thread') return v >= 0 && v <= MAX;
       return v > 0 && v <= MAX;
     }
-    if(k === 'd' || k === 'edgeD' || k === 'w' || k === 'h' || k === 'toolD') return v >= 0.1 && v <= MAX;
+    if(k === 'd' || k === 'edgeD' || k === 'pilotD' || k === 'stepD' || k === 'w' || k === 'h' || k === 'toolD') return v >= 0.1 && v <= MAX;
     if(k === 'finishAllowance') return v >= 0.01 && v <= MAX;
     return false;
   }
@@ -300,12 +300,76 @@
           <div class="fld"><label>Ø</label><input data-k="d" type="number" min="0.1" step="0.5" value="${h.d}" aria-label="Диаметр готового отверстия Г${j + 1}"></div>
           <div class="fld"><label>Глуб.</label><input data-k="depth" type="number" min="0" step="0.5" value="${h.depth}" aria-label="Глубина готового отверстия Г${j + 1}"${h.through ? ' disabled' : ''}></div>
         </div>
-        <label class="chk"><input type="checkbox" data-k="through"${h.through ? ' checked' : ''}> Сквозное</label>`;
+        <label class="chk"><input type="checkbox" data-k="through"${h.through ? ' checked' : ''}> Сквозное</label>
+        <div class="hole-steps">
+          <div class="hole-steps-head"><span>Ступени сверху вниз</span><button class="mini" type="button" data-add-step>+ Ступень</button></div>
+          <div class="hole-steps-list"></div>
+          <div class="tune-hint">Цилиндрические ступени (цековки) от верхней грани: верхняя — самая большая по Ø, глубже — меньше; глубина ступени считается от верха заготовки.</div>
+        </div>`;
+      if(!Array.isArray(h.steps)) h.steps = [];
+
+      const listEl = card.querySelector('.hole-steps-list');
+      const renderSteps = () => {
+        listEl.innerHTML = '';
+        if(!h.steps.length){
+          const em = document.createElement('div');
+          em.className = 'hole-steps-empty';
+          em.textContent = 'Ступеней нет — простое отверстие.';
+          listEl.appendChild(em);
+          return;
+        }
+        h.steps.forEach((st, k) => {
+          const row = document.createElement('div');
+          row.className = 'hole-step-row';
+          row.innerHTML = `
+            <div class="fld"><label>Ø ступени ${k + 1}, мм</label><input data-sk="d" type="number" min="0.1" step="0.5" value="${st.d}" aria-label="Диаметр ступени ${k + 1} отверстия Г${j + 1}"></div>
+            <div class="fld"><label>Глуб. ${k + 1}, мм</label><input data-sk="depth" type="number" min="0" step="0.5" value="${st.depth}" aria-label="Глубина ступени ${k + 1} отверстия Г${j + 1}"></div>
+            <button class="icon-btn" type="button" data-sdel title="Удалить ступень" aria-label="Удалить ступень ${k + 1} отверстия Г${j + 1}">✕</button>`;
+          row.querySelector('[data-sdel]').addEventListener('click', () => {
+            h.steps.splice(k, 1);
+            renderSteps();
+            refresh();
+          });
+          row.querySelectorAll('[data-sk]').forEach(inp => {
+            const key = inp.dataset.sk;
+            const okVal = v => isFinite(v) && (key === 'd' ? v >= 0.1 : v >= 0) && v <= M.MAX_COORD;
+            inp.addEventListener('input', () => {
+              const v = parseFloat(inp.value.replace(',', '.'));
+              if(okVal(v)){ st[key] = v; refresh(); }
+            });
+            inp.addEventListener('blur', () => {
+              const v = parseFloat(inp.value.replace(',', '.'));
+              if(inp.value.trim() === '' || !okVal(v)) inp.value = st[key];
+            });
+          });
+          listEl.appendChild(row);
+        });
+      };
+      renderSteps();
+
+      card.querySelector('[data-add-step]').addEventListener('click', () => {
+        const g = M.geom(state);
+        const H = g.z1 - g.z0;
+        const totalDepth = h.through ? H : Math.min(H, Math.max(0, h.depth));
+        const last = h.steps[h.steps.length - 1];
+        const lastDepth = last ? last.depth : 0;
+        const lastD = last ? last.d : h.d;
+        const nd = last ? Math.max(h.d + 0.5, Math.round((lastD - 3) * 2) / 2) : Math.max(h.d + 4, Math.round((h.d + 4) * 2) / 2);
+        let ndep = Math.min(totalDepth - 0.2, lastDepth + 2);
+        if(!(ndep > lastDepth + 0.05)) ndep = lastDepth + Math.max(0.2, Math.min(1, (totalDepth - lastDepth) / 2));
+        ndep = Math.round(Math.max(0.2, ndep) * 10) / 10;
+        h.steps.push({ d: nd, depth: ndep });
+        renderSteps();
+        renderOps();
+        refresh();
+      });
 
       card.querySelector('[data-del]').addEventListener('click', () => {
         state.stock.holes.splice(j, 1);
+        remapHoleRefsForStockDelete(j);
         hover = null;
         renderStockHoles();
+        renderOps();
         refresh();
       });
 
@@ -335,6 +399,99 @@
 
       els.stockHoles.appendChild(card);
     });
+  }
+
+  /* ---------- отверстия-источники для фасок и ступеней ---------- */
+
+  function remapHoleRefsForOpDelete(delIdx){
+    (state.ops || []).forEach(o => {
+      if(!o || !o.holeRef || o.holeRef.kind !== 'op') return;
+      if(o.holeRef.index === delIdx) o.holeRef = null;
+      else if(o.holeRef.index > delIdx) o.holeRef.index--;
+    });
+  }
+  function remapHoleRefsForOpMove(i, j){
+    (state.ops || []).forEach(o => {
+      if(!o || !o.holeRef || o.holeRef.kind !== 'op') return;
+      if(o.holeRef.index === i) o.holeRef.index = j;
+      else if(o.holeRef.index === j) o.holeRef.index = i;
+    });
+  }
+  function remapHoleRefsForStockDelete(delIdx){
+    (state.ops || []).forEach(o => {
+      if(!o || !o.holeRef || o.holeRef.kind !== 'stock') return;
+      if(o.holeRef.index === delIdx) o.holeRef = null;
+      else if(o.holeRef.index > delIdx) o.holeRef.index--;
+    });
+  }
+
+  /* Список отверстий-источников: готовые отверстия заготовки + подходящие предыдущие операции. */
+  function availableHoleSources(opType, forOpIndex){
+    const list = [];
+    if(!state || !state.stock) return list;
+    const stockHoles = Array.isArray(state.stock.holes) ? state.stock.holes : [];
+    stockHoles.forEach((h, j) => {
+      if(!h) return;
+      const topD = M.stockHoleTopD(h);
+      const steps = Array.isArray(h.steps) ? h.steps : [];
+      const desc = steps.length ? `ступень Ø${M.fmt(topD)} / отв. Ø${M.fmt(h.d)}` : `Ø${M.fmt(h.d)}`;
+      list.push({
+        ref: { kind: 'stock', index: j }, x: h.x, y: h.y, topD, baseD: h.d,
+        label: `Г${j + 1} · ${desc} · X ${M.fmt(h.x)} Y ${M.fmt(h.y)}`
+      });
+    });
+    state.ops.forEach((o, i) => {
+      if(!o || i === forOpIndex) return;
+      const eligible = o.type === 'hole' || (opType === 'chamfer_hole' && o.type === 'thread');
+      if(!eligible) return;
+      if(forOpIndex != null && i > forOpIndex) return;
+      list.push({
+        ref: { kind: 'op', index: i }, x: o.x, y: o.y, topD: o.d, baseD: o.d,
+        label: `Оп ${i + 1} · ${o.type === 'thread' ? 'резьба' : 'сверление'} Ø${M.fmt(o.d)} · X ${M.fmt(o.x)} Y ${M.fmt(o.y)}`
+      });
+    });
+    return list;
+  }
+
+  function holeRefSelectHTML(op, i){
+    const list = availableHoleSources(op.type, i);
+    const cur = op.holeRef ? `${op.holeRef.kind}:${op.holeRef.index}` : '';
+    let curValid = !cur;
+    if(cur){
+      const src = M.holeSourceInfo(state, op.holeRef);
+      if(src){
+        curValid = true;
+        if(!list.some(s => `${s.ref.kind}:${s.ref.index}` === cur)){
+          list.push({
+            ref: op.holeRef, x: src.x, y: src.y, topD: src.topD, baseD: src.baseD,
+            label: `${src.label} · X ${M.fmt(src.x)} Y ${M.fmt(src.y)} (позже в программе)`
+          });
+        }
+      }
+    }
+    let html = `<option value=""${!curValid || cur === '' ? ' selected' : ''}>Вручную (координаты ниже)</option>`;
+    list.forEach(s => {
+      const v = `${s.ref.kind}:${s.ref.index}`;
+      html += `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(s.label)}</option>`;
+    });
+    return { html };
+  }
+
+  function pickChamferTool(edgeD){
+    const maxD = edgeD - 1;
+    if(maxD >= 9.999) return { toolId: 'mill-10', toolD: 10 };
+    const cat = T.listFor('pocket').filter(t => t.d <= maxD + 1e-9).sort((a, b) => b.d - a.d);
+    if(cat.length) return { toolId: cat[0].id, toolD: cat[0].d };
+    const d = Math.max(0.5, Math.floor(maxD * 2) / 2);
+    return { toolId: 'custom', toolD: Math.min(d, Math.max(0.5, edgeD - 0.5)) };
+  }
+
+  function pickStepTool(pilotD, stepD){
+    const maxD = Math.min(pilotD - 1, stepD - 0.5);
+    const cat = T.listFor('pocket').filter(t => t.d <= maxD + 1e-9).sort((a, b) => b.d - a.d);
+    if(cat.length) return { toolId: cat[0].id, toolD: cat[0].d };
+    const d = Math.max(0.5, Math.floor(Math.max(0.5, maxD) * 2) / 2);
+    return { toolId: 'custom', toolD: Math.min(d, Math.max(0.5, stepD - 0.5)) };
   }
 
   /* ---------- операции обработки ---------- */
@@ -368,10 +525,10 @@
     if(op.type !== 'thread'){
       f.push(`<div class="fld"><label>F, мм/мин</label><input data-k="f" type="number" min="1" step="10" value="${op.f ?? ''}" placeholder="авто" aria-label="Подача F"></div>`);
     }
-    if(['hole', 'pocket', 'slot', 'face'].includes(op.type)){
+    if(['hole', 'pocket', 'slot', 'face', 'step'].includes(op.type)){
       f.push(`<div class="fld"><label>${op.type === 'hole' ? 'Q (шаг), мм' : 'Глуб./проход'}</label><input data-k="ap" type="number" min="0.1" step="0.5" value="${op.ap ?? ''}" placeholder="авто" aria-label="Глубина за проход или шаг Q"></div>`);
     }
-    if(['pocket', 'slot', 'face'].includes(op.type)){
+    if(['pocket', 'slot', 'face', 'step'].includes(op.type)){
       f.push(`<div class="fld"><label>Проходов</label><input data-k="passes" type="number" min="1" step="1" value="${op.passes ?? ''}" placeholder="авто" aria-label="Число проходов"></div>`);
     }
     return `<details class="tune"><summary>Режимы и проходы</summary><div class="grid4">${f.join('')}</div><div class="tune-hint"></div></details>`;
@@ -447,20 +604,40 @@
           ${toolRowHTML('chamfer_outer', 'Фреза', op, i)}
           ${tuneHTML(op)}`;
       } else if(op.type === 'chamfer_hole'){
+        const src = holeRefSelectHTML(op, i);
+        const refOn = !!op.holeRef;
         card.innerHTML = `${opHeadHTML(i, 'Фаска отверстия', 'по часовой')}
+          <div class="fld hole-src"><label>Отверстие-источник</label><select data-k="holeRef" aria-label="Отверстие-источник для фаски ${i + 1}">${src.html}</select></div>
           <div class="grid4">
-            <div class="fld"><label>X</label><input data-k="x" type="number" step="1" value="${op.x}" aria-label="X отверстия ${i + 1}"></div>
-            <div class="fld"><label>Y</label><input data-k="y" type="number" step="1" value="${op.y}" aria-label="Y отверстия ${i + 1}"></div>
-            <div class="fld"><label>Ø отв.</label><input data-k="edgeD" type="number" min="0.1" step="0.5" value="${op.edgeD}" aria-label="Диаметр отверстия ${i + 1}"></div>
+            <div class="fld"><label>X</label><input data-k="x" type="number" step="1" value="${op.x}"${refOn ? ' disabled' : ''} aria-label="X отверстия ${i + 1}"></div>
+            <div class="fld"><label>Y</label><input data-k="y" type="number" step="1" value="${op.y}"${refOn ? ' disabled' : ''} aria-label="Y отверстия ${i + 1}"></div>
+            <div class="fld"><label>Ø отв.</label><input data-k="edgeD" type="number" min="0.1" step="0.5" value="${op.edgeD}"${refOn ? ' disabled' : ''} aria-label="Диаметр отверстия ${i + 1}"></div>
             <div class="fld"><label>Глуб.</label><input data-k="depth" type="number" min="0.1" step="0.5" value="${op.depth}" aria-label="Глубина фаски ${i + 1}"></div>
           </div>
+          <div class="tool-meta hole-src-hint">${refOn ? 'Координаты и Ø берутся из отверстия-источника; правка — в его карточке.' : 'Источник не выбран — координаты и Ø задаются вручную.'}</div>
           ${toolRowHTML('chamfer_hole', 'Фреза', op, i)}
+          ${tuneHTML(op)}`;
+      } else if(op.type === 'step'){
+        const src = holeRefSelectHTML(op, i);
+        const refOn = !!op.holeRef;
+        card.innerHTML = `${opHeadHTML(i, 'Ступень отверстия', 'внутренняя расточка')}
+          <div class="fld hole-src"><label>Отверстие-источник</label><select data-k="holeRef" aria-label="Отверстие-источник для ступени ${i + 1}">${src.html}</select></div>
+          <div class="grid4">
+            <div class="fld"><label>X</label><input data-k="x" type="number" step="1" value="${op.x}"${refOn ? ' disabled' : ''} aria-label="X ступени ${i + 1}"></div>
+            <div class="fld"><label>Y</label><input data-k="y" type="number" step="1" value="${op.y}"${refOn ? ' disabled' : ''} aria-label="Y ступени ${i + 1}"></div>
+            <div class="fld"><label>Ø исх.</label><input data-k="pilotD" type="number" min="0.1" step="0.5" value="${op.pilotD}"${refOn ? ' disabled' : ''} aria-label="Диаметр исходного отверстия ${i + 1}"></div>
+            <div class="fld"><label>Ø ступени</label><input data-k="stepD" type="number" min="0.1" step="0.5" value="${op.stepD}" aria-label="Диаметр ступени ${i + 1}"></div>
+            <div class="fld"><label>Глуб. ступени</label><input data-k="depth" type="number" min="0.1" step="0.5" value="${op.depth}" aria-label="Глубина ступени ${i + 1}"></div>
+          </div>
+          <div class="tool-meta hole-src-hint">${refOn ? 'Координаты и Ø исходного отверстия берутся из источника; фреза входит в него и расширяет до Ø ступени.' : 'Источник не выбран — координаты и Ø исходного отверстия задаются вручную.'}</div>
+          ${toolRowHTML('step', 'Фреза', op, i)}
           ${tuneHTML(op)}`;
       }
 
       card.insertAdjacentHTML('beforeend', '<div class="op-stats"></div>');
 
       card.querySelector('[data-del]').addEventListener('click', () => {
+        remapHoleRefsForOpDelete(i);
         state.ops.splice(i, 1);
         hover = null;
         renderOps();
@@ -473,6 +650,7 @@
         const tmp = state.ops[i];
         state.ops[i] = state.ops[j];
         state.ops[j] = tmp;
+        remapHoleRefsForOpMove(i, j);
         hover = null;
         renderOps();
         refresh();
@@ -496,6 +674,24 @@
             op.finish = inp.checked;
             const fa = card.querySelector('[data-k="finishAllowance"]');
             if(fa) fa.disabled = !op.finish;
+          } else if(k === 'holeRef'){
+            const v = inp.value;
+            if(!v){
+              op.holeRef = null;
+            } else {
+              const parts = v.split(':');
+              op.holeRef = { kind: parts[0] === 'stock' ? 'stock' : 'op', index: parseInt(parts[1], 10) || 0 };
+            }
+            M.syncHoleRefs(state);
+            if(op.type === 'step' && op.holeRef && op.stepD <= op.pilotD + 0.1){
+              op.stepD = Math.round((op.pilotD + 5) * 2) / 2;
+            }
+            renderOps();
+            refresh();
+            const nc = els.ops.querySelectorAll('.op-card')[i];
+            const ns = nc && nc.querySelector('select[data-k="holeRef"]');
+            if(ns) ns.focus();
+            return;
           } else if(k === 'toolId'){
             const prevId = op.toolId;
             op.toolId = inp.value;
@@ -505,7 +701,7 @@
               } else {
                 const prevOwn = (state.tools || []).find(t => t.id === prevId);
                 const prev = T.byId[prevId] || prevOwn;
-                op.toolD = prev ? prev.d : (op.type === 'face' ? 63 : 10);
+                op.toolD = prev ? prev.d : (op.type === 'face' ? 63 : op.type === 'step' ? 6 : 10);
               }
             }
             renderOps();
@@ -787,10 +983,10 @@
       const hint = tune.querySelector('.tune-hint');
       if(hint){
         const parts = [`S ${Math.round(a.s)}`, `F ${Math.round(a.f)}`];
-        if(['hole', 'pocket', 'slot', 'face'].includes(op.type)){
+        if(['hole', 'pocket', 'slot', 'face', 'step'].includes(op.type)){
           parts.push(`${op.type === 'hole' ? 'Q' : 'глуб./проход'} ${M.fmt(a.ap)} мм`);
         }
-        if(['pocket', 'slot', 'face'].includes(op.type)) parts.push(`проходов ${a.passes}`);
+        if(['pocket', 'slot', 'face', 'step'].includes(op.type)) parts.push(`проходов ${a.passes}`);
         hint.textContent = `Авто (${mat.name}): ${parts.join(' · ')}` + (a.note ? `. ${a.note}` : '');
       }
     });
@@ -977,8 +1173,16 @@
       return;
     }
 
+    const refSnap = () => JSON.stringify(state.ops.map(o =>
+      o && (o.type === 'chamfer_hole' || o.type === 'step')
+        ? [o.x, o.y, o.edgeD, o.pilotD, o.holeRef && o.holeRef.kind, o.holeRef && o.holeRef.index]
+        : 0));
+    const refBefore = refSnap();
+    M.syncHoleRefs(state);
+    const refChanged = refSnap() !== refBefore;
     plan = M.toolPlan(state);
     validation = M.validate(state);
+    if(refChanged) renderOps();
 
     const baseSummary = M.summary(state, plan);
     els.summary.textContent = baseSummary;
@@ -1697,7 +1901,7 @@
   els.addStockHole.addEventListener('click', () => {
     if(!state.stock) return;
     const c = stockCenter();
-    state.stock.holes.push({ x: c.x, y: c.y, d: 20, depth: 5, through: true });
+    state.stock.holes.push({ x: c.x, y: c.y, d: 20, depth: 5, through: true, steps: [] });
     hover = null;
     renderStockHoles();
     refresh();
@@ -1776,12 +1980,43 @@
 
   els.addChamferHole.addEventListener('click', () => {
     if(!state.stock) return;
-    const h = (state.stock.holes || [])[0];
+    const sources = availableHoleSources('chamfer_hole', null);
     const c = stockCenter();
-    pushOp({
-      type: 'chamfer_hole', x: h ? h.x : c.x, y: h ? h.y : c.y,
-      edgeD: h ? h.d : 20, depth: 1, toolId: 'mill-10', toolD: 10
-    });
+    if(sources.length){
+      const src = sources[sources.length - 1];
+      const tool = pickChamferTool(src.topD);
+      pushOp({
+        type: 'chamfer_hole', x: src.x, y: src.y, edgeD: src.topD, depth: 1,
+        holeRef: src.ref, toolId: tool.toolId, toolD: tool.toolD
+      });
+    } else {
+      pushOp({ type: 'chamfer_hole', x: c.x, y: c.y, edgeD: 20, depth: 1, holeRef: null, toolId: 'mill-10', toolD: 10 });
+    }
+  });
+
+  els.addStep.addEventListener('click', () => {
+    if(!state.stock) return;
+    const sources = availableHoleSources('step', null);
+    const c = stockCenter();
+    const g = M.geom(state);
+    const H = g.z1 - g.z0;
+    if(sources.length){
+      const src = sources[sources.length - 1];
+      const pilotD = src.baseD;
+      const stepD = Math.max(Math.round((src.topD + 5) * 2) / 2, Math.round((pilotD + 5) * 2) / 2);
+      const tool = pickStepTool(pilotD, stepD);
+      const info = M.holeSourceInfo(state, src.ref);
+      const avail = info ? info.avail : H;
+      const depth = Math.round(Math.min(3, Math.max(0.5, H * 0.3), Math.max(0.5, avail - 0.2)) * 10) / 10;
+      pushOp({
+        type: 'step', x: src.x, y: src.y, pilotD, stepD, depth,
+        holeRef: src.ref, toolId: tool.toolId, toolD: tool.toolD
+      });
+    } else {
+      const pilotD = 8.5, stepD = 14;
+      const tool = pickStepTool(pilotD, stepD);
+      pushOp({ type: 'step', x: c.x, y: c.y, pilotD, stepD, depth: 3, holeRef: null, toolId: tool.toolId, toolD: tool.toolD });
+    }
   });
 
   /* ---------- кнопки ---------- */
@@ -2010,12 +2245,14 @@
         if(d >= 0 && d <= Math.max(t.d / 2, tol)) return { kind: 'op', index: i };
       } else if(op.type === 'chamfer_hole'){
         if(Math.hypot(wx - op.x, wy - op.y) <= Math.max(op.edgeD / 2, tol)) return { kind: 'op', index: i };
+      } else if(op.type === 'step'){
+        if(Math.hypot(wx - op.x, wy - op.y) <= Math.max(op.stepD / 2, tol)) return { kind: 'op', index: i };
       }
     }
     const holes = state.stock.holes;
     for(let j = holes.length - 1; j >= 0; j--){
       const h = holes[j];
-      if(Math.hypot(wx - h.x, wy - h.y) <= Math.max(h.d / 2, 6 / topT.scale)) return { kind: 'sh', index: j };
+      if(Math.hypot(wx - h.x, wy - h.y) <= Math.max(M.stockHoleMaxD(h) / 2, 6 / topT.scale)) return { kind: 'sh', index: j };
     }
     return null;
   }
@@ -2035,9 +2272,13 @@
       const sh = state.stock.holes[h.index];
       if(!sh){ els.tip.style.display = 'none'; return; }
       const issues = validation.holeIssues[h.index] || [];
+      const steps = Array.isArray(sh.steps) ? sh.steps : [];
       lines.push(`<b>Готовое отверстие Г${h.index + 1}</b>`);
       lines.push(`<span class="tip-stock">часть заготовки — уже есть</span>`);
       lines.push(`X ${M.fmt(sh.x)} · Y ${M.fmt(sh.y)}<br>Ø${M.fmt(sh.d)} · ${sh.through ? 'сквозное' : 'глубина ' + M.fmt(sh.depth)}`);
+      if(steps.length){
+        lines.push(`ступени: ${steps.map(st => `Ø${M.fmt(st.d)}×${M.fmt(st.depth)}`).join(', ')}`);
+      }
       issues.forEach(msg => lines.push(`<span class="bad">! ${esc(msg)}</span>`));
     } else {
       const op = state.ops[h.index];
@@ -2060,6 +2301,8 @@
         lines.push(`Наружный контур · глуб. ${M.fmt(op.depth)} · по часовой`);
       } else if(op.type === 'chamfer_hole'){
         lines.push(`X ${M.fmt(op.x)} · Y ${M.fmt(op.y)}<br>Ø${M.fmt(op.edgeD)} · глуб. ${M.fmt(op.depth)} · по часовой`);
+      } else if(op.type === 'step'){
+        lines.push(`X ${M.fmt(op.x)} · Y ${M.fmt(op.y)}<br>Ø${M.fmt(op.pilotD)} → Ø${M.fmt(op.stepD)} · глуб. ${M.fmt(op.depth)} · по часовой`);
       }
       lines.push(`<span class="tip-tool">T${entry ? entry.tno : '?'} · ${esc(t.name)}</span>`);
       issues.forEach(msg => lines.push(`<span class="bad">! ${esc(msg)}</span>`));
