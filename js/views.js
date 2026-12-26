@@ -288,7 +288,8 @@
     let top = z1;
     steps.forEach(st => {
       const bot = Math.max(g.z0, z1 - st.depth);
-      if(bot < top - 1e-6 && bot > baseBot + 1e-6){
+      /* ступень на всю глубину отверстия (bot == baseBot) тоже рисуется — иначе верхний Ø терялся */
+      if(bot < top - 1e-6 && bot >= baseBot - 1e-6){
         out.push({ d: st.d, zTop: top, zBot: bot });
         top = bot;
       }
@@ -1895,5 +1896,5 @@
     return tr;
   }
 
-  window.ZagViews = { draw3D, drawTop, drawSide, drawSketch, fitCanvas, classifyPoint };
+  window.ZagViews = { draw3D, drawTop, drawSide, drawSketch, fitCanvas, classifyPoint, holeSections };
 })();

@@ -934,4 +934,86 @@ t('каталог: фасочная фреза в фаске отверстия,
   assert(r3.code.includes('(OP 1 POCKET D3.00)'));
 });
 
+t('аудит: резьба по отверстию с глубиной, фаска по ступени, карман в диаметр фрезы, 24 инструмента', () => {
+  const mk = (holes, ops) => {
+    const raw = M.emptyState(); raw.stock = M.newStock('box'); raw.stock.holes = holes || [];
+    raw.origin = { xy:'bl', z:'top' }; raw.wcs = 'G54'; raw.ops = ops || [];
+    return M.normalize(raw);
+  };
+  /* резьба M6 по готовому сквозному отверстию Ø5 */
+  let r = C.generate(mk([{ x:30, y:30, d:5, through:true, depth:0, steps:[] }],
+    [{ type:'thread', x:30, y:30, d:6, through:true, depth:5, toolId:'tap-m6' }]));
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert(r.code.includes('G98 G84'), r.code.slice(0, 250));
+  /* мелкое готовое отверстие под резьбу — блок */
+  r = C.generate(mk([{ x:30, y:30, d:5, through:false, depth:4, steps:[] }],
+    [{ type:'thread', x:30, y:30, d:6, through:false, depth:6, toolId:'tap-m6' }]));
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('недостаточно для резьбы') || e.includes('недостаточной глубины')), JSON.stringify(r.errors));
+  /* сверло раньше просверлило глубже/мельче резьбы */
+  r = C.generate(mk([], [
+    { type:'hole', x:30, y:30, d:5, through:false, depth:4, toolId:'drill-5' },
+    { type:'thread', x:30, y:30, d:6, through:false, depth:6, toolId:'tap-m6' }
+  ]));
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('недостаточной глубины')), JSON.stringify(r.errors));
+  r = C.generate(mk([], [
+    { type:'hole', x:30, y:30, d:5, through:false, depth:8, toolId:'drill-5' },
+    { type:'thread', x:30, y:30, d:6, through:false, depth:6, toolId:'tap-m6' }
+  ]));
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+
+  /* фаска не влезает в глубину источника / верхней ступени */
+  r = C.generate(mk([{ x:30, y:30, d:20, through:false, depth:0.5, steps:[] }],
+    [{ type:'chamfer_hole', x:30, y:30, edgeD:20, depth:3, holeRef:{ kind:'stock', index:0 }, toolId:'mill-10' }]));
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('недостаточно для фаски 3 мм')), JSON.stringify(r.errors));
+  r = C.generate(mk([{ x:30, y:30, d:10, through:true, depth:0, steps:[{ d:30, depth:1 }] }],
+    [{ type:'chamfer_hole', x:30, y:30, edgeD:30, depth:3, holeRef:{ kind:'stock', index:0 }, toolId:'mill-10' }]));
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('недостаточно для фаски 3 мм')), JSON.stringify(r.errors));
+
+  /* карман ровно в диаметр фрезы: строка и круг — траектория не пустая */
+  for(const [w, h] of [[10, 20], [10, 10]]){
+    r = C.generate(mk([], [{ type:'pocket', x:50, y:30, w, h, r:5, depth:2, toolId:'mill-10' }]));
+    assert.strictEqual(r.ok, true, w + '×' + h + ': ' + JSON.stringify(r.errors));
+    assert(r.results[0].segments.length > 0, `карман ${w}×${h} дал пустую траекторию`);
+    assert(r.results[0].moves.some(m => m.m === 'cut'), `карман ${w}×${h}: нет резания`);
+  }
+
+  /* карман на теле вращения блокируется */
+  const revRaw = M.emptyState();
+  revRaw.stock = M.stockFromSketch('revolve', [{ x:0, y:0 }, { x:40, y:0 }, { x:40, y:20 }, { x:0, y:20 }], { axis:'x' });
+  revRaw.origin = { xy:'sketch', z:'axis' }; revRaw.wcs = 'G54';
+  revRaw.ops = [{ type:'pocket', x:20, y:0, w:20, h:10, r:3, depth:2, toolId:'mill-6' }];
+  r = C.generate(M.normalize(revRaw));
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('Карман недоступен для тела вращения')), JSON.stringify(r.errors));
+
+  /* 25 разных инструментов: T25/H25 больше не выдаются как валидная УП */
+  const raw = M.emptyState(); raw.stock = M.newStock('box'); raw.stock.holes = [];
+  raw.origin = { xy:'bl', z:'top' }; raw.wcs = 'G54'; raw.tools = []; raw.ops = [];
+  for(let i = 0; i < 25; i++){
+    raw.tools.push({ id:'u' + (i + 1), kind:'drill', name:'D' + (i + 1), d:5, flutes:2, stickout:50, holderD:40, holderLen:50 });
+    raw.ops.push({ type:'hole', x:5 + (i % 20) * 4, y:15 + Math.floor(i / 20) * 20, d:5, through:true, depth:5, toolId:'u' + (i + 1) });
+  }
+  r = C.generate(M.normalize(raw));
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('25 разных инструментов') && e.includes('24 позиций')), JSON.stringify(r.errors));
+
+  /* ошибки геометрии заготовки (отверстие/элемент вне габарита) блокируют УП */
+  r = C.generate(mk([{ x:95, y:30, d:20, through:true, depth:0, steps:[] }],
+    [{ type:'hole', x:20, y:20, d:8.5, through:true, depth:0, toolId:'drill-8.5' }]));
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('Готовое отверстие Г1') && e.includes('Выходит за габарит')), JSON.stringify(r.errors));
+  r = C.generate(mk([{ x:30, y:30, d:10, through:true, depth:0, steps:[] }, { x:32, y:30, d:10, through:true, depth:0, steps:[] }], []));
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('Готовые отверстия Г1 и Г2 пересекаются')), JSON.stringify(r.errors));
+  const elState = mk([], [{ type:'hole', x:20, y:20, d:8.5, through:true, depth:0, toolId:'drill-8.5' }]);
+  elState.stock.elements = [M.normalizeStockElement({ kind:'boss', shape:'cyl', x:98, y:30, d:10, depth:5 })];
+  r = C.generate(elState);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('Элемент заготовки В1') && e.includes('выходит за габарит')), JSON.stringify(r.errors));
+});
+
 console.log(ok + ' tests passed');

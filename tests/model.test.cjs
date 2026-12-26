@@ -478,4 +478,56 @@ t('каталог инструмента: расширен, источники, 
   assert.strictEqual(T.sourceLabel(catT), 'типовой · проверить');
 });
 
+t('аудит: резьба в готовом отверстии, фаска по ступени, карман на вращении, >24 инструментов', () => {
+  const mk = (holes, ops) => {
+    const raw = M.emptyState(); raw.stock = M.newStock('box'); raw.stock.holes = holes || [];
+    raw.origin = { xy:'bl', z:'top' }; raw.wcs = 'G54'; raw.ops = ops || [];
+    return M.normalize(raw);
+  };
+  /* резьба M6 по готовому отверстию Ø5 (отверстие под метчик) разрешена */
+  let s = mk([{ x:30, y:30, d:5, through:true, depth:0, steps:[] }],
+    [{ type:'thread', x:30, y:30, d:6, through:true, depth:5, toolId:'tap-m6' }]);
+  assert.deepStrictEqual(M.validate(s).opIssues, [[]], JSON.stringify(M.validate(s).opIssues));
+  /* слишком мелкое отверстие под резьбу — ошибка глубины */
+  s = mk([{ x:30, y:30, d:5, through:false, depth:4, steps:[] }],
+    [{ type:'thread', x:30, y:30, d:6, through:false, depth:6, toolId:'tap-m6' }]);
+  assert(M.validate(s).opIssues[0].some(m => m.includes('глубина готового отверстия Г1 недостаточна для резьбы глубиной 6 мм')), JSON.stringify(M.validate(s).opIssues[0]));
+  /* резьба в большом готовом отверстии (Ø20) по-прежнему ловится как «уже есть» */
+  s = mk([{ x:50, y:30, d:20, through:true, depth:0, steps:[] }],
+    [{ type:'thread', x:50, y:30, d:6, through:true, depth:5, toolId:'tap-m6' }]);
+  assert(M.validate(s).opIssues[0].some(m => m.includes('уже есть в готовом отверстии Г1')), JSON.stringify(M.validate(s).opIssues[0]));
+
+  /* фаска по ступенчатому отверстию: глубина ограничена верхней ступенью */
+  s = mk([{ x:30, y:30, d:10, through:true, depth:0, steps:[{ d:30, depth:1 }] }],
+    [{ type:'chamfer_hole', x:30, y:30, edgeD:30, depth:3, holeRef:{ kind:'stock', index:0 }, toolId:'mill-10' }]);
+  assert(M.validate(s).opIssues[0].some(m => m.includes('недостаточно для фаски 3 мм') && m.includes('верхний Ø30')), JSON.stringify(M.validate(s).opIssues[0]));
+  const info = M.holeSourceInfo(s, { kind:'stock', index:0 });
+  assert.strictEqual(info.avail, 12);
+  assert.strictEqual(info.topAvail, 1);
+  s = mk([{ x:30, y:30, d:10, through:true, depth:0, steps:[{ d:30, depth:3 }] }],
+    [{ type:'chamfer_hole', x:30, y:30, edgeD:30, depth:3, holeRef:{ kind:'stock', index:0 }, toolId:'mill-10' }]);
+  assert.deepStrictEqual(M.validate(s).opIssues, [[]]);
+  /* фаска по глухому отверстию глубже его глубины */
+  s = mk([{ x:30, y:30, d:20, through:false, depth:0.5, steps:[] }],
+    [{ type:'chamfer_hole', x:30, y:30, edgeD:20, depth:3, holeRef:{ kind:'stock', index:0 }, toolId:'mill-10' }]);
+  assert(M.validate(s).opIssues[0].some(m => m.includes('недостаточно для фаски 3 мм')));
+
+  /* карман на теле вращения запрещён */
+  const rev = M.emptyState();
+  rev.stock = M.stockFromSketch('revolve', [{ x:0, y:0 }, { x:40, y:0 }, { x:40, y:20 }, { x:0, y:20 }], { axis:'x' });
+  rev.origin = { xy:'sketch', z:'axis' }; rev.wcs = 'G54';
+  rev.ops = [M.normalizeOp({ type:'pocket', x:20, y:0, w:20, h:10, r:3, depth:2, toolId:'mill-6' })];
+  assert(M.validate(rev).opIssues[0].some(m => m.includes('Карман недоступен для тела вращения')));
+
+  /* больше 24 разных инструментов — предупреждение модели */
+  const raw = M.emptyState(); raw.stock = M.newStock('box'); raw.stock.holes = [];
+  raw.origin = { xy:'bl', z:'top' }; raw.wcs = 'G54'; raw.tools = []; raw.ops = [];
+  for(let i = 0; i < 25; i++){
+    raw.tools.push({ id:'u' + (i + 1), kind:'drill', name:'D' + (i + 1), d:5, flutes:2, stickout:50, holderD:40, holderLen:50 });
+    raw.ops.push({ type:'hole', x:5 + (i % 20) * 4, y:15 + Math.floor(i / 20) * 20, d:5, through:true, depth:5, toolId:'u' + (i + 1) });
+  }
+  const many = M.normalize(raw);
+  assert(M.validate(many).warnings.some(m => m.includes('25 разных инструментов') && m.includes('24 позиции')), JSON.stringify(M.validate(many).warnings.slice(0, 3)));
+});
+
 console.log(ok + ' tests passed');

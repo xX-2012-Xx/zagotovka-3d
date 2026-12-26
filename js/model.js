@@ -269,9 +269,13 @@
       if(!h) return null;
       const zBot = h.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, h.depth));
       const avail = Math.max(0, g.z1 - zBot);
+      /* глубина цилиндрического участка верхнего Ø: у ступенчатого отверстия — только до первой ступени */
+      const steps = Array.isArray(h.steps) ? h.steps : [];
+      const firstStep = steps.filter(st => st && st.d > 0.1 && st.depth > 0).slice().sort((a, b) => a.depth - b.depth)[0];
+      const topAvail = firstStep ? Math.max(0, Math.min(avail, Number(firstStep.depth) || 0)) : avail;
       return {
         kind: 'stock', index: idx, x: h.x, y: h.y,
-        topD: stockHoleTopD(h), baseD: h.d, zBot, avail,
+        topD: stockHoleTopD(h), baseD: h.d, zBot, avail, topAvail,
         through: !!h.through, label: 'Г' + (idx + 1)
       };
     }
@@ -281,7 +285,7 @@
       const zBot = o.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, o.depth));
       return {
         kind: 'op', index: idx, x: o.x, y: o.y,
-        topD: o.d, baseD: o.d, zBot, avail: Math.max(0, g.z1 - zBot),
+        topD: o.d, baseD: o.d, zBot, avail: Math.max(0, g.z1 - zBot), topAvail: Math.max(0, g.z1 - zBot),
         through: !!o.through, opType: o.type,
         label: `Оп ${idx + 1} · ${o.type === 'thread' ? 'резьба' : 'сверление'} Ø${fmt(o.d)}`
       };
@@ -1079,7 +1083,10 @@
       if(el.shape === 'box'){
         if(!(el.w > 0.1) || !(el.h > 0.1)) add('размеры бруска должны быть больше 0');
         const maxR = Math.min(el.w, el.h) / 2;
-        if((el.r || 0) > maxR + EPS) add(`скругление R${fmt(el.r)} больше половины меньшей стороны — при расчёте ограничено до R${fmt(maxR)}`);
+        if((el.r || 0) > maxR + EPS){
+          /* как и у скругления заготовки: при расчёте ограничивается, УП не блокирует */
+          warnings.push(`Элемент заготовки ${elementLabel(elements, ei)}: скругление R${fmt(el.r)} больше половины меньшей стороны — при расчёте ограничено до R${fmt(maxR)}`);
+        }
       } else if(!(el.d > 0.1)){
         add('диаметр должен быть больше 0');
       }
@@ -1134,6 +1141,19 @@
           const dist = Math.hypot(op.x - sh.x, op.y - sh.y);
           if(dist >= op.d / 2 + sh.d / 2 - EPS) return;
           const shBot = sh.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, sh.depth));
+          if(isThread){
+            /* резьба по готовому отверстию: оно должно быть отверстием под метчик (меньше номинала,
+               но не меньше минимального диаметра под резьбу); глубина — не меньше глубины резьбы */
+            const pitch = t.pitch > 0 ? t.pitch : 0;
+            const pilotMin = op.d - 1.25 * pitch - 0.05;
+            const pilot = dist < 0.6 && sh.d < op.d - EPS && sh.d >= pilotMin - EPS;
+            if(pilot){
+              if(shBot > opBot + EPS){
+                add(`глубина готового отверстия Г${j + 1} недостаточна для резьбы глубиной ${fmt(op.through ? zH : op.depth)} мм`);
+              }
+              return;
+            }
+          }
           if(dist + op.d / 2 <= sh.d / 2 + EPS && opBot >= shBot - EPS){
             add(`${noun} уже есть в готовом отверстии Г${j + 1} — материал удалён`);
           } else {
@@ -1144,6 +1164,7 @@
       } else if(op.type === 'pocket'){
         const halfMin = Math.min(op.w, op.h) / 2;
         const rr = effectivePocketRadius(op);
+        if(g.shape === 'revolve') add('Карман недоступен для тела вращения (верх не плоский)');
         if(op.w <= 0 || op.h <= 0) add('Размеры кармана должны быть больше 0');
         if(op.r > halfMin + EPS){
           add(`Скругление R${fmt(op.r)} больше половины меньшей стороны (макс. R${fmt(halfMin)})`);
@@ -1200,7 +1221,11 @@
         else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
         if(stockInsideDist(g, op.x, op.y) + EPS < op.edgeD / 2) add('Отверстие под фаску выходит за габарит заготовки');
         if(op.edgeD - t.d < 1 - EPS) add(`Фреза Ø${fmt(t.d)} не помещается в отверстие Ø${fmt(op.edgeD)} для захода`);
-        if(op.holeRef && !holeSourceInfo(s, op.holeRef, g)) add('Источник отверстия не найден — выберите отверстие заново');
+        const chSrc = op.holeRef ? holeSourceInfo(s, op.holeRef, g) : null;
+        if(op.holeRef && !chSrc) add('Источник отверстия не найден — выберите отверстие заново');
+        else if(chSrc && chSrc.topAvail + EPS < op.depth){
+          add(`Отверстие-источник глубиной ${fmt(chSrc.topAvail)} мм (верхний Ø${fmt(chSrc.topD)}) недостаточно для фаски ${fmt(op.depth)} мм`);
+        }
         addBossIssues(add, circlePoints(op.x, op.y, op.edgeD / 2 + t.d / 2, 24));
       } else if(op.type === 'step'){
         if(op.holeRef && !holeSourceInfo(s, op.holeRef, g)) add('Источник отверстия не найден — выберите отверстие заново');
@@ -1224,6 +1249,13 @@
     opIssues.forEach((arr, i) => {
       arr.forEach(msg => warnings.push(`Операция ${i + 1}: ${msg}`));
     });
+
+    /* магазин ATC VMC1160 — 24 позиции: больше 24 разных инструментов в одной УП недопустимо */
+    const toolKeys = new Set();
+    s.ops.forEach(op => toolKeys.add(toolFor(op, s.tools).key));
+    if(toolKeys.size > TOOL_TNO_MAX){
+      warnings.push(`В программе ${toolKeys.size} разных инструментов, а магазин ATC VMC1160 — ${TOOL_TNO_MAX} позиции: номера T выше ${TOOL_TNO_MAX} недопустимы`);
+    }
 
     return { warnings, opIssues, holeIssues, elementIssues };
   }

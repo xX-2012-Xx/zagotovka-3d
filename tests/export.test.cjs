@@ -149,7 +149,7 @@ t('STEP/DXF: элементы заготовки пропускаются в STE
   assert(stp.skipped.some(x => x.includes('выступ не отражён в STEP')));
   const d = E.dxfText(s);
   assert(d.text.includes('STOCK_ELEMENTS'), 'слой элементов в DXF');
-  assert(d.text.includes('В1') && d.text.includes('У1'), 'подписи элементов в DXF');
+  assert(d.text.includes('V1') && d.text.includes('U1'), 'подписи элементов в DXF латиницей (V1/U1)');
 });
 
 console.log(ok + ' export tests passed');

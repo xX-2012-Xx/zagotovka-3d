@@ -1044,7 +1044,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     let info = await text('#replayInfo');
     assert(info.includes('Вся программа') && info.includes('Оп 1') && info.includes('T1') && info.includes('ход 1/'), info);
     const stats = await text('#camStats');
-    assert(stats.includes('УП рассчитана') && stats.includes('инструментов: 2') && stats.includes('смен инструмента: 2'), stats);
+    assert(stats.includes('УП рассчитана') && stats.includes('инструментов: 2') && stats.includes('смен инструмента: 1'), stats);
     /* шаг вперёд/назад меняет ход */
     await click('#replayNext');
     const info2 = await text('#replayInfo');
@@ -1659,6 +1659,52 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert(!msg2.includes('✖'), msg2);
     assert((await text('#gcodePreview')).includes('(OP 1 CHAMFER_HOLE D12.00)'));
     await evaluate('document.getElementById("catalogBox").open = false');
+    await click('#preset');
+  });
+
+  await test('аудит: фокус в источнике, срез ступени на всю глубину, сохранение отверстий в эскизе', async () => {
+    await click('#preset'); await click('#clear'); await sleep(100);
+    /* отверстие-операция + фаска по ссылке на неё */
+    await click('#addHole');
+    await opSet(0, 'x', '20'); await opSet(0, 'y', '15');
+    await click('#addChamferHole'); await sleep(150);
+    assert.strictEqual(await cards(), 2);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("select[data-k=holeRef]").value'), 'op:0');
+    /* правка X отверстия-источника не должна пересоздавать карточки и терять фокус */
+    const res = await evaluate(`(() => {
+      const src = document.querySelectorAll('#ops .op-card')[0].querySelector('[data-k="x"]');
+      src.focus();
+      src.value = '13'; src.dispatchEvent(new Event('input', { bubbles: true }));
+      const active1 = document.activeElement === src;
+      const sameNode = document.querySelectorAll('#ops .op-card')[0].querySelector('[data-k="x"]') === src;
+      const linked1 = document.querySelectorAll('#ops .op-card')[1].querySelector('[data-k="x"]').value;
+      src.value = '35'; src.dispatchEvent(new Event('input', { bubbles: true }));
+      const active2 = document.activeElement === src;
+      const linked2 = document.querySelectorAll('#ops .op-card')[1].querySelector('[data-k="x"]').value;
+      return { active1, active2, sameNode, linked1, linked2, cards: document.querySelectorAll('#ops .op-card').length };
+    })()`);
+    assert.deepStrictEqual(res, { active1: true, active2: true, sameNode: true, linked1: '13', linked2: '35', cards: 2 });
+    assert((await summary()).includes('Фаска отверстия: X 35  Y 15  Ø8.5 (Оп 1'), await summary());
+
+    /* ступень на всю глубину отверстия рисуется как ступень (верхний Ø не теряется) */
+    const secs = await evaluate(`(() => window.ZagViews.holeSections({ x:0, y:0, d:10, depth:5, through:false, steps:[{ d:14, depth:5 }] }, { z0:-12, z1:0 }))()`);
+    assert.deepStrictEqual(secs, [{ d:14, zTop:0, zBot:-5 }]);
+    const secsThr = await evaluate(`(() => window.ZagViews.holeSections({ x:0, y:0, d:10, depth:5, through:true, steps:[{ d:14, depth:12 }] }, { z0:-12, z1:0 }))()`);
+    assert.deepStrictEqual(secsThr, [{ d:14, zTop:0, zBot:-12 }]);
+
+    /* перерисовка заготовки по эскизу сохраняет готовые отверстия */
+    await click('#preset'); await click('#clear'); await sleep(100);
+    await click('.shape-tiles .tile[data-shape="prism"]'); await sleep(120);
+    await setVal('sketchTool', 'rect', 'change');
+    await sketchClick(0, 0); await sketchClick(80, 40); await sleep(60);
+    assert.strictEqual(await evaluate('document.getElementById("sketchCreate").disabled'), false);
+    await click('#sketchCreate'); await sleep(200);
+    const st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.stock.shape, 'prism');
+    assert.strictEqual(st.stock.holes.length, 1, 'готовое отверстие должно сохраниться');
+    assert.strictEqual(st.stock.holes[0].d, 20);
+    assert.strictEqual(await shCards(), 1);
+    assert(await warnHidden(), 'новая заготовка 80×40 с отверстием в (50; 30) валидна: ' + await warn());
     await click('#preset');
   });
 

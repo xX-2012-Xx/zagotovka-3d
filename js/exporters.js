@@ -661,15 +661,16 @@
       text('TEXT', h.x - 1.2, h.y - 1.2, Math.max(1.5, Math.min(3.5, outerD * 0.18)), 'G' + (i + 1));
     });
 
-    /* элементы заготовки: выступы и вырезы */
+    /* элементы заготовки: выступы и вырезы (подписи латиницей — DXF R12 без кодовой страницы) */
     elements.forEach((el, i) => {
+      const lbl = M.elementLabel(elements, i).replace('В', 'V').replace('У', 'U');
       if(el.shape === 'cyl'){
         const r = el.d / 2;
         circle('STOCK_ELEMENTS', el.x, el.y, r);
-        text('TEXT', el.x - 1.2, el.y - 1.2, Math.max(1.5, Math.min(3.5, el.d * 0.18)), M.elementLabel(elements, i));
+        text('TEXT', el.x - 1.2, el.y - 1.2, Math.max(1.5, Math.min(3.5, el.d * 0.18)), lbl);
       } else {
         poly('STOCK_ELEMENTS', M.elementFootprint(el, 16));
-        text('TEXT', el.x - el.w / 2 + 1.5, el.y + el.h / 2 - 3.5, 2.5, M.elementLabel(elements, i));
+        text('TEXT', el.x - el.w / 2 + 1.5, el.y + el.h / 2 - 3.5, 2.5, lbl);
       }
     });
 

@@ -1324,7 +1324,7 @@
     const icon = errs ? '✖' : (warns ? '⚠' : '✓');
     const title = errs ? 'УП с ошибками' : (warns ? 'УП рассчитана с предупреждениями' : 'УП рассчитана');
     els.camStats.innerHTML =
-      `${icon} <b>${title}</b> · операций: ${st.ops} · инструментов: ${st.tools} · смен инструмента: ${st.toolLoads}` +
+      `${icon} <b>${title}</b> · операций: ${st.ops} · инструментов: ${st.tools} · смен инструмента: ${st.toolChanges}` +
       `<br>резание ${fmtLen(st.cutting)} · быстрые ходы ${fmtLen(st.rapid)} · оценка времени ${fmtMin(st.time)} <span class="tool-meta">(без смены инструмента)</span>`;
     els.camStats.classList.remove('hidden');
     els.camLegend.classList.remove('hidden');
@@ -1433,6 +1433,25 @@
     els.ctop.setAttribute('aria-label', `${VIEW_LABELS[viewMode]}: заготовка, готовые отверстия, операции и оси координат`);
   }
 
+  /* Обновляет поля привязанных фаски/ступени на месте, не перерисовывая карточки:
+     иначе правка координат отверстия-источника теряла бы фокус в поле ввода на каждом символе. */
+  function syncLinkedOpInputs(){
+    els.ops.querySelectorAll('.op-card').forEach(card => {
+      const i = +card.dataset.i;
+      const op = state.ops[i];
+      if(!op || (op.type !== 'chamfer_hole' && op.type !== 'step')) return;
+      ['x', 'y', 'edgeD', 'pilotD'].forEach(k => {
+        const inp = card.querySelector(`[data-k="${k}"]`);
+        if(inp && document.activeElement !== inp) inp.value = String(op[k]);
+      });
+      const sel = card.querySelector('select[data-k="holeRef"]');
+      if(sel && document.activeElement !== sel && op.holeRef){
+        sel.innerHTML = holeRefSelectHTML(op, i).html;
+        sel.value = `${op.holeRef.kind}:${op.holeRef.index}`;
+      }
+    });
+  }
+
   function refresh(){
     invalidateCam();
     if(!state.stock){
@@ -1448,16 +1467,26 @@
       return;
     }
 
-    const refSnap = () => JSON.stringify(state.ops.map(o =>
+    const linkedSnap = () => state.ops.map(o =>
       o && (o.type === 'chamfer_hole' || o.type === 'step')
-        ? [o.x, o.y, o.edgeD, o.pilotD, o.holeRef && o.holeRef.kind, o.holeRef && o.holeRef.index]
-        : 0));
-    const refBefore = refSnap();
+        ? { x: o.x, y: o.y, edgeD: o.edgeD, pilotD: o.pilotD, ref: o.holeRef ? `${o.holeRef.kind}:${o.holeRef.index}` : '' }
+        : null);
+    const beforeLinked = linkedSnap();
     M.syncHoleRefs(state);
-    const refChanged = refSnap() !== refBefore;
+    const afterLinked = linkedSnap();
+    let linkedChanged = false, linkedStructure = false;
+    afterLinked.forEach((a, idx) => {
+      const b = beforeLinked[idx];
+      if(!a || !b) return;
+      if(a.x !== b.x || a.y !== b.y || a.edgeD !== b.edgeD || a.pilotD !== b.pilotD || a.ref !== b.ref){
+        linkedChanged = true;
+        if(a.ref !== b.ref) linkedStructure = true;
+      }
+    });
     plan = M.toolPlan(state);
     validation = M.validate(state);
-    if(refChanged) renderOps();
+    if(linkedStructure) renderOps();
+    else if(linkedChanged) syncLinkedOpInputs();
 
     const baseSummary = M.summary(state, plan);
     els.summary.textContent = baseSummary;
@@ -1905,12 +1934,19 @@
     }
     if(!stock){ syncSketchUI(); return; }
 
-    const prevHoles = state.stock && Array.isArray(state.stock.holes)
-      ? state.stock.holes.map(h => Object.assign({}, h))
+    /* при перерисовке эскиза сохраняем готовые отверстия и элементы заготовки (раньше они молча терялись) */
+    const prevStock = state.stock;
+    const prevHoles = prevStock && Array.isArray(prevStock.holes)
+      ? prevStock.holes.map(h => JSON.parse(JSON.stringify(h)))
       : [];
-    const wasEmpty = !state.stock;
+    const prevElements = prevStock && Array.isArray(prevStock.elements)
+      ? prevStock.elements.map(el => Object.assign({}, el))
+      : [];
+    const wasEmpty = !prevStock;
     if(wasEmpty) state = M.emptyState();
     state.stock = stock;
+    if(prevHoles.length) state.stock.holes = prevHoles;
+    if(prevElements.length) state.stock.elements = prevElements;
     state.origin = origin;
     state.wcs = state.wcs || 'G54';
     if(!Array.isArray(state.ops)) state.ops = [];
@@ -2275,8 +2311,10 @@
     if(sources.length){
       const src = sources[sources.length - 1];
       const tool = pickChamferTool(src.topD);
+      const info = M.holeSourceInfo(state, src.ref);
+      const depth = info ? Math.round(Math.max(0.1, Math.min(1, info.topAvail)) * 10) / 10 : 1;
       pushOp({
-        type: 'chamfer_hole', x: src.x, y: src.y, edgeD: src.topD, depth: 1,
+        type: 'chamfer_hole', x: src.x, y: src.y, edgeD: src.topD, depth,
         holeRef: src.ref, toolId: tool.toolId, toolD: tool.toolD
       });
     } else {
@@ -2313,7 +2351,11 @@
 
   function elementSpec(kind, shape, g){
     const W = Math.max(1, g.x1 - g.x0), H = Math.max(1, g.y1 - g.y0);
-    const base = { kind, shape, depth: kind === 'boss' ? 5 : 3, through: false };
+    const stockH = Math.max(0.1, g.z1 - g.z0);
+    const depth = kind === 'boss'
+      ? Math.min(5, Math.max(0.1, stockH * 0.8))
+      : Math.min(3, Math.max(0.1, stockH * 0.8));
+    const base = { kind, shape, depth: Math.round(depth * 10) / 10, through: false };
     if(shape === 'cyl'){
       const d = Math.round(Math.max(2, Math.min(16, W * 0.25, H * 0.25)) * 2) / 2;
       return Object.assign(base, { d });
@@ -2390,8 +2432,9 @@
     const info = M.holeSourceInfo(state, ref, M.geom(state));
     if(!info) return;
     const tool = pickChamferTool(info.topD);
+    const depth = Math.round(Math.max(0.1, Math.min(1, info.topAvail)) * 10) / 10;
     pushOp({
-      type: 'chamfer_hole', x: info.x, y: info.y, edgeD: info.topD, depth: 1,
+      type: 'chamfer_hole', x: info.x, y: info.y, edgeD: info.topD, depth,
       holeRef: ref, toolId: tool.toolId, toolD: tool.toolD
     });
   }

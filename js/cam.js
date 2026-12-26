@@ -324,7 +324,10 @@
 
   function genPocket(res, state, g, fi){
     const op = res.op, R = res.toolR, f = res.f, fPlunge = Math.max(5, Math.round(f * 0.3));
-    if(op.w < 2 * R - 1e-6 || op.h < 2 * R - 1e-6) return;
+    if(op.w < 2 * R - 1e-6 || op.h < 2 * R - 1e-6){
+      res.errors.push(`Фреза Ø${M.fmt(res.tool.d)} больше меньшей стороны кармана (${M.fmt(Math.min(op.w, op.h))})`);
+      return;
+    }
     const rr = M.effectivePocketRadius(op);
     const step = Math.max(0.5, R * 1.2);
     const layers = layerCount(op.depth, res.ap, op.passes);
@@ -336,7 +339,8 @@
       for(let k = 0; k < 50; k++){
         const inset = R + k * step;
         const hw = op.w / 2 - inset, hh = op.h / 2 - inset;
-        if(hw < 0.05 || hh < 0.05) break;
+        /* размер ровно в диаметр фрезы даёт вырожденный контур (линия/точка) — его тоже режем */
+        if(hw < -1e-6 || hh < -1e-6) break;
         loops.push(M.roundedRectPoints(op.x, op.y, 2 * hw, 2 * hh, Math.max(0, rr - inset), 4));
       }
       if(!loops.length) continue;
@@ -358,7 +362,8 @@
     }
     res.note = `${M.fmt(op.w)}×${M.fmt(op.h)} R${M.fmt(rr)}, ${layers} прох.`;
     res.passesUsed = layers;
-    if(res.moves.some(m => m.m === 'cut')) res.warnings.push('Карман: врезание вертикальное с пониженной подачей (наклонное/спиральное — позже)');
+    if(!res.moves.some(m => m.m === 'cut')) res.errors.push('Карман: фреза не оставляет траектории — увеличьте карман или уменьшите диаметр фрезы');
+    else res.warnings.push('Карман: врезание вертикальное с пониженной подачей (наклонное/спиральное — позже)');
   }
 
   function genFace(res, state, g, fi){
@@ -495,7 +500,14 @@
       if(!h) return;
       const hd = useTop ? M.stockHoleTopD(h) : h.d;
       if(Math.hypot(h.x - x, h.y - y) < 0.6 && Math.abs(hd - d) < 0.6){
-        cands.push({ kind: 'stock', index: j, avail: h.through ? zH : Math.max(0, Math.min(zH, h.depth)) });
+        let avail = h.through ? zH : Math.max(0, Math.min(zH, h.depth));
+        if(useTop){
+          /* у ступенчатого отверстия фаска по верхнему Ø идёт только в пределах верхней ступени */
+          const steps = Array.isArray(h.steps) ? h.steps : [];
+          const firstStep = steps.filter(st => st && st.d > 0.1 && st.depth > 0).slice().sort((a, b) => a.depth - b.depth)[0];
+          if(firstStep) avail = Math.min(avail, Math.max(0, Number(firstStep.depth) || 0));
+        }
+        cands.push({ kind: 'stock', index: j, avail });
       }
     });
     priorOps.forEach((o, i) => {
@@ -519,6 +531,11 @@
     const cands = findSourceHole(state, priorOps, op.x, op.y, op.edgeD, g, { useTop: true, opTypes: ['hole', 'thread'] });
     if(!cands.length){
       res.errors.push(`отверстие Ø${M.fmt(op.edgeD)} в (${M.fmt(op.x)}; ${M.fmt(op.y)}) не найдено среди готовых или предыдущих операций — заход фрезы врезался бы в материал`);
+      return;
+    }
+    if(!cands.some(c => c.avail + 1e-6 >= op.depth)){
+      const deep = Math.max(...cands.map(c => c.avail));
+      res.errors.push(`отверстие-источник глубиной ${M.fmt(deep)} мм недостаточно для фаски ${M.fmt(op.depth)} мм`);
       return;
     }
 
@@ -828,7 +845,23 @@
     const plan = M.toolPlan(state);
     const results = [];
     const val = M.validate(state);
-    val.warnings.forEach(w => warnings.push('Проверка модели: ' + w));
+    if(plan.list.length > M.TOOL_TNO_MAX){
+      errors.push(`В программе ${plan.list.length} разных инструментов — магазин ATC VMC1160 на ${M.TOOL_TNO_MAX} позиций; номера T выше ${M.TOOL_TNO_MAX} недопустимы`);
+    }
+    /* ошибки геометрии заготовки (пересечения/габарит отверстий и элементов) тоже блокируют УП */
+    const stockIssues = [];
+    (val.holeIssues || []).forEach((arr, j) => arr.forEach(msg => stockIssues.push(`Готовое отверстие Г${j + 1}: ${msg}`)));
+    (val.elementIssues || []).forEach((arr, j) => arr.forEach(msg => stockIssues.push(`Элемент заготовки ${M.elementLabel(state.stock.elements || [], j)}: ${msg}`)));
+    const stockIssueSet = new Set(stockIssues);
+    val.warnings.forEach(w => {
+      const pairOverlap = /^Готовые отверстия Г\d+ и Г\d+ пересекаются$/.test(w);
+      if(pairOverlap){
+        if(!stockIssueSet.has(w)){ stockIssues.push(w); stockIssueSet.add(w); }
+        return;
+      }
+      if(!stockIssueSet.has(w)) warnings.push('Проверка модели: ' + w);
+    });
+    stockIssues.forEach(msg => errors.push('Проверка модели: ' + msg));
 
     state.ops.forEach((op, idx) => {
       if(!OP_LABELS[op.type]){
@@ -863,13 +896,25 @@
       if(!res || !res.cycle) return;
       const pitch = res.tool.pitch || 0;
       if(!(pitch > 0)) return; /* уже отмечено в genThread */
+      const zH = g.z1 - g.z0;
       const dMin = op.d - 1.25 * pitch - 0.05;
       const dMax = op.d + 0.1;
       const holeOk = d => d >= dMin && d <= dMax;
-      const prevHole = state.ops.slice(0, i).some(o => o.type === 'hole' && Math.hypot(o.x - op.x, o.y - op.y) < 0.6 && holeOk(o.d))
-        || (state.stock.holes || []).some(h => Math.hypot(h.x - op.x, h.y - op.y) < 0.6 && holeOk(h.d));
-      if(!prevHole){
-        const msg = `отверстие под резьбу Ø${M.fmt(op.d)} (сверло Ø${M.fmt(op.d - pitch)} или готовое отверстие) не найдено среди предыдущих операций`;
+      const candHoles = [];
+      state.ops.slice(0, i).forEach(o => {
+        if(o.type === 'hole' && Math.hypot(o.x - op.x, o.y - op.y) < 0.6 && holeOk(o.d)) candHoles.push({ through: !!o.through, depth: o.depth });
+      });
+      (state.stock.holes || []).forEach(h => {
+        if(Math.hypot(h.x - op.x, h.y - op.y) < 0.6 && holeOk(h.d)) candHoles.push({ through: !!h.through, depth: h.depth });
+      });
+      const deepEnough = c => op.through ? (c.through || c.depth >= zH - 1e-6) : (c.through || c.depth + 1e-6 >= op.depth);
+      let msg = null;
+      if(!candHoles.length){
+        msg = `отверстие под резьбу Ø${M.fmt(op.d)} (сверло Ø${M.fmt(op.d - pitch)} или готовое отверстие) не найдено среди предыдущих операций`;
+      } else if(!candHoles.some(deepEnough)){
+        msg = `отверстие под резьбу Ø${M.fmt(op.d)} недостаточной глубины для резьбы на ${M.fmt(op.through ? zH : op.depth)} мм`;
+      }
+      if(msg){
         errors.push(`Операция ${i + 1}: ${msg}`);
         res.checkErrors.push(msg);
       }
