@@ -844,4 +844,42 @@ t('CAM: внутренняя ступень в отверстии — траек
   assert(M.validate(s4).opIssues[0].some(x => x.includes('недостаточно для ступени')), JSON.stringify(M.validate(s4).opIssues[0]));
 });
 
+t('номера T: ручные 1–24, авто не занимает чужие, нормализация', () => {
+  const s = boxState(100, 60, 12);
+  s.tools = M.normalizeTools([{ id: 'u1', kind: 'endmill', d: 10 }]);
+  s.ops = [
+    M.normalizeOp({ type: 'hole', x: 15, y: 15, d: 8.5, depth: 5, through: false, toolId: 'drill-8.5' }, s.tools),
+    M.normalizeOp({ type: 'pocket', x: 50, y: 30, w: 30, h: 20, r: 5, depth: 3, toolId: 'u1' }, s.tools),
+    M.normalizeOp({ type: 'slot', y: 30, depth: 2, toolId: 'mill-10' }, s.tools)
+  ];
+  let p = M.toolPlan(s);
+  assert.deepStrictEqual(p.list.map(t => [t.key, t.tno]), [['cat:drill-8.5', 1], ['lib:u1', 2], ['cat:mill-10', 3]]);
+  /* ручной номер для второго инструмента: остальные авто не занимают 5 */
+  s.toolTno = { 'lib:u1': 5 };
+  p = M.toolPlan(s);
+  assert.deepStrictEqual(p.list.map(t => t.tno), [1, 5, 2], 'T: сверло 1, своя фреза 5, паз — свободный 2');
+  assert.strictEqual(p.list[1].manualTno, true);
+  assert.strictEqual(p.list[0].manualTno, false);
+  /* явный T1 у второго инструмента главнее авто: сверло получает 2, паз 3 */
+  s.toolTno = { 'lib:u1': 1 };
+  p = M.toolPlan(s);
+  assert.deepStrictEqual(p.list.map(t => t.tno), [2, 1, 3], 'явный T1 занимает второй инструмент, авто — свободные');
+  /* конфликт двух явных T1: первый по программе сохраняет T1, второй — авто */
+  s.toolTno = { 'cat:drill-8.5': 1, 'lib:u1': 1 };
+  p = M.toolPlan(s);
+  assert.deepStrictEqual(p.list.map(t => t.tno), [1, 2, 3], 'конфликт: первый по программе сохраняет T1');
+  assert.strictEqual(p.list[0].manualTno, true);
+  assert.strictEqual(p.list[1].manualTno, false, 'конфликтный ручной номер игнорируется');
+  /* нормализация toolTno: только ключи инструментов и 1..24 */
+  const n = M.normalize({ stock: { x: 100, y: 60, z: 12 }, origin: { xy: 'bl' }, toolTno: { 'lib:u1': 7, 'cat:mill-10': 0, 'cat:drill-8.5': 25, 'cat:mill-8': '3', bad: 4, 'custom:endmill:10': 24 } });
+  assert.deepStrictEqual(n.toolTno, { 'lib:u1': 7, 'cat:mill-8': 3, 'custom:endmill:10': 24 });
+  /* G-код: ручной T5 и H5 */
+  s.toolTno = { 'lib:u1': 5 };
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert.strictEqual(r.results[1].tno, 5);
+  assert(r.code.includes('T5 M6'));
+  assert(r.code.includes('G43 H5 Z'));
+});
+
 console.log(ok + ' tests passed');

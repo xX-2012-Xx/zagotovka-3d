@@ -784,6 +784,94 @@
     return null;
   }
 
+  function nextOwnToolId(){
+    const used = new Set((state.tools || []).map(t => t.id));
+    let n = 1;
+    while(used.has('u' + n)) n++;
+    return 'u' + n;
+  }
+
+  /* Замена для операций, теряющих свой инструмент (удаление/смена типа):
+     резьба — на ближайший метчик каталога (у «своего по диаметру» нет шага), остальное — «свой по диаметру». */
+  function fallbackToolForOp(op, u){
+    if(op.type === 'thread'){
+      const taps = T.listFor('thread');
+      let best = taps[0] || null;
+      taps.forEach(t => { if(best && Math.abs(t.d - u.d) < Math.abs(best.d - u.d)) best = t; });
+      if(best){ op.toolId = best.id; op.toolD = best.d; return; }
+    }
+    op.toolId = 'custom';
+    op.toolD = u.d;
+  }
+
+  function changeUserToolKind(u, nk){
+    const meta = T.KIND_META[nk];
+    if(!meta) return;
+    const def = T.defaultsForKind(nk);
+    u.kind = nk;
+    u.flutes = def.flutes || 1;
+    if(meta.rc) u.rc = def.rc != null ? def.rc : 0;
+    else delete u.rc;
+    if(meta.pitch) u.pitch = def.pitch != null ? def.pitch : 1;
+    else delete u.pitch;
+    (state.ops || []).forEach(op => {
+      if(!op || op.toolId !== u.id) return;
+      if(T.kindsFor(op.type).includes(nk)) return;
+      fallbackToolForOp(op, u);
+    });
+  }
+
+  function deleteUserTool(u, entry){
+    if(entry){
+      const opsList = entry.ops.map(i => i + 1).join(', ');
+      const conv = u.kind === 'tap'
+        ? 'Операции резьбы будут переведены на ближайший метчик каталога, остальные — на «свой инструмент по диаметру».'
+        : 'Операции будут переведены на «свой инструмент по диаметру» с тем же Ø.';
+      if(!window.confirm(`Инструмент «${u.name}» используется в операциях: ${opsList}.\nУдалить его из библиотеки? ${conv}`)) return false;
+      (state.ops || []).forEach(op => {
+        if(op && op.toolId === u.id) fallbackToolForOp(op, u);
+      });
+    }
+    state.tools = (state.tools || []).filter(x => x.id !== u.id);
+    return true;
+  }
+
+  /* «Сделать своим»: копия каталожного/разового инструмента в библиотеку + привязка операций к копии. */
+  function copyToolToLibrary(t){
+    const meta = T.KIND_META[t.kind] || T.KIND_META.endmill;
+    const def = T.defaultsForKind(t.kind);
+    const id = nextOwnToolId();
+    const nt = {
+      id, kind: t.kind,
+      name: (t.name || `${meta.label} Ø${M.fmt(t.d)}`).slice(0, 60),
+      d: t.d,
+      flutes: t.flutes || def.flutes || 4,
+      stickout: t.stickout != null ? t.stickout : def.stickout,
+      holderD: t.holderD != null ? t.holderD : def.holderD,
+      holderLen: t.holderLen != null ? t.holderLen : def.holderLen
+    };
+    if(meta.rc) nt.rc = t.rc != null ? Math.min(t.rc, t.d / 2) : (def.rc != null ? def.rc : 0);
+    if(meta.pitch) nt.pitch = t.pitch != null ? t.pitch : (def.pitch != null ? def.pitch : 1);
+    if(t.code) nt.code = t.code;
+    (state.tools = state.tools || []).push(nt);
+    if(state.toolTno && state.toolTno[t.key] != null) state.toolTno['lib:' + id] = state.toolTno[t.key];
+    (state.ops || []).forEach(op => {
+      if(!op) return;
+      const cur = M.toolFor(op, state.tools);
+      if(cur.key === t.key){
+        op.toolId = id;
+        op.toolD = t.d;
+      }
+    });
+    renderOps();
+    refresh();
+    const det = els.toolsOwn.querySelector(`.tool-edit[data-tool-id="${id}"]`);
+    if(det){
+      det.open = true;
+      if(det.scrollIntoView) det.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
   function renderTools(){
     if(!state.stock) return;
     const own = Array.isArray(state.tools) ? state.tools : [];
@@ -791,7 +879,7 @@
     els.toolsSum.textContent = p.list.length
       ? `${p.list.length} в программе${own.length ? ' · своих ' + own.length : ''}`
       : (own.length ? 'своих: ' + own.length : 'не назначены');
-    els.toolsEmpty.textContent = 'Свои инструменты сохраняются вместе с проектом (JSON и браузер).';
+    els.toolsEmpty.textContent = 'Свои инструменты сохраняются вместе с проектом (JSON и браузер). Номер T в программе можно задать вручную (1–24, магазин станка) — по умолчанию он назначается по порядку.';
 
     const openIds = new Set();
     els.toolsOwn.querySelectorAll('.tool-edit[open]').forEach(d => openIds.add(d.dataset.toolId));
@@ -810,13 +898,43 @@
         row.dataset.tkey = t.key;
         const tag = t.library ? 'свой' : (t.custom ? 'по диаметру' : 'каталог');
         row.innerHTML = `
-          <span class="tbadge tool-t">T${t.tno}</span>
+          <input class="tno-input tool-t" data-tno="${esc(t.key)}" type="number" min="1" max="${M.TOOL_TNO_MAX}" step="1" value="${t.tno}" aria-label="Номер T инструмента ${esc(t.name)}" title="${t.manualTno ? 'Номер T задан вручную' : 'Номер T по порядку'} (1–${M.TOOL_TNO_MAX}); пусто — автоматически">
           <div class="tool-main">
             <div class="tool-name">${esc(t.name)}<span class="tool-tag${t.library ? ' own' : ''}">${tag}</span></div>
             <div class="tool-meta">${esc(T.describeTool(t))}${t.code ? ' · ' + esc(t.code) : ''}</div>
-            <div class="tool-use">${t.ops.map(i => 'оп. ' + (i + 1)).join(', ')} · H${t.tno} / D${t.tno}</div>
+            <div class="tool-use">${t.ops.map(i => 'оп. ' + (i + 1)).join(', ')} · H${t.tno} / D${t.tno}${t.manualTno ? ' · T вручную' : ''}</div>
             <div class="tool-path-stats">${esc(toolStatsText(t.key))}</div>
+            ${t.library ? '' : `<div class="tool-row-actions"><button class="mini tool-own-btn" type="button" data-toown title="Скопировать в «Мои инструменты» и привязать эти операции — потом можно менять параметры и тип">Сделать своим</button></div>`}
           </div>`;
+        const tInp = row.querySelector('[data-tno]');
+        tInp.addEventListener('change', () => {
+          state.toolTno = state.toolTno || {};
+          const raw = tInp.value.trim();
+          if(raw === ''){
+            delete state.toolTno[t.key];
+            refresh();
+            return;
+          }
+          const v = parseInt(raw, 10);
+          if(!(v >= 1 && v <= M.TOOL_TNO_MAX)){
+            window.alert(`Номер T должен быть от 1 до ${M.TOOL_TNO_MAX} (магазин ATC V24).`);
+            tInp.value = String(t.tno);
+            return;
+          }
+          const other = p.list.find(e => e.key !== t.key && e.tno === v);
+          if(other){
+            window.alert(`Номер T${v} уже занят инструментом «${other.name}».`);
+            tInp.value = String(t.tno);
+            return;
+          }
+          state.toolTno[t.key] = v;
+          refresh();
+        });
+        tInp.addEventListener('keydown', e => {
+          if(e.key === 'Enter'){ e.preventDefault(); tInp.blur(); }
+        });
+        const ownBtn = row.querySelector('[data-toown]');
+        if(ownBtn) ownBtn.addEventListener('click', () => copyToolToLibrary(t));
         els.toolsList.appendChild(row);
       });
     }
@@ -846,6 +964,8 @@
         fields.push(['stickout', 'Вылет, мм', 'number', u.stickout, { min: 1, step: 5 }]);
         fields.push(['holderD', 'Ø державки, мм', 'number', u.holderD, { min: 0.1, step: 1 }]);
         fields.push(['holderLen', 'Длина державки, мм', 'number', u.holderLen, { min: 0, step: 5 }]);
+        const kindOpts = Object.keys(T.KIND_META).map(k =>
+          `<option value="${k}"${k === u.kind ? ' selected' : ''}>${esc(T.KIND_META[k].label)}</option>`).join('');
         const stateText = entry ? `T${entry.tno} · ${entry.ops.map(i => 'оп. ' + (i + 1)).join(', ')}` : 'не используется';
         det.innerHTML = `
           <summary>
@@ -854,15 +974,24 @@
             <span class="tool-state">${esc(stateText)}</span>
           </summary>
           <div class="grid2 tool-edit-grid">
+            <div class="fld"><label>Тип</label><select data-uk="kind" aria-label="Тип инструмента: ${esc(u.name)}">${kindOpts}</select></div>
             ${fields.map(([key, label, type, val, attrs]) => `<div class="fld"><label>${label}</label><input data-uk="${key}" type="${type}" value="${esc(String(val))}"${Object.entries(attrs).map(([a, v]) => ` ${a}="${v}"`).join('')} aria-label="${label}: ${esc(u.name)}"></div>`).join('')}
           </div>
           <div class="tool-edit-foot">
             <span class="tool-meta">${esc(T.describeTool(u))}${u.code ? ' · ' + esc(u.code) : ''}</span>
-            <button class="mini danger" type="button" data-tudel${entry ? ' disabled title="Инструмент используется в операциях — сначала замените его в них"' : ''}>Удалить</button>
+            <button class="mini danger" type="button" data-tudel title="${entry ? 'Удалить; операции будут переведены на замену (резьба — ближайший метчик каталога)' : 'Удалить инструмент'}">Удалить</button>
           </div>`;
         det.querySelectorAll('[data-uk]').forEach(inp => {
           inp.addEventListener('change', () => {
             const k = inp.dataset.uk;
+            if(k === 'kind'){
+              if(T.KIND_META[inp.value] && inp.value !== u.kind){
+                changeUserToolKind(u, inp.value);
+                renderOps();
+                refresh();
+              }
+              return;
+            }
             const raw = inp.value.trim();
             if(k === 'name'){
               if(raw) u.name = raw.slice(0, 60);
@@ -879,8 +1008,7 @@
         });
         const delBtn = det.querySelector('[data-tudel]');
         if(delBtn) delBtn.addEventListener('click', () => {
-          if(entry) return;
-          state.tools = (state.tools || []).filter(x => x.id !== u.id);
+          if(!deleteUserTool(u, entry)) return;
           renderOps();
           refresh();
         });

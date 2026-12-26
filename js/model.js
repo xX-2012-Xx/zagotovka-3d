@@ -5,6 +5,7 @@
   const WCS_LIST = ['G54', 'G55', 'G56', 'G57', 'G58', 'G59'];
   const EPS = 1e-6;
   const MAX_COORD = 100000;
+  const TOOL_TNO_MAX = 24; /* магазин ATC VMC1160 — 24 позиции */
 
   const ORIGIN_LABELS = {
     box: {
@@ -62,7 +63,8 @@
       material: 'steel3', post: 'fanuc-0i-mf',
       fixture: { onParallels: true, parallelH: 10, clamps: [] },
       machine: {},
-      tools: []
+      tools: [],
+      toolTno: {}
     };
   }
 
@@ -93,6 +95,7 @@
       fixture: { onParallels: true, parallelH: 10, clamps: [] },
       machine: {},
       tools: [],
+      toolTno: {},
       ops: [
         { type: 'hole', x: 18, y: 18, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
         { type: 'hole', x: 82, y: 18, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
@@ -188,6 +191,20 @@
       if(meta.pitch) t.pitch = lim(raw.pitch, def.pitch || 1, 0.05, 20);
       if(typeof raw.code === 'string' && raw.code.trim()) t.code = raw.code.trim().slice(0, 60);
       out.push(t);
+    });
+    return out;
+  }
+
+  /* Явные номера T (1…TOOL_TNO_MAX) по ключу инструмента; остальные получают свободные по порядку. */
+  function normalizeToolTno(raw){
+    const out = {};
+    if(!raw || typeof raw !== 'object') return out;
+    Object.keys(raw).forEach(k => {
+      if(typeof k !== 'string' || !/^(cat|lib|custom):/.test(k)) return;
+      const v = optNum(raw[k]);
+      if(v === null) return;
+      const n = Math.round(v);
+      if(n >= 1 && n <= TOOL_TNO_MAX) out[k] = n;
     });
     return out;
   }
@@ -480,6 +497,7 @@
       fixture: normalizeFixture(raw.fixture),
       machine: normalizeMachine(raw.machine),
       tools: normalizeTools(raw.tools),
+      toolTno: normalizeToolTno(raw.toolTno),
       ops: []
     };
     if(WCS_LIST.includes(raw.wcs)) out.wcs = raw.wcs;
@@ -767,12 +785,36 @@
       const t = toolFor(op, s.tools);
       let e = map.get(t.key);
       if(!e){
-        e = Object.assign({}, t, { tno: list.length + 1, count: 0, ops: [] });
+        e = Object.assign({}, t, { tno: null, manualTno: false, count: 0, ops: [] });
         map.set(t.key, e);
         list.push(e);
       }
       e.count++;
       e.ops.push(idx);
+    });
+    /* явные номера T из state.toolTno: при конфликте первый по программе сохраняет номер, остальные — авто */
+    const ov = s.toolTno && typeof s.toolTno === 'object' ? s.toolTno : {};
+    const used = new Set();
+    list.forEach(e => {
+      const n = ov[e.key];
+      const v = typeof n === 'number' ? Math.round(n) : NaN;
+      if(v >= 1 && v <= TOOL_TNO_MAX && !used.has(v)){
+        e.tno = v;
+        e.manualTno = true;
+        used.add(v);
+      }
+    });
+    let next = 1;
+    list.forEach(e => {
+      if(e.tno) return;
+      while(used.has(next) && next <= TOOL_TNO_MAX) next++;
+      if(next > TOOL_TNO_MAX){
+        /* магазин 24: если явные номера заняли всё, всё равно даём свободный минимальный (проверка покажет) */
+        next = 1;
+        while(used.has(next)) next++;
+      }
+      e.tno = next;
+      used.add(next);
     });
     return { list, map };
   }
@@ -1121,11 +1163,11 @@
   window.ZagModel = {
     WCS_LIST, ORIGIN_LABELS,
     BOX_ORIGINS, CYL_ORIGINS, HEX_ORIGINS, PRISM_ORIGINS, REVOLVE_ORIGINS,
-    MAX_COORD,
+    MAX_COORD, TOOL_TNO_MAX,
     num, fmt, clamp,
     MACHINE_LIMIT_KEYS,
     emptyState, defaultState, newStock, stockFromSketch,
-    normalize, normalizeStock, normalizeOp, normalizeStockHole, normalizeTools,
+    normalize, normalizeStock, normalizeOp, normalizeStockHole, normalizeTools, normalizeToolTno,
     geom, toolFor, toolPlan, effectivePocketRadius,
     roundedRectPoints, circlePoints, hexPoints, stockInsideDist,
     revolveProfile, revolveEnvelope, signedArea,

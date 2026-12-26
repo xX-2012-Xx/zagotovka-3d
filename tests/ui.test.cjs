@@ -921,8 +921,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     let s = await summary();
     assert(s.includes('Фреза Ø12 R1') && s.includes('Ø12') && s.includes('держ. Ø40×45'), s);
     assert((await text('#toolsList')).includes('Фреза Ø12 R1'));
-    /* удалить используемый инструмент нельзя */
-    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn [data-tudel]").disabled'), true);
+    /* удалить используемый инструмент можно — с подтверждением и переводом операций на замену */
+    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn [data-tudel]").disabled'), false);
 
     await click('#camGenerate');
     await sleep(150);
@@ -1288,6 +1288,171 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await cards(), 2);
     assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("select[data-k=holeRef]").value'), 'op:0');
     assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("[data-k=pilotD]").value'), '5');
+    await click('#preset');
+  });
+
+  await test('удаление используемого своего инструмента: подтверждение и перевод операций', async () => {
+    await click('#preset');
+    await click('#clear');
+    await click('#addPocket');
+    await opSet(0, 'x', '25'); await opSet(0, 'y', '42');
+    await opSet(0, 'w', '30'); await opSet(0, 'h', '16'); await opSet(0, 'r', '6');
+    await click('#addTool');
+    await setVal('tfKind', 'endmill', 'change');
+    await setVal('tfName', 'Фреза Ø10 своя', 'input');
+    await setVal('tfD', '10', 'input'); await setVal('tfRc', '1', 'input');
+    await click('#tfAdd');
+    await sleep(150);
+    await opSet(0, 'toolId', 'u1');
+    await sleep(120);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card .tbadge").textContent'), 'T1');
+    /* отмена подтверждения — инструмент и привязка остаются */
+    let res = await evaluate(`(() => {
+      const orig = window.confirm;
+      let msg = null; window.confirm = m => { msg = m; return false; };
+      try { document.querySelector('#toolsOwn [data-tudel]').click(); } finally { window.confirm = orig; }
+      const st = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
+      return { msg, tools: st.tools.length, toolId: st.ops[0].toolId };
+    })()`);
+    assert(res.msg && res.msg.includes('используется в операциях: 1') && res.msg.includes('свой инструмент по диаметру'), JSON.stringify(res));
+    assert.strictEqual(res.tools, 1);
+    assert.strictEqual(res.toolId, 'u1');
+    /* подтверждаем — инструмент удалён, операция переведена на «свой по диаметру» Ø10 */
+    res = await evaluate(`(() => {
+      const orig = window.confirm; window.confirm = () => true;
+      try { document.querySelector('#toolsOwn [data-tudel]').click(); } finally { window.confirm = orig; }
+      const st = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
+      return { tools: st.tools.length, toolId: st.ops[0].toolId, toolD: st.ops[0].toolD };
+    })()`);
+    assert.deepStrictEqual(res, { tools: 0, toolId: 'custom', toolD: 10 });
+    assert.strictEqual(await evaluate('document.querySelectorAll("#toolsOwn .tool-edit").length'), 0);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=toolId]").value'), 'custom');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=toolD]").value'), '10');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card .tbadge").textContent'), 'T1');
+    await click('#camGenerate');
+    await sleep(150);
+    let msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    let code = await text('#gcodePreview');
+    assert(code.includes('(OP 1 POCKET D10.00)'), code.slice(0, 300));
+
+    /* метчик: удаление используемого метчика переводит резьбу на ближайший метчик каталога */
+    await click('#clear');
+    await click('#addHole'); await opSet(0, 'x', '20'); await opSet(0, 'y', '15'); await opSet(0, 'd', '5'); await opSet(0, 'toolId', 'drill-5');
+    await click('#addThread'); await opSet(1, 'x', '20'); await opSet(1, 'y', '15');
+    await click('#addTool'); await setVal('tfKind', 'tap', 'change');
+    await setVal('tfName', 'Метчик M6 свой', 'input'); await setVal('tfD', '6', 'input'); await setVal('tfPitch', '1', 'input');
+    await click('#tfAdd'); await sleep(120);
+    await opSet(1, 'toolId', 'u1'); await sleep(120);
+    res = await evaluate(`(() => {
+      const orig = window.confirm; window.confirm = () => true;
+      try { document.querySelector('#toolsOwn [data-tudel]').click(); } finally { window.confirm = orig; }
+      const st = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
+      return { tools: st.tools.length, toolId: st.ops[1].toolId };
+    })()`);
+    assert.strictEqual(res.tools, 0);
+    assert.strictEqual(res.toolId, 'tap-m6');
+    await click('#camGenerate'); await sleep(150);
+    msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    assert((await text('#gcodePreview')).includes('G98 G84'));
+    await click('#preset');
+  });
+
+  await test('«Сделать своим», смена типа своего инструмента и ручной номер T (1–24)', async () => {
+    await click('#preset');
+    await click('#clear');
+    await sleep(100);
+    /* каталожное сверло из операции копируем в свои */
+    await click('#addHole');
+    await opSet(0, 'x', '20'); await opSet(0, 'y', '15');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#toolsList .tool-row").length'), 1);
+    assert((await text('#toolsList')).includes('Сделать своим'));
+    await evaluate('document.querySelector("#toolsList [data-toown]").click()');
+    await sleep(150);
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.tools.length, 1);
+    assert.strictEqual(st.tools[0].id, 'u1');
+    assert.strictEqual(st.tools[0].kind, 'drill');
+    assert.strictEqual(st.tools[0].d, 8.5);
+    assert.strictEqual(st.ops[0].toolId, 'u1');
+    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit[open]") !== null'), true);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=toolId]").value'), 'u1');
+    assert.strictEqual(await evaluate('document.querySelector("#toolsList .tool-own-btn") === null'), true, 'у своего инструмента кнопки «сделать своим» нет');
+
+    /* меняем тип своего инструмента: сверло → метчик (операция сверления несовместима → «свой по диаметру») */
+    const kindSet = v => evaluate(`(() => { const s = document.querySelector('#toolsOwn .tool-edit[data-tool-id="u1"] [data-uk="kind"]'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
+    await kindSet('tap');
+    await sleep(150);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.tools[0].kind, 'tap');
+    assert.strictEqual(st.tools[0].pitch, 1);
+    assert.strictEqual(st.tools[0].rc, undefined);
+    assert.strictEqual(st.ops[0].toolId, 'custom', 'сверление не может использовать метчик — переведено на свой по диаметру');
+    assert.strictEqual(st.ops[0].toolD, 8.5);
+    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit[open]") !== null'), true);
+    /* тип обратно на сверло и возвращаем инструмент в операцию */
+    await kindSet('drill');
+    await sleep(120);
+    await opSet(0, 'toolId', 'u1');
+    await sleep(120);
+    await click('#camGenerate'); await sleep(150);
+    let msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+
+    /* ручной номер T: ставим 7 — в УП и подписях T7 */
+    const setTno = (key, v) => evaluate(`(() => { const inp = document.querySelector('#toolsList [data-tno="${key}"]'); inp.value = ${JSON.stringify(String(v))}; inp.dispatchEvent(new Event('change', { bubbles: true })); return inp.value; })()`);
+    await setTno('lib:u1', '7');
+    await sleep(120);
+    assert.deepStrictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).toolTno'), { 'lib:u1': 7 });
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card .tbadge").textContent'), 'T7');
+    assert((await summary()).includes('[T7]'), await summary());
+    assert.strictEqual(await evaluate('document.querySelector("#toolsList [data-tno]").value'), '7');
+    await click('#camGenerate'); await sleep(150);
+    let code = await text('#gcodePreview');
+    msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    assert(code.includes('T7 M6') && code.includes('G43 H7 Z'), code.split('\n').filter(l => /T7|H7/.test(l)).join(' | '));
+
+    /* второй инструмент: авто-номер не занимает 7 */
+    await click('#addPocket');
+    await opSet(1, 'x', '25'); await opSet(1, 'y', '42'); await opSet(1, 'w', '30'); await opSet(1, 'h', '16'); await opSet(1, 'r', '6');
+    await sleep(100);
+    const tvals = await evaluate('[...document.querySelectorAll("#toolsList [data-tno]")].map(i => i.value)');
+    assert.deepStrictEqual(tvals, ['7', '1'], 'второй инструмент получает свободный T1: ' + tvals.join(','));
+
+    /* занятый номер и недопустимый — отклоняются с сообщением, значение возвращается */
+    const alertRes = await evaluate(`(() => {
+      const orig = window.alert, msgs = [];
+      window.alert = m => msgs.push(String(m));
+      try {
+        const rows = [...document.querySelectorAll('#toolsList .tool-row')];
+        const inps = rows.map(r => r.querySelector('[data-tno]'));
+        inps[1].value = '7'; inps[1].dispatchEvent(new Event('change', { bubbles: true }));
+        const afterDup = rows[1].querySelector('[data-tno]').value;
+        const inp0 = rows[0].querySelector('[data-tno]');
+        inp0.value = '30'; inp0.dispatchEvent(new Event('change', { bubbles: true }));
+        const afterRange = rows[0].querySelector('[data-tno]').value;
+        return { msgs, afterDup, afterRange, toolTno: JSON.parse(localStorage.getItem('zagotovka3d-v4')).toolTno };
+      } finally { window.alert = orig; }
+    })()`);
+    assert(alertRes.msgs.some(m => m.includes('уже занят') && m.includes('T7')), JSON.stringify(alertRes.msgs));
+    assert(alertRes.msgs.some(m => m.includes('от 1 до 24')), JSON.stringify(alertRes.msgs));
+    assert.strictEqual(alertRes.afterDup, '1');
+    assert.strictEqual(alertRes.afterRange, '7');
+    assert.deepStrictEqual(alertRes.toolTno, { 'lib:u1': 7 });
+
+    /* очистка ручного номера — снова авто; перезагрузка сохраняет ручной номер */
+    await setTno('lib:u1', '');
+    await sleep(120);
+    assert.deepStrictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).toolTno'), {});
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card .tbadge").textContent'), 'T1');
+    await setTno('lib:u1', '5');
+    await sleep(120);
+    await send('Page.reload');
+    await sleep(900);
+    assert.strictEqual(await evaluate(`document.querySelector('#toolsList [data-tno="lib:u1"]').value`), '5');
+    assert.deepStrictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).toolTno'), { 'lib:u1': 5 });
     await click('#preset');
   });
 
