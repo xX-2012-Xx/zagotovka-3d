@@ -1,0 +1,2565 @@
+/* Интерфейс конструктора «Заготовка 3D» (v4: пустой старт, эскиз, вытяжка/вращение). */
+(() => {
+  'use strict';
+
+  const M = window.ZagModel;
+  const V = window.ZagViews;
+  const T = window.ZagTools;
+
+  const KEY = 'zagotovka3d-v4';
+  const $ = id => document.getElementById(id);
+
+  const els = {
+    startHint: $('startHint'),
+    cardCoords: $('cardCoords'), cardOps: $('cardOps'), cardSummary: $('cardSummary'), cardStock: $('cardStock'),
+    stockNormal: $('stockNormal'), stockHolesBlock: $('stockHolesBlock'), removeStockWrap: $('removeStockWrap'), removeStock: $('removeStock'),
+    boxFields: $('boxFields'), cylFields: $('cylFields'), hexFields: $('hexFields'),
+    prismFields: $('prismFields'), revolveFields: $('revolveFields'),
+    sx: $('sx'), sy: $('sy'), sz: $('sz'), sr: $('sr'),
+    sdia: $('sdia'), shz: $('shz'), ss: $('ss'), shzHex: $('shzHex'),
+    prismH: $('prismH'), prismPts: $('prismPts'), redrawPrism: $('redrawPrism'),
+    revolveAxis: $('revolveAxis'), revolveR: $('revolveR'), redrawRevolve: $('redrawRevolve'),
+    shapeNote: $('shapeNote'), stockSum: $('stockSum'), opsSum: $('opsSum'),
+    stockHoles: $('stockHoles'), addStockHole: $('addStockHole'),
+    wcs: $('wcs'), oxy: $('oxy'), oz: $('oz'),
+    ops: $('ops'), addHole: $('addHole'), addThread: $('addThread'), addPocket: $('addPocket'),
+    addFace: $('addFace'), addSlot: $('addSlot'), addChamferOuter: $('addChamferOuter'), addChamferHole: $('addChamferHole'),
+    summary: $('summary'), warn: $('warn'), copy: $('copy'),
+    exportStep: $('exportStep'), exportDxf: $('exportDxf'),
+    cardTools: $('cardTools'), toolsSum: $('toolsSum'), toolsList: $('toolsList'), toolsOwn: $('toolsOwn'),
+    toolsEmpty: $('toolsEmpty'), addTool: $('addTool'), toolForm: $('toolForm'),
+    tfKind: $('tfKind'), tfName: $('tfName'), tfD: $('tfD'), tfRc: $('tfRc'), tfFlutes: $('tfFlutes'), tfPitch: $('tfPitch'),
+    tfStick: $('tfStick'), tfHd: $('tfHd'), tfHl: $('tfHl'), tfAdd: $('tfAdd'), tfCancel: $('tfCancel'),
+    cardCam: $('cardCam'), camSum: $('camSum'), material: $('material'), post: $('post'),
+    onParallels: $('onParallels'), parallelH: $('parallelH'), clamps: $('clamps'), addClamp: $('addClamp'),
+    camGenerate: $('camGenerate'), camDownload: $('camDownload'), camMsg: $('camMsg'), gcodePreview: $('gcodePreview'),
+    camStats: $('camStats'), camLegend: $('camLegend'), replayBox: $('replayBox'),
+    replayPlay: $('replayPlay'), replayPrev: $('replayPrev'), replayNext: $('replayNext'),
+    replaySpeed: $('replaySpeed'), replayScope: $('replayScope'), replayPos: $('replayPos'),
+    replayInfo: $('replayInfo'), replayTool: $('replayTool'),
+    preset: $('preset'), clear: $('clear'), save: $('save'), load: $('load'), loadBtn: $('loadBtn'),
+    c3d: $('c3d'), ctop: $('ctop'), view3d: $('view3d'), viewTop: $('viewTop'), tip: $('tip'),
+    viewBtn: $('viewBtn'), viewBtnLabel: $('viewBtnLabel'), viewHint2d: $('viewHint2d'),
+    sketchBadge: $('sketchBadge'), emptyBadge: $('emptyBadge'),
+    empty3d: $('empty3d'), empty2d: $('empty2d'),
+    sketchPanel: $('sketchPanel'), sketchTitle: $('sketchTitle'), sketchNote: $('sketchNote'),
+    sketchPrismOpts: $('sketchPrismOpts'), sketchRevolveOpts: $('sketchRevolveOpts'),
+    sketchH: $('sketchH'), sketchAxis: $('sketchAxis'), sketchMsg: $('sketchMsg'),
+    sketchCreate: $('sketchCreate'), sketchUndo: $('sketchUndo'), sketchCancel: $('sketchCancel'),
+    sketchTool: $('sketchTool'), sketchSnap: $('sketchSnap'), sketchPoints: $('sketchPoints'), sketchPtsCount: $('sketchPtsCount'),
+    sketchZoom: $('sketchZoom'), sketchZoomIn: $('sketchZoomIn'), sketchZoomOut: $('sketchZoomOut'), sketchZoomFit: $('sketchZoomFit')
+  };
+  const shapeTiles = Array.from(document.querySelectorAll('.shape-tiles .tile'));
+
+  const EMPTY_3D = '<div class="es-ico">▦</div><h3>Заготовка ещё не создана</h3><p>Выберите форму в карточке «Заготовка» слева или нарисуйте эскиз — здесь появится объём.</p>';
+  const EMPTY_2D = '<div class="es-ico">✎</div><h3>Пока пусто</h3><p>Создайте заготовку: выберите форму слева или нарисуйте контур по эскизу.</p>';
+  const SKETCH_3D = '<div class="es-ico">✎</div><h3>Режим эскиза</h3><p>Нарисуйте контур в окне справа (вид сверху). После создания заготовки здесь появится 3D-вид.</p>';
+
+  const view = { az: -55, el: 28, zoom: 1 };
+  const VIEW_ORDER = ['top', 'front', 'left'];
+  const VIEW_LABELS = { top: 'Вид сверху', front: 'Вид спереди', left: 'Вид слева' };
+  const VIEW_HINTS = {
+    top: 'X → вправо · Y ↑ вверх · наведи на элемент',
+    front: 'Спереди: X → вправо · Z ↑ вверх · пунктир — полости',
+    left: 'Слева: Y ← влево · Z ↑ вверх · пунктир — полости'
+  };
+  const SKETCH_HINT = 'Клик — точка · тащи — двигать · ПКМ/Shift — сдвиг · колесо — масштаб';
+
+  let state = null;
+  let viewMode = 'top';
+  let topT = null;
+  let hover = null;
+  let validation = { warnings: [], opIssues: [], holeIssues: [] };
+  let plan = { list: [], map: new Map() };
+  let summaryCopy = '';
+  let camResult = null;
+
+  /* Прогон траектории (в духе Tool Path Animation из NX). */
+  const replay = {
+    scope: 'all', list: [], starts: [], lens: [], cum: [], total: 0,
+    seg: 0, t: 0, playing: false, raf: 0, lastTs: 0, speed: 1, showTool: true
+  };
+  const REPLAY_SPEED = { rapid: 420, cut: 48, arc: 48, plunge: 24, lead: 64, cycle: 28 };
+
+  const sketch = {
+    active: false, mode: 'prism', axis: 'x', points: [], cursor: null,
+    selected: null, snap: 1, tool: 'poly', draft: null
+  };
+  const sketchView = { zoom: 1, panX: 0, panY: 0 };
+  let sketchT = null;
+  let sketchDrag = null;
+
+  const round3 = v => Math.round(v * 1000) / 1000;
+  const clampNum = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+
+  /* ---------- состояние ---------- */
+
+  function loadState(){
+    try{
+      const raw = localStorage.getItem(KEY);
+      if(raw){
+        const o = JSON.parse(raw);
+        if(o && typeof o === 'object') return M.normalize(o);
+      }
+    }catch(_){}
+    return M.emptyState();
+  }
+
+  function saveLocal(){
+    try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(_){}
+  }
+
+  /* ---------- подписи и поля ---------- */
+
+  function toolOptions(type, selectedId){
+    const kinds = T.kindsFor(type);
+    const cat = T.listFor(type).map(t =>
+      `<option value="${t.id}"${t.id === selectedId ? ' selected' : ''}>${esc(t.name)}${t.code ? ' · ' + esc(t.code) : ''}</option>`
+    ).join('');
+    const own = (state.tools || []).filter(t => kinds.includes(t.kind)).map(t =>
+      `<option value="${t.id}"${t.id === selectedId ? ' selected' : ''}>${esc(t.name)} · ${esc(T.describeTool(t))}</option>`
+    ).join('');
+    let html = `<optgroup label="Каталог VMC1160">${cat}</optgroup>`;
+    if(own) html += `<optgroup label="Мои инструменты">${own}</optgroup>`;
+    html += `<option value="custom"${selectedId === 'custom' ? ' selected' : ''}>Свой инструмент по диаметру…</option>`;
+    return html;
+  }
+
+  function fillOriginOptions(){
+    if(!state.stock){ els.oxy.innerHTML = ''; return; }
+    const shape = state.stock.shape;
+    const labels = M.ORIGIN_LABELS[shape] || M.ORIGIN_LABELS.box;
+    const keys = shape === 'cyl' ? M.CYL_ORIGINS
+      : shape === 'hex' ? M.HEX_ORIGINS
+      : shape === 'prism' ? M.PRISM_ORIGINS
+      : shape === 'revolve' ? M.REVOLVE_ORIGINS
+      : M.BOX_ORIGINS;
+    els.oxy.innerHTML = keys.map(k => `<option value="${k}">${esc(labels[k])}</option>`).join('');
+    els.oxy.value = state.origin.xy;
+  }
+
+  function syncOriginZ(){
+    const shape = state.stock ? state.stock.shape : null;
+    if(shape === 'revolve'){
+      els.oz.innerHTML = '<option value="axis">Ось вращения (Z=0)</option>';
+      els.oz.value = 'axis';
+    } else {
+      els.oz.innerHTML = '<option value="top">Верхняя грань заготовки (Z=0 сверху)</option><option value="bottom">Низ заготовки / стол (Z=0 снизу)</option>';
+      els.oz.value = state.origin.z === 'bottom' ? 'bottom' : 'top';
+    }
+    els.oz.disabled = !shape;
+  }
+
+  function stockLabel(){
+    if(!state.stock) return 'не создана';
+    const st = state.stock;
+    if(st.shape === 'cyl') return `Цилиндр Ø${M.fmt(st.dia)}×${M.fmt(st.z)}`;
+    if(st.shape === 'hex') return `Шестигранник S${M.fmt(st.s)}×${M.fmt(st.z)}`;
+    if(st.shape === 'prism') return `Вытяжка · H${M.fmt(st.z)} · ${st.points.length} точек`;
+    if(st.shape === 'revolve'){
+      const g = M.geom(state);
+      return `Вращение (${st.axis.toUpperCase()}) · R${M.fmt(g ? g.Rmax : 0)}`;
+    }
+    return `Брусок ${M.fmt(st.x)}×${M.fmt(st.y)}×${M.fmt(st.z)}${st.r > 0 ? ', R' + M.fmt(st.r) : ''}`;
+  }
+
+  function shapeNoteText(shape){
+    if(shape === 'cyl') return 'Цилиндр: диаметр Ø и высота Z. Ноль можно поставить в центр (ось) или на левый край.';
+    if(shape === 'hex') return 'Шестигранник: размер под ключ S (между гранями) и высота Z.';
+    if(shape === 'prism') return 'Вытяжка по эскизу: контур из вида сверху вытянут на высоту Z. Эскиз можно перерисовать.';
+    if(shape === 'revolve') return 'Тело вращения: контур из вида сверху вращается вокруг оси X или Y на 360°. Z=0 на оси вращения.';
+    if(shape === 'box') return 'R — скругление наружных углов бруска (можно оставить 0).';
+    return 'Выберите форму заготовки или создайте её по эскизу.';
+  }
+
+  function syncUI(){
+    const has = !!state.stock;
+    if(has){
+      const st = state.stock;
+      if(st.shape === 'revolve'){ if(state.origin.z !== 'axis') state.origin.z = 'axis'; }
+      else if(state.origin.z !== 'top' && state.origin.z !== 'bottom') state.origin.z = 'top';
+    }
+    els.startHint.classList.toggle('hidden', has || sketch.active);
+    els.stockSum.textContent = stockLabel();
+    els.opsSum.textContent = `операций: ${state.ops ? state.ops.length : 0}`;
+    els.cardCoords.classList.toggle('hidden', !has);
+    els.cardTools.classList.toggle('hidden', !has);
+    els.cardOps.classList.toggle('hidden', !has);
+    els.cardCam.classList.toggle('hidden', !has);
+    els.cardSummary.classList.toggle('hidden', !has);
+    els.stockNormal.classList.toggle('hidden', sketch.active);
+    els.sketchPanel.classList.toggle('hidden', !sketch.active);
+    els.viewTop.classList.toggle('sketching', sketch.active);
+    els.clear.disabled = !has;
+    els.view3d.classList.toggle('sketching', sketch.active);
+
+    if(has){
+      const st = state.stock;
+      shapeTiles.forEach(btn => {
+        btn.setAttribute('aria-pressed', btn.dataset.shape === st.shape ? 'true' : 'false');
+      });
+      els.boxFields.classList.toggle('hidden', st.shape !== 'box');
+      els.cylFields.classList.toggle('hidden', st.shape !== 'cyl');
+      els.hexFields.classList.toggle('hidden', st.shape !== 'hex');
+      els.prismFields.classList.toggle('hidden', st.shape !== 'prism');
+      els.revolveFields.classList.toggle('hidden', st.shape !== 'revolve');
+
+      els.sx.value = st.x; els.sy.value = st.y; els.sz.value = st.z; els.sr.value = st.r;
+      els.sdia.value = st.dia; els.shz.value = st.z;
+      els.ss.value = st.s; els.shzHex.value = st.z;
+      els.prismH.value = st.z;
+      els.prismPts.value = String(st.points.length);
+      if(st.shape === 'revolve'){
+        const g = M.geom(state);
+        els.revolveAxis.value = (st.axis || 'x').toUpperCase();
+        els.revolveR.value = g ? M.fmt(g.Rmax) : '0';
+      }
+      els.stockHolesBlock.classList.remove('hidden');
+      els.removeStockWrap.classList.remove('hidden');
+      els.shapeNote.textContent = shapeNoteText(st.shape);
+      fillOriginOptions();
+      syncOriginZ();
+      els.wcs.value = state.wcs || 'G54';
+
+      els.material.value = state.material || 'steel3';
+      els.post.value = state.post || 'fanuc-0i-mf';
+      els.onParallels.checked = !!state.fixture.onParallels;
+      els.parallelH.value = state.fixture.parallelH;
+      els.parallelH.disabled = !state.fixture.onParallels;
+      renderClamps();
+      renderMachineLimits();
+      const mat = window.ZagCam.getMaterial(state.material);
+      els.camSum.textContent = `${mat.name} · Fanuc`;
+    } else {
+      shapeTiles.forEach(btn => btn.setAttribute('aria-pressed', 'false'));
+      ['boxFields', 'cylFields', 'hexFields', 'prismFields', 'revolveFields'].forEach(k => els[k].classList.add('hidden'));
+      els.stockHolesBlock.classList.add('hidden');
+      els.removeStockWrap.classList.add('hidden');
+      els.shapeNote.textContent = shapeNoteText(null);
+      els.oxy.innerHTML = '';
+      els.oz.innerHTML = '';
+      els.oz.disabled = true;
+    }
+    if(sketch.active){
+      els.cardStock.classList.add('open');
+      const head = els.cardStock.querySelector('.acc-head');
+      if(head) head.setAttribute('aria-expanded', 'true');
+    }
+  }
+
+  function validFieldValue(op, k, v){
+    if(!isFinite(v)) return false;
+    const MAX = M.MAX_COORD;
+    if(k === 's' || k === 'f') return v > 0 && v <= 10000000;
+    if(k === 'ap') return v > 0 && v <= MAX;
+    if(k === 'passes') return v >= 1 && v <= 1000;
+    if(k === 'x' || k === 'y') return v >= -MAX && v <= MAX;
+    if(k === 'r') return v >= 0 && v <= MAX;
+    if(k === 'stepover') return v > 0 && v <= 1;
+    if(k === 'through' || k === 'finish') return true;
+    if(k === 'depth'){
+      if(op.type === 'hole' || op.type === 'thread') return v >= 0 && v <= MAX;
+      return v > 0 && v <= MAX;
+    }
+    if(k === 'd' || k === 'edgeD' || k === 'w' || k === 'h' || k === 'toolD') return v >= 0.1 && v <= MAX;
+    if(k === 'finishAllowance') return v >= 0.01 && v <= MAX;
+    return false;
+  }
+
+  /* ---------- готовые отверстия заготовки ---------- */
+
+  function renderStockHoles(){
+    els.stockHoles.innerHTML = '';
+    if(!state.stock) return;
+    const holes = state.stock.holes;
+    if(!holes.length){
+      const d = document.createElement('div');
+      d.className = 'note';
+      d.textContent = 'Готовых отверстий нет — заготовка сплошная.';
+      els.stockHoles.appendChild(d);
+      return;
+    }
+
+    holes.forEach((h, j) => {
+      const card = document.createElement('div');
+      card.className = 'op-card sh-card';
+      card.dataset.i = j;
+      card.innerHTML = `
+        <div class="op-head">
+          <span class="op-no">Г${j + 1}</span>
+          <span class="op-name">Готовое отверстие</span>
+          <span class="op-type">часть заготовки</span>
+          <button class="icon-btn" data-del title="Удалить готовое отверстие" aria-label="Удалить готовое отверстие Г${j + 1}">✕</button>
+        </div>
+        <div class="grid4">
+          <div class="fld"><label>X</label><input data-k="x" type="number" step="1" value="${h.x}" aria-label="X готового отверстия Г${j + 1}"></div>
+          <div class="fld"><label>Y</label><input data-k="y" type="number" step="1" value="${h.y}" aria-label="Y готового отверстия Г${j + 1}"></div>
+          <div class="fld"><label>Ø</label><input data-k="d" type="number" min="0.1" step="0.5" value="${h.d}" aria-label="Диаметр готового отверстия Г${j + 1}"></div>
+          <div class="fld"><label>Глуб.</label><input data-k="depth" type="number" min="0" step="0.5" value="${h.depth}" aria-label="Глубина готового отверстия Г${j + 1}"${h.through ? ' disabled' : ''}></div>
+        </div>
+        <label class="chk"><input type="checkbox" data-k="through"${h.through ? ' checked' : ''}> Сквозное</label>`;
+
+      card.querySelector('[data-del]').addEventListener('click', () => {
+        state.stock.holes.splice(j, 1);
+        hover = null;
+        renderStockHoles();
+        refresh();
+      });
+
+      card.querySelectorAll('[data-k]').forEach(inp => {
+        const k = inp.dataset.k;
+        const evt = inp.type === 'checkbox' ? 'change' : 'input';
+        inp.addEventListener(evt, () => {
+          if(k === 'through'){
+            h.through = inp.checked;
+            const dInp = card.querySelector('[data-k="depth"]');
+            if(dInp) dInp.disabled = h.through;
+          } else {
+            const v = parseFloat(inp.value.replace(',', '.'));
+            if(validFieldValue({ type: 'hole' }, k, v)) h[k] = v;
+          }
+          refresh();
+        });
+        if(inp.type !== 'checkbox'){
+          inp.addEventListener('blur', () => {
+            const v = parseFloat(inp.value.replace(',', '.'));
+            if(inp.value.trim() === '' || !validFieldValue({ type: 'hole' }, k, v)){
+              inp.value = h[k];
+            }
+          });
+        }
+      });
+
+      els.stockHoles.appendChild(card);
+    });
+  }
+
+  /* ---------- операции обработки ---------- */
+
+  function opHeadHTML(i, name, tag){
+    return `
+      <div class="op-head">
+        <span class="op-no">${i + 1}</span>
+        <span class="op-dot" aria-hidden="true"></span>
+        <span class="op-name">${name}</span>
+        <span class="op-type">${tag}</span>
+        <span class="tbadge">T?</span>
+        <button class="icon-btn move" type="button" data-up title="Выше в программе" aria-label="Переместить операцию ${i + 1} выше"${i === 0 ? ' disabled' : ''}>↑</button>
+        <button class="icon-btn move" type="button" data-down title="Ниже в программе" aria-label="Переместить операцию ${i + 1} ниже"${i === state.ops.length - 1 ? ' disabled' : ''}>↓</button>
+        <button class="icon-btn" type="button" data-del title="Удалить операцию" aria-label="Удалить операцию ${i + 1}">✕</button>
+      </div>`;
+  }
+
+  function toolRowHTML(type, label, op, i){
+    return `
+      <div class="toolrow">
+        <div class="fld"><label>${label}</label><select data-k="toolId" aria-label="${label} для операции ${i + 1}">${toolOptions(type, op.toolId)}</select></div>
+        ${op.toolId === 'custom' ? `<div class="fld tool-custom"><label>Ø инстр.</label><input data-k="toolD" type="number" min="0.1" step="0.5" value="${op.toolD}" aria-label="Диаметр своего инструмента для операции ${i + 1}"></div>` : ''}
+      </div>
+      <div class="tool-meta"></div>`;
+  }
+
+  function tuneHTML(op){
+    const f = [];
+    f.push(`<div class="fld"><label>S, об/мин</label><input data-k="s" type="number" min="1" step="10" value="${op.s ?? ''}" placeholder="авто" aria-label="Обороты S"></div>`);
+    if(op.type !== 'thread'){
+      f.push(`<div class="fld"><label>F, мм/мин</label><input data-k="f" type="number" min="1" step="10" value="${op.f ?? ''}" placeholder="авто" aria-label="Подача F"></div>`);
+    }
+    if(['hole', 'pocket', 'slot', 'face'].includes(op.type)){
+      f.push(`<div class="fld"><label>${op.type === 'hole' ? 'Q (шаг), мм' : 'Глуб./проход'}</label><input data-k="ap" type="number" min="0.1" step="0.5" value="${op.ap ?? ''}" placeholder="авто" aria-label="Глубина за проход или шаг Q"></div>`);
+    }
+    if(['pocket', 'slot', 'face'].includes(op.type)){
+      f.push(`<div class="fld"><label>Проходов</label><input data-k="passes" type="number" min="1" step="1" value="${op.passes ?? ''}" placeholder="авто" aria-label="Число проходов"></div>`);
+    }
+    return `<details class="tune"><summary>Режимы и проходы</summary><div class="grid4">${f.join('')}</div><div class="tune-hint"></div></details>`;
+  }
+
+  const OPTIONAL_KEYS = ['s', 'f', 'ap', 'passes'];
+
+  function renderOps(){
+    els.ops.innerHTML = '';
+    if(!state.stock) return;
+    if(!state.ops.length){
+      const d = document.createElement('div');
+      d.className = 'note';
+      d.textContent = 'Операций пока нет. Добавьте операцию кнопками выше — инструмент выбирается из набора VMC1160 или задаётся свой.';
+      els.ops.appendChild(d);
+      return;
+    }
+
+    state.ops.forEach((op, i) => {
+      const card = document.createElement('div');
+      card.className = 'op-card';
+      card.dataset.i = i;
+
+      if(op.type === 'hole' || op.type === 'thread'){
+        const isThread = op.type === 'thread';
+        const typeName = isThread ? 'Резьба' : 'Сверление';
+        const typeTag = isThread ? 'метчик' : 'отверстие';
+        const toolLabel = isThread ? 'Метчик' : 'Инструмент';
+        card.innerHTML = `${opHeadHTML(i, typeName, typeTag)}
+          <div class="grid4">
+            <div class="fld"><label>X</label><input data-k="x" type="number" step="1" value="${op.x}" aria-label="${isThread ? 'X резьбы' : 'X отверстия'} ${i + 1}"></div>
+            <div class="fld"><label>Y</label><input data-k="y" type="number" step="1" value="${op.y}" aria-label="${isThread ? 'Y резьбы' : 'Y отверстия'} ${i + 1}"></div>
+            <div class="fld"><label>${isThread ? 'Ø резьбы' : 'Ø отв.'}</label><input data-k="d" type="number" min="0.1" step="0.5" value="${op.d}" aria-label="${isThread ? 'Диаметр резьбы' : 'Диаметр отверстия'} ${i + 1}"></div>
+            <div class="fld"><label>Глуб.</label><input data-k="depth" type="number" min="0" step="0.5" value="${op.depth}" aria-label="${isThread ? 'Глубина резьбы' : 'Глубина отверстия'} ${i + 1}"${op.through ? ' disabled' : ''}></div>
+          </div>
+          <label class="chk"><input type="checkbox" data-k="through"${op.through ? ' checked' : ''}> Сквозное</label>
+          ${toolRowHTML(op.type, toolLabel, op, i)}
+          ${tuneHTML(op)}`;
+      } else if(op.type === 'pocket'){
+        card.innerHTML = `${opHeadHTML(i, 'Карман', 'фрезеровка')}
+          <div class="grid3">
+            <div class="fld"><label>X центра</label><input data-k="x" type="number" step="1" value="${op.x}" aria-label="X центра кармана ${i + 1}"></div>
+            <div class="fld"><label>Y центра</label><input data-k="y" type="number" step="1" value="${op.y}" aria-label="Y центра кармана ${i + 1}"></div>
+            <div class="fld"><label>Глуб.</label><input data-k="depth" type="number" min="0.1" step="0.5" value="${op.depth}" aria-label="Глубина кармана ${i + 1}"></div>
+            <div class="fld"><label>Ширина X</label><input data-k="w" type="number" min="0.1" step="1" value="${op.w}" aria-label="Ширина кармана ${i + 1}"></div>
+            <div class="fld"><label>Высота Y</label><input data-k="h" type="number" min="0.1" step="1" value="${op.h}" aria-label="Высота кармана ${i + 1}"></div>
+            <div class="fld"><label>Скругл. R</label><input data-k="r" type="number" min="0" step="0.5" value="${op.r}" aria-label="Скругление углов кармана ${i + 1}"></div>
+          </div>
+          ${toolRowHTML('pocket', 'Инструмент', op, i)}
+          <div class="op-hint"></div>
+          ${tuneHTML(op)}`;
+      } else if(op.type === 'face'){
+        card.innerHTML = `${opHeadHTML(i, 'Торцевание', 'верхняя грань')}
+          <div class="grid2">
+            <div class="fld"><label>Глубина, мм</label><input data-k="depth" type="number" min="0.1" step="0.5" value="${op.depth}" aria-label="Глубина торцевания ${i + 1}"></div>
+            <div class="fld"><label>Перекрытие (0.1–1)</label><input data-k="stepover" type="number" min="0.1" max="1" step="0.05" value="${op.stepover}" aria-label="Шаг перекрытия ${i + 1}"></div>
+          </div>
+          <label class="chk"><input type="checkbox" data-k="finish"${op.finish ? ' checked' : ''}> Чистовой проход</label>
+          <div class="fld" style="margin-top:6px"><label>Припуск на чистовой, мм</label><input data-k="finishAllowance" type="number" min="0.01" step="0.05" value="${op.finishAllowance}"${op.finish ? '' : ' disabled'} aria-label="Припуск на чистовой проход ${i + 1}"></div>
+          ${toolRowHTML('face', 'Фреза', op, i)}
+          ${tuneHTML(op)}`;
+      } else if(op.type === 'slot'){
+        card.innerHTML = `${opHeadHTML(i, 'Паз', 'открытый, вдоль X')}
+          <div class="grid2">
+            <div class="fld"><label>Y центра паза</label><input data-k="y" type="number" step="1" value="${op.y}" aria-label="Y центра паза ${i + 1}"></div>
+            <div class="fld"><label>Глубина, мм</label><input data-k="depth" type="number" min="0.1" step="0.5" value="${op.depth}" aria-label="Глубина паза ${i + 1}"></div>
+          </div>
+          ${toolRowHTML('slot', 'Фреза', op, i)}
+          ${tuneHTML(op)}`;
+      } else if(op.type === 'chamfer_outer'){
+        card.innerHTML = `${opHeadHTML(i, 'Фаска цилиндра', 'по часовой')}
+          <div class="fld"><label>Глубина, мм</label><input data-k="depth" type="number" min="0.1" step="0.5" value="${op.depth}" aria-label="Глубина фаски ${i + 1}"></div>
+          ${toolRowHTML('chamfer_outer', 'Фреза', op, i)}
+          ${tuneHTML(op)}`;
+      } else if(op.type === 'chamfer_hole'){
+        card.innerHTML = `${opHeadHTML(i, 'Фаска отверстия', 'по часовой')}
+          <div class="grid4">
+            <div class="fld"><label>X</label><input data-k="x" type="number" step="1" value="${op.x}" aria-label="X отверстия ${i + 1}"></div>
+            <div class="fld"><label>Y</label><input data-k="y" type="number" step="1" value="${op.y}" aria-label="Y отверстия ${i + 1}"></div>
+            <div class="fld"><label>Ø отв.</label><input data-k="edgeD" type="number" min="0.1" step="0.5" value="${op.edgeD}" aria-label="Диаметр отверстия ${i + 1}"></div>
+            <div class="fld"><label>Глуб.</label><input data-k="depth" type="number" min="0.1" step="0.5" value="${op.depth}" aria-label="Глубина фаски ${i + 1}"></div>
+          </div>
+          ${toolRowHTML('chamfer_hole', 'Фреза', op, i)}
+          ${tuneHTML(op)}`;
+      }
+
+      card.insertAdjacentHTML('beforeend', '<div class="op-stats"></div>');
+
+      card.querySelector('[data-del]').addEventListener('click', () => {
+        state.ops.splice(i, 1);
+        hover = null;
+        renderOps();
+        refresh();
+      });
+
+      const moveOp = delta => {
+        const j = i + delta;
+        if(j < 0 || j >= state.ops.length) return;
+        const tmp = state.ops[i];
+        state.ops[i] = state.ops[j];
+        state.ops[j] = tmp;
+        hover = null;
+        renderOps();
+        refresh();
+        const moved = els.ops.querySelectorAll('.op-card')[j];
+        if(moved && moved.scrollIntoView) moved.scrollIntoView({ block: 'nearest' });
+      };
+      const upBtn = card.querySelector('[data-up]');
+      if(upBtn) upBtn.addEventListener('click', () => moveOp(-1));
+      const downBtn = card.querySelector('[data-down]');
+      if(downBtn) downBtn.addEventListener('click', () => moveOp(1));
+
+      card.querySelectorAll('[data-k]').forEach(inp => {
+        const k = inp.dataset.k;
+        const evt = (inp.tagName === 'SELECT' || inp.type === 'checkbox') ? 'change' : 'input';
+        inp.addEventListener(evt, () => {
+          if(k === 'through'){
+            op.through = inp.checked;
+            const dInp = card.querySelector('[data-k="depth"]');
+            if(dInp) dInp.disabled = op.through;
+          } else if(k === 'finish'){
+            op.finish = inp.checked;
+            const fa = card.querySelector('[data-k="finishAllowance"]');
+            if(fa) fa.disabled = !op.finish;
+          } else if(k === 'toolId'){
+            const prevId = op.toolId;
+            op.toolId = inp.value;
+            if(op.toolId === 'custom'){
+              if(op.type === 'hole' || op.type === 'thread'){
+                op.toolD = op.d;
+              } else {
+                const prevOwn = (state.tools || []).find(t => t.id === prevId);
+                const prev = T.byId[prevId] || prevOwn;
+                op.toolD = prev ? prev.d : (op.type === 'face' ? 63 : 10);
+              }
+            }
+            renderOps();
+            refresh();
+            const newCard = els.ops.querySelectorAll('.op-card')[i];
+            const newSel = newCard && newCard.querySelector('select[data-k="toolId"]');
+            if(newSel) newSel.focus();
+            return;
+          } else {
+            if(OPTIONAL_KEYS.includes(k) && inp.value.trim() === ''){
+              op[k] = null;
+            } else {
+              const v = parseFloat(inp.value.replace(',', '.'));
+              if(validFieldValue(op, k, v)){
+                op[k] = k === 'passes' ? Math.round(v) : v;
+                if((op.type === 'hole' || op.type === 'thread') && k === 'd' && op.toolId === 'custom'){
+                  op.toolD = op[k];
+                  const tInp = card.querySelector('[data-k="toolD"]');
+                  if(tInp) tInp.value = op[k];
+                }
+              }
+            }
+          }
+          refresh();
+        });
+
+        if(inp.type !== 'checkbox' && inp.tagName !== 'SELECT'){
+          inp.addEventListener('blur', () => {
+            if(OPTIONAL_KEYS.includes(k)){
+              inp.value = op[k] === null || op[k] === undefined ? '' : op[k];
+              return;
+            }
+            const v = parseFloat(inp.value.replace(',', '.'));
+            if(inp.value.trim() === '' || !validFieldValue(op, k, v)){
+              inp.value = op[k];
+            }
+          });
+        }
+      });
+
+      els.ops.appendChild(card);
+    });
+  }
+
+  /* ---------- библиотека инструмента (каталог + свои, в духе NX) ---------- */
+
+  function fmtLen(mm){
+    return mm >= 1000 ? (mm / 1000).toFixed(2).replace('.', ',') + ' м' : Math.round(mm) + ' мм';
+  }
+  function fmtMin(min){
+    if(!(min > 0)) return '0 с';
+    const sec = Math.round(min * 60);
+    if(sec < 60) return sec + ' с';
+    return Math.floor(sec / 60) + ' мин ' + String(sec % 60).padStart(2, '0') + ' с';
+  }
+
+  function camResForOp(i){
+    return camResult ? camResult.results.find(r => r.index === i) || null : null;
+  }
+
+  function toolStatsText(toolKey){
+    if(!camResult) return '';
+    const rs = camResult.results.filter(r => r.tool.key === toolKey);
+    if(!rs.length) return '';
+    const cut = rs.reduce((a, r) => a + (r.stats ? r.stats.cutLen : 0), 0);
+    const time = rs.reduce((a, r) => a + (r.stats ? r.stats.time : 0), 0);
+    const cutTime = rs.reduce((a, r) => a + (r.stats ? r.stats.cutTime : 0), 0);
+    return `траектория: резание ${fmtLen(cut)} · оценка ${fmtMin(time)} (в т.ч. резание ${fmtMin(cutTime)})`;
+  }
+
+  function normUserField(u, k, v){
+    if(!isFinite(v)) return null;
+    if(k === 'd') return v >= 0.1 && v <= M.MAX_COORD ? v : null;
+    if(k === 'rc') return v >= 0 && v <= u.d / 2 ? v : null;
+    if(k === 'flutes') return v >= 1 && v <= 12 ? Math.round(v) : null;
+    if(k === 'pitch') return v >= 0.05 && v <= 20 ? v : null;
+    if(k === 'stickout') return v >= 1 && v <= M.MAX_COORD ? v : null;
+    if(k === 'holderD') return v >= 0.1 && v <= M.MAX_COORD ? v : null;
+    if(k === 'holderLen') return v >= 0 && v <= M.MAX_COORD ? v : null;
+    return null;
+  }
+
+  function renderTools(){
+    if(!state.stock) return;
+    const own = Array.isArray(state.tools) ? state.tools : [];
+    const p = plan;
+    els.toolsSum.textContent = p.list.length
+      ? `${p.list.length} в программе${own.length ? ' · своих ' + own.length : ''}`
+      : (own.length ? 'своих: ' + own.length : 'не назначены');
+    els.toolsEmpty.textContent = 'Свои инструменты сохраняются вместе с проектом (JSON и браузер).';
+
+    const openIds = new Set();
+    els.toolsOwn.querySelectorAll('.tool-edit[open]').forEach(d => openIds.add(d.dataset.toolId));
+
+    /* инструменты, используемые в программе */
+    els.toolsList.innerHTML = '';
+    if(!p.list.length){
+      const d = document.createElement('div');
+      d.className = 'note';
+      d.textContent = 'Пока не назначено ни одного инструмента — добавьте операцию, и инструмент появится здесь.';
+      els.toolsList.appendChild(d);
+    } else {
+      p.list.forEach(t => {
+        const row = document.createElement('div');
+        row.className = 'tool-row';
+        row.dataset.tkey = t.key;
+        const tag = t.library ? 'свой' : (t.custom ? 'по диаметру' : 'каталог');
+        row.innerHTML = `
+          <span class="tbadge tool-t">T${t.tno}</span>
+          <div class="tool-main">
+            <div class="tool-name">${esc(t.name)}<span class="tool-tag${t.library ? ' own' : ''}">${tag}</span></div>
+            <div class="tool-meta">${esc(T.describeTool(t))}${t.code ? ' · ' + esc(t.code) : ''}</div>
+            <div class="tool-use">${t.ops.map(i => 'оп. ' + (i + 1)).join(', ')} · H${t.tno} / D${t.tno}</div>
+            <div class="tool-path-stats">${esc(toolStatsText(t.key))}</div>
+          </div>`;
+        els.toolsList.appendChild(row);
+      });
+    }
+
+    /* свои инструменты (редактируемая библиотека) */
+    els.toolsOwn.innerHTML = '';
+    if(!own.length){
+      const d = document.createElement('div');
+      d.className = 'note';
+      d.textContent = 'Своих инструментов нет. «+ Инструмент» добавит фрезу, сверло или метчик с нужными Ø, R, вылетом и державкой — потом его можно выбрать в операции.';
+      els.toolsOwn.appendChild(d);
+    } else {
+      own.forEach(u => {
+        const meta = T.KIND_META[u.kind] || T.KIND_META.endmill;
+        const entry = p.list.find(e => e.key === 'lib:' + u.id);
+        const det = document.createElement('details');
+        det.className = 'tool-edit';
+        det.dataset.toolId = u.id;
+        if(openIds.has(u.id)) det.open = true;
+        const fields = [
+          ['name', 'Название', 'text', u.name, { maxlength: 60 }],
+          ['d', 'Ø, мм', 'number', u.d, { min: 0.1, step: 0.5 }]
+        ];
+        if(meta.rc) fields.push(['rc', 'R угла, мм', 'number', u.rc != null ? u.rc : 0, { min: 0, step: 0.5 }]);
+        if(meta.pitch) fields.push(['pitch', 'Шаг резьбы, мм', 'number', u.pitch != null ? u.pitch : 1, { min: 0.05, step: 0.05 }]);
+        fields.push(['flutes', 'Зубьев', 'number', u.flutes, { min: 1, max: 12, step: 1 }]);
+        fields.push(['stickout', 'Вылет, мм', 'number', u.stickout, { min: 1, step: 5 }]);
+        fields.push(['holderD', 'Ø державки, мм', 'number', u.holderD, { min: 0.1, step: 1 }]);
+        fields.push(['holderLen', 'Длина державки, мм', 'number', u.holderLen, { min: 0, step: 5 }]);
+        const stateText = entry ? `T${entry.tno} · ${entry.ops.map(i => 'оп. ' + (i + 1)).join(', ')}` : 'не используется';
+        det.innerHTML = `
+          <summary>
+            <span class="tool-name">${esc(u.name)}</span>
+            <span class="tool-tag own">${esc(meta.label)}</span>
+            <span class="tool-state">${esc(stateText)}</span>
+          </summary>
+          <div class="grid2 tool-edit-grid">
+            ${fields.map(([key, label, type, val, attrs]) => `<div class="fld"><label>${label}</label><input data-uk="${key}" type="${type}" value="${esc(String(val))}"${Object.entries(attrs).map(([a, v]) => ` ${a}="${v}"`).join('')} aria-label="${label}: ${esc(u.name)}"></div>`).join('')}
+          </div>
+          <div class="tool-edit-foot">
+            <span class="tool-meta">${esc(T.describeTool(u))}${u.code ? ' · ' + esc(u.code) : ''}</span>
+            <button class="mini danger" type="button" data-tudel${entry ? ' disabled title="Инструмент используется в операциях — сначала замените его в них"' : ''}>Удалить</button>
+          </div>`;
+        det.querySelectorAll('[data-uk]').forEach(inp => {
+          inp.addEventListener('change', () => {
+            const k = inp.dataset.uk;
+            const raw = inp.value.trim();
+            if(k === 'name'){
+              if(raw) u.name = raw.slice(0, 60);
+              else inp.value = u.name;
+            } else {
+              const v = parseFloat(raw.replace(',', '.'));
+              const ok = normUserField(u, k, v);
+              if(ok === null) inp.value = String(u[k] == null ? '' : u[k]);
+              else u[k] = ok;
+            }
+            renderOps();
+            refresh();
+          });
+        });
+        const delBtn = det.querySelector('[data-tudel]');
+        if(delBtn) delBtn.addEventListener('click', () => {
+          if(entry) return;
+          state.tools = (state.tools || []).filter(x => x.id !== u.id);
+          renderOps();
+          refresh();
+        });
+        els.toolsOwn.appendChild(det);
+      });
+    }
+  }
+
+  function resetToolForm(){
+    els.tfKind.value = 'endmill';
+    els.tfName.value = '';
+    syncToolFormFields();
+  }
+
+  function syncToolFormFields(){
+    const kind = els.tfKind.value;
+    const meta = T.KIND_META[kind] || T.KIND_META.endmill;
+    els.toolForm.querySelectorAll('[data-tf]').forEach(el => {
+      const k = el.dataset.tf;
+      const show = (k === 'rc' && meta.rc) || (k === 'pitch' && meta.pitch) || (k === 'flutes' && !meta.pitch);
+      el.classList.toggle('hidden', !show);
+    });
+    const def = T.defaultsForKind(kind);
+    els.tfD.value = kind === 'facemill' ? 63 : kind === 'drill' ? 8.5 : kind === 'tap' ? 6 : 10;
+    els.tfRc.value = def.rc != null ? def.rc : 0;
+    els.tfFlutes.value = def.flutes || 4;
+    els.tfPitch.value = def.pitch != null ? def.pitch : 1;
+    els.tfStick.value = def.stickout;
+    els.tfHd.value = def.holderD;
+    els.tfHl.value = def.holderLen;
+  }
+
+  /* ---------- оснастка и CAM-UI ---------- */
+
+  function renderMachineLimits(){
+    document.querySelectorAll('[data-ml]').forEach(inp => {
+      const k = inp.dataset.ml;
+      inp.value = state.machine && state.machine[k] != null ? state.machine[k] : '';
+      inp.placeholder = String(window.ZagCam.MACHINE[k]);
+    });
+  }
+
+  function renderClamps(){
+    els.clamps.innerHTML = '';
+    const clamps = state.fixture.clamps;
+    if(!clamps.length){
+      const d = document.createElement('div');
+      d.className = 'clamp-empty';
+      d.textContent = 'Прижимов и зон оснастки нет.';
+      els.clamps.appendChild(d);
+      return;
+    }
+    const labels = { x: 'X', y: 'Y', w: 'Шир.', d: 'Глуб.', zTop: 'Z верха' };
+    clamps.forEach((c, i) => {
+      const row = document.createElement('div');
+      row.className = 'clamp-row';
+      row.dataset.i = i;
+      row.innerHTML = ['x', 'y', 'w', 'd', 'zTop'].map(k =>
+        `<div class="fld"><label>${labels[k]}</label><input data-ck="${k}" type="number" step="1" value="${c[k]}" aria-label="${labels[k]} прижима ${i + 1}"></div>`
+      ).join('') + `<button class="icon-btn" data-cdel title="Удалить прижим" aria-label="Удалить прижим ${i + 1}">✕</button>`;
+      row.querySelector('[data-cdel]').addEventListener('click', () => {
+        state.fixture.clamps.splice(i, 1);
+        renderClamps();
+        refresh();
+      });
+      row.querySelectorAll('input').forEach(inp => {
+        const k = inp.dataset.ck;
+        inp.addEventListener('input', () => {
+          const v = parseFloat(inp.value.replace(',', '.'));
+          const ok = isFinite(v) && Math.abs(v) <= M.MAX_COORD && ((k === 'w' || k === 'd') ? v > 0.1 : true);
+          if(ok) c[k] = v;
+          refresh();
+        });
+        inp.addEventListener('blur', () => {
+          const v = parseFloat(inp.value.replace(',', '.'));
+          const ok = isFinite(v) && Math.abs(v) <= M.MAX_COORD && ((k === 'w' || k === 'd') ? v > 0.1 : true);
+          if(!ok) inp.value = c[k];
+        });
+      });
+      els.clamps.appendChild(row);
+    });
+  }
+
+  function updateTuneHints(){
+    const ZC = window.ZagCam;
+    const mat = ZC.getMaterial(state.material);
+    els.ops.querySelectorAll('.op-card').forEach(card => {
+      const i = +card.dataset.i;
+      const op = state.ops[i];
+      const tune = card.querySelector('details.tune');
+      if(!op || !tune) return;
+      const a = ZC.autoParams(state, op);
+      const autoMap = { s: Math.round(a.s), f: Math.round(a.f), ap: a.ap, passes: a.passes };
+      tune.querySelectorAll('input[data-k]').forEach(inp => {
+        const k = inp.dataset.k;
+        if(!(k in autoMap)) return;
+        const v = autoMap[k];
+        inp.placeholder = 'авто ' + (k === 's' || k === 'f' || k === 'passes' ? Math.round(v) : M.fmt(v));
+      });
+      const hint = tune.querySelector('.tune-hint');
+      if(hint){
+        const parts = [`S ${Math.round(a.s)}`, `F ${Math.round(a.f)}`];
+        if(['hole', 'pocket', 'slot', 'face'].includes(op.type)){
+          parts.push(`${op.type === 'hole' ? 'Q' : 'глуб./проход'} ${M.fmt(a.ap)} мм`);
+        }
+        if(['pocket', 'slot', 'face'].includes(op.type)) parts.push(`проходов ${a.passes}`);
+        hint.textContent = `Авто (${mat.name}): ${parts.join(' · ')}` + (a.note ? `. ${a.note}` : '');
+      }
+    });
+  }
+
+  /* ---------- статусы операций и прогон траектории ---------- */
+
+  function updateOpStatuses(){
+    els.ops.querySelectorAll('.op-card').forEach(card => {
+      const i = +card.dataset.i;
+      const op = state.ops[i];
+      if(!op) return;
+      const dot = card.querySelector('.op-dot');
+      const statsEl = card.querySelector('.op-stats');
+      if(!dot) return;
+      dot.className = 'op-dot';
+      dot.removeAttribute('title');
+      if(statsEl) statsEl.textContent = '';
+      const modelIssues = (validation.opIssues[i] || []);
+      if(!camResult){
+        if(modelIssues.length){ dot.classList.add('warn'); dot.title = 'Проверка модели: ' + modelIssues.join('; '); }
+        else dot.title = 'УП ещё не рассчитана';
+        return;
+      }
+      const res = camResForOp(i);
+      const errs = [], warns = modelIssues.slice();
+      if(res){ errs.push(...res.checkErrors); warns.push(...res.checkWarnings); }
+      if(errs.length){ dot.classList.add('err'); dot.title = 'Ошибки: ' + errs.join('; '); }
+      else if(warns.length){ dot.classList.add('warn'); dot.title = 'Предупреждения: ' + warns.join('; '); }
+      else { dot.classList.add('ok'); dot.title = 'Траектория рассчитана'; }
+      if(statsEl && res && res.stats){
+        statsEl.textContent = `Траектория: ходов ${res.moveCount || 0} · путь ${fmtLen(res.stats.length)} (резание ${fmtLen(res.stats.cutLen)}) · оценка ${fmtMin(res.stats.time)}`;
+      }
+    });
+  }
+
+  function stopReplay(){
+    replay.playing = false;
+    if(replay.raf){ cancelAnimationFrame(replay.raf); replay.raf = 0; }
+    if(els.replayPlay) els.replayPlay.textContent = '▶ Пуск';
+  }
+
+  function resetReplay(){
+    stopReplay();
+    replay.scope = 'all';
+    replay.list = []; replay.starts = []; replay.lens = []; replay.cum = []; replay.total = 0;
+    replay.seg = 0; replay.t = 0; replay.lastTs = 0;
+    replay.showTool = true;
+    if(els.replayTool) els.replayTool.checked = true;
+    if(els.replaySpeed) replay.speed = parseFloat(els.replaySpeed.value) || 1;
+  }
+
+  function buildReplayList(){
+    const preview = camResult ? camResult.preview : null;
+    const all = (preview && preview.segments) || [];
+    const list = replay.scope === 'all' ? all.slice() : all.filter(s => s.op === +replay.scope);
+    replay.list = list;
+    replay.starts = [];
+    replay.lens = [];
+    replay.cum = [];
+    let total = 0, lastSeq = null, lastOp = null;
+    list.forEach((seg, i) => {
+      if(i === 0 || seg.seq !== lastSeq || seg.op !== lastOp) replay.starts.push(i);
+      lastSeq = seg.seq; lastOp = seg.op;
+      const len = Math.hypot(seg.b.x - seg.a.x, seg.b.y - seg.a.y, seg.b.z - seg.a.z);
+      replay.lens.push(len);
+      total += len;
+      replay.cum.push(total);
+    });
+    replay.total = total;
+    if(replay.seg >= list.length){ replay.seg = Math.max(0, list.length - 1); replay.t = list.length ? 1 : 0; }
+    if(!list.length){ replay.seg = 0; replay.t = 0; }
+  }
+
+  function replayPoint(){
+    const list = replay.list;
+    if(!list.length) return null;
+    const seg = list[Math.max(0, Math.min(list.length - 1, replay.seg))];
+    const t = Math.max(0, Math.min(1, replay.t));
+    return {
+      x: seg.a.x + (seg.b.x - seg.a.x) * t,
+      y: seg.a.y + (seg.b.y - seg.a.y) * t,
+      z: seg.a.z + (seg.b.z - seg.a.z) * t
+    };
+  }
+
+  function replayFrac(){
+    if(!replay.list.length || !(replay.total > 0)) return 0;
+    const before = replay.seg > 0 ? replay.cum[replay.seg - 1] : 0;
+    return Math.max(0, Math.min(1, (before + replay.t * (replay.lens[replay.seg] || 0)) / replay.total));
+  }
+
+  function syncReplayUI(){
+    if(!camResult) return;
+    const list = replay.list;
+    els.replayPlay.textContent = replay.playing ? '⏸ Пауза' : '▶ Пуск';
+    els.replayPlay.disabled = !list.length;
+    els.replayPrev.disabled = !list.length;
+    els.replayNext.disabled = !list.length;
+    if(!list.length){
+      els.replayInfo.textContent = 'Для выбранной области траекторий нет.';
+      els.replayPos.value = '0';
+      return;
+    }
+    els.replayPos.value = String(Math.round(replayFrac() * 1000));
+    const seg = list[Math.min(replay.seg, list.length - 1)];
+    const res = camResult.results.find(r => r.index === seg.op) || null;
+    const p = replayPoint();
+    const move = replay.starts.filter(s => s <= replay.seg).length;
+    const head = replay.scope === 'all'
+      ? `Вся программа · Оп ${seg.op + 1} ${res ? res.label : ''}`
+      : `Оп ${seg.op + 1}${res ? ' · ' + res.label : ''}`;
+    const kind = seg.kind || (seg.rapid ? 'rapid' : 'cut');
+    const tool = res ? res.tool : null;
+    const f3 = v => (Math.round(v * 1000) / 1000).toFixed(3);
+    els.replayInfo.textContent =
+      `${head} · T${res ? res.tno : '?'}${tool ? ' Ø' + M.fmt(tool.d) : ''}\n` +
+      `ход ${move}/${replay.starts.length} · ${(window.ZagCam.MOVE_KIND_LABELS[kind] || kind)} · X ${f3(p.x)} Y ${f3(p.y)} Z ${f3(p.z)}` +
+      (seg.f ? ` · F ${Math.round(seg.f)}` : '');
+  }
+
+  function setupReplay(){
+    resetReplay();
+    const scopeResults = camResult.results.filter(r => r.segments.length > 0);
+    els.replayScope.innerHTML = '<option value="all">Вся программа</option>' + scopeResults.map(r =>
+      `<option value="${r.index}">Оп ${r.index + 1} · ${esc(r.label)} · T${r.tno} Ø${M.fmt(r.tool.d)}</option>`).join('');
+    els.replayScope.value = 'all';
+    const has = camResult.preview.segments.length > 0;
+    els.replayBox.classList.toggle('hidden', !has);
+    if(has){
+      buildReplayList();
+      syncReplayUI();
+    }
+  }
+
+  function replayStart(){
+    if(!camResult || !replay.list.length) return;
+    if(replay.playing){
+      stopReplay();
+      syncReplayUI();
+      return;
+    }
+    if(replay.seg >= replay.list.length - 1 && replay.t >= 0.999){ replay.seg = 0; replay.t = 0; }
+    replay.playing = true;
+    replay.lastTs = 0;
+    syncReplayUI();
+    replay.raf = requestAnimationFrame(replayTick);
+  }
+
+  function replayAdvance(dtSec){
+    let remain = dtSec;
+    while(remain > 0 && replay.seg < replay.list.length){
+      const seg = replay.list[replay.seg];
+      const len = replay.lens[replay.seg] || 0;
+      const kind = seg.kind || (seg.rapid ? 'rapid' : 'cut');
+      const speed = Math.max(1, (REPLAY_SPEED[kind] || 48) * replay.speed);
+      if(len <= 1e-9){ replay.seg++; replay.t = 0; continue; }
+      const left = (1 - replay.t) * len;
+      const dist = speed * remain;
+      if(dist >= left){
+        remain -= left / speed;
+        replay.seg++;
+        replay.t = 0;
+      } else {
+        replay.t += dist / len;
+        remain = 0;
+      }
+    }
+    if(replay.seg >= replay.list.length){
+      replay.seg = replay.list.length - 1;
+      replay.t = 1;
+      replay.playing = false;
+    }
+  }
+
+  function replayTick(ts){
+    if(!replay.playing || !camResult){ replay.raf = 0; return; }
+    if(!replay.lastTs) replay.lastTs = ts;
+    const dt = Math.min(0.1, Math.max(0, (ts - replay.lastTs) / 1000));
+    replay.lastTs = ts;
+    replayAdvance(dt);
+    syncReplayUI();
+    drawAll();
+    if(replay.playing){
+      replay.raf = requestAnimationFrame(replayTick);
+    } else {
+      replay.raf = 0;
+      syncReplayUI();
+      drawAll();
+    }
+  }
+
+  function replaySeek(frac){
+    const list = replay.list;
+    if(!list.length) return;
+    frac = Math.max(0, Math.min(1, frac));
+    const target = frac * replay.total;
+    let i = 0;
+    while(i < list.length - 1 && replay.cum[i] < target) i++;
+    const before = i > 0 ? replay.cum[i - 1] : 0;
+    const len = replay.lens[i] || 0.0001;
+    replay.seg = i;
+    replay.t = Math.max(0, Math.min(1, (target - before) / len));
+  }
+
+  function replayStep(dir){
+    const list = replay.list;
+    if(!list.length) return;
+    stopReplay();
+    const move = replay.starts.filter(s => s <= replay.seg).length - 1;
+    if(dir > 0){
+      const next = replay.starts[move + 1];
+      if(next == null){ replay.seg = list.length - 1; replay.t = 1; }
+      else { replay.seg = next; replay.t = 0; }
+    } else {
+      const curStart = replay.starts[move];
+      if(replay.seg > curStart || replay.t > 0.02){ replay.seg = curStart; replay.t = 0; }
+      else if(move > 0){ replay.seg = replay.starts[move - 1]; replay.t = 0; }
+      else { replay.seg = 0; replay.t = 0; }
+    }
+    syncReplayUI();
+    drawAll();
+  }
+
+  /* Представление CAM для отрисовки: область прогона + активная точка инструмента. */
+  function camView(){
+    if(!camResult) return null;
+    const preview = camResult.preview;
+    const byOp = replay.scope !== 'all' ? +replay.scope : null;
+    const segs = byOp === null ? preview.segments : preview.segments.filter(s => s.op === byOp);
+    const pts = byOp === null ? preview.points : preview.points.filter(p => p.op === byOp);
+    let anim = null;
+    if(replay.list.length){
+      const seg = replay.list[Math.min(replay.seg, replay.list.length - 1)];
+      const p = replayPoint();
+      const res = camResult.results.find(r => r.index === seg.op) || null;
+      anim = { seg, x: p.x, y: p.y, z: p.z, tool: res ? res.tool : null, showTool: replay.showTool };
+    }
+    let maxHolder = 0;
+    camResult.results.forEach(r => {
+      const h = (r.tool.holderD || r.tool.d * 2 || 0) / 2;
+      if(h > maxHolder) maxHolder = h;
+    });
+    return {
+      segments: segs, points: pts,
+      fitSegments: preview.segments, fitPoints: preview.points,
+      fitRadius: Math.min(maxHolder, 30),
+      anim
+    };
+  }
+
+  function toolHintText(op, t, entry){
+    const parts = [T.describeTool(t)];
+    if(op.type === 'pocket') parts.push(`скругление R кармана ≥ R${M.fmt(t.d / 2)}`);
+    return `Инструмент${entry ? ' T' + entry.tno : ''}: ${parts.join(' · ')}` + (op.toolId === 'custom' ? ' (по диаметру)' : '');
+  }
+
+  function invalidateCam(){
+    resetReplay();
+    camResult = null;
+    els.gcodePreview.textContent = '';
+    els.gcodePreview.classList.add('hidden');
+    els.camMsg.textContent = '';
+    els.camMsg.classList.add('hidden');
+    els.camDownload.disabled = true;
+    els.camStats.textContent = '';
+    els.camStats.className = 'cam-stats hidden';
+    els.camLegend.classList.add('hidden');
+    els.replayBox.classList.add('hidden');
+  }
+
+  function updateCamStats(){
+    const st = camResult.stats;
+    const errs = camResult.errors.length;
+    const warns = camResult.warnings.length;
+    els.camStats.className = 'cam-stats' + (errs ? ' bad' : (warns ? ' warn' : ''));
+    const icon = errs ? '✖' : (warns ? '⚠' : '✓');
+    const title = errs ? 'УП с ошибками' : (warns ? 'УП рассчитана с предупреждениями' : 'УП рассчитана');
+    els.camStats.innerHTML =
+      `${icon} <b>${title}</b> · операций: ${st.ops} · инструментов: ${st.tools} · смен инструмента: ${st.toolLoads}` +
+      `<br>резание ${fmtLen(st.cutting)} · быстрые ходы ${fmtLen(st.rapid)} · оценка времени ${fmtMin(st.time)} <span class="tool-meta">(без смены инструмента)</span>`;
+    els.camStats.classList.remove('hidden');
+    els.camLegend.classList.remove('hidden');
+  }
+
+  function updateCamUI(){
+    if(!camResult){ invalidateCam(); return; }
+    resetReplay();
+    const msgs = [];
+    camResult.errors.forEach(e => msgs.push('✖ ' + e));
+    camResult.warnings.forEach(w => msgs.push('⚠ ' + w));
+    if(msgs.length){
+      els.camMsg.textContent = msgs.join('\n');
+      els.camMsg.classList.remove('hidden');
+    } else {
+      els.camMsg.textContent = '';
+      els.camMsg.classList.add('hidden');
+    }
+    els.gcodePreview.textContent = camResult.code;
+    els.gcodePreview.classList.remove('hidden');
+    els.camDownload.disabled = !camResult.ok;
+    updateCamStats();
+    setupReplay();
+    updateOpStatuses();
+    renderTools();
+  }
+
+  /* ---------- отрисовка ---------- */
+
+  function clearCanvas(canvas){
+    const { ctx, W, H } = V.fitCanvas(canvas);
+    ctx.clearRect(0, 0, W, H);
+  }
+
+  function drawAll(){
+    const has = !!state.stock;
+
+    if(sketch.active){
+      clearCanvas(els.c3d);
+      els.empty3d.innerHTML = SKETCH_3D;
+      els.empty3d.classList.remove('hidden');
+      els.empty2d.classList.add('hidden');
+      els.viewBtn.classList.add('hidden');
+      els.sketchBadge.classList.remove('hidden');
+      els.emptyBadge.classList.add('hidden');
+      els.sketchZoom.classList.remove('hidden');
+      els.viewHint2d.textContent = SKETCH_HINT;
+      sketchT = V.drawSketch(els.ctop, {
+        mode: sketch.mode, axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
+        tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView
+      });
+      topT = null;
+      return;
+    }
+
+    if(!has){
+      clearCanvas(els.c3d);
+      clearCanvas(els.ctop);
+      topT = null;
+      sketchT = null;
+      els.empty3d.innerHTML = EMPTY_3D;
+      els.empty3d.classList.remove('hidden');
+      els.empty2d.innerHTML = EMPTY_2D;
+      els.empty2d.classList.remove('hidden');
+      els.viewBtn.classList.add('hidden');
+      els.sketchBadge.classList.add('hidden');
+      els.emptyBadge.classList.remove('hidden');
+      els.sketchZoom.classList.add('hidden');
+      els.viewHint2d.textContent = 'Заготовка не создана';
+      return;
+    }
+
+    els.empty3d.classList.add('hidden');
+    els.empty2d.classList.add('hidden');
+    els.sketchBadge.classList.add('hidden');
+    els.emptyBadge.classList.add('hidden');
+    els.sketchZoom.classList.add('hidden');
+    els.viewBtn.classList.remove('hidden');
+    els.view3d.classList.remove('sketching');
+    topT = null;
+    sketchT = null;
+    updateViewButton();
+    V.draw3D(els.c3d, state, view, validation, camView());
+    if(viewMode === 'top'){
+      topT = V.drawTop(els.ctop, state, hover, validation, camView());
+    } else {
+      V.drawSide(els.ctop, state, validation, viewMode);
+    }
+  }
+
+  function redraw2d(){
+    if(!state.stock || sketch.active) return;
+    if(viewMode === 'top') topT = V.drawTop(els.ctop, state, hover, validation, camView());
+    else V.drawSide(els.ctop, state, validation, viewMode);
+  }
+
+  function updateViewButton(){
+    const i = VIEW_ORDER.indexOf(viewMode);
+    const next = VIEW_ORDER[(i + 1) % VIEW_ORDER.length];
+    els.viewBtnLabel.textContent = VIEW_LABELS[viewMode];
+    els.viewHint2d.textContent = VIEW_HINTS[viewMode];
+    els.viewBtn.title = `Нажми, чтобы переключить на «${VIEW_LABELS[next]}»`;
+    els.viewBtn.setAttribute('aria-label', `${VIEW_LABELS[viewMode]} — нажми, чтобы переключить на «${VIEW_LABELS[next]}»`);
+    els.ctop.setAttribute('aria-label', `${VIEW_LABELS[viewMode]}: заготовка, готовые отверстия, операции и оси координат`);
+  }
+
+  function refresh(){
+    invalidateCam();
+    if(!state.stock){
+      validation = { warnings: [], opIssues: [], holeIssues: [] };
+      plan = { list: [], map: new Map() };
+      summaryCopy = '';
+      els.summary.textContent = '';
+      els.warn.textContent = '';
+      els.warn.classList.add('hidden');
+      els.tip.style.display = 'none';
+      drawAll();
+      saveLocal();
+      return;
+    }
+
+    plan = M.toolPlan(state);
+    validation = M.validate(state);
+
+    const baseSummary = M.summary(state, plan);
+    els.summary.textContent = baseSummary;
+
+    const w = validation.warnings;
+    if(w.length){
+      els.warn.textContent = w.map(x => '⚠ ' + x).join('\n');
+      els.warn.classList.remove('hidden');
+    } else {
+      els.warn.textContent = '';
+      els.warn.classList.add('hidden');
+    }
+    summaryCopy = baseSummary + (w.length ? '\n\nВНИМАНИЕ:\n' + w.map(x => '⚠ ' + x).join('\n') : '');
+
+    els.stockSum.textContent = stockLabel();
+    els.opsSum.textContent = `операций: ${state.ops.length}`;
+    if(state.stock.shape === 'revolve'){
+      const g = M.geom(state);
+      els.revolveR.value = g ? M.fmt(g.Rmax) : '0';
+      els.revolveAxis.value = (state.stock.axis || 'x').toUpperCase();
+    }
+    if(state.stock.shape === 'prism') els.prismPts.value = String(state.stock.points.length);
+
+    els.ops.querySelectorAll('.op-card').forEach(card => {
+      const i = +card.dataset.i;
+      const op = state.ops[i];
+      if(!op) return;
+      const t = M.toolFor(op, state.tools);
+      const entry = plan.map.get(t.key);
+      const badge = card.querySelector('.tbadge');
+      if(badge && entry) badge.textContent = 'T' + entry.tno;
+      const bad = !!(validation.opIssues[i] && validation.opIssues[i].length);
+      card.classList.toggle('bad', bad);
+      const metaEl = card.querySelector('.tool-meta');
+      if(metaEl) metaEl.textContent = toolHintText(op, t, entry);
+      const hint = card.querySelector('.op-hint');
+      if(hint && op.type === 'pocket'){
+        const tr = M.fmt(t.d / 2);
+        hint.textContent = `Фреза: радиус R${tr} мм — скругление углов кармана не меньше R${tr}`;
+      }
+    });
+    updateTuneHints();
+    updateOpStatuses();
+    renderTools();
+
+    els.stockHoles.querySelectorAll('.op-card').forEach(card => {
+      const j = +card.dataset.i;
+      if(!state.stock.holes[j]) return;
+      const bad = !!(validation.holeIssues[j] && validation.holeIssues[j].length);
+      card.classList.toggle('bad', bad);
+    });
+
+    if(hover){
+      if(hover.kind === 'op' && hover.index >= state.ops.length) hover = null;
+      if(hover.kind === 'sh' && hover.index >= state.stock.holes.length) hover = null;
+    }
+    els.tip.style.display = 'none';
+
+    drawAll();
+    saveLocal();
+  }
+
+  function applyState(next){
+    state = next;
+    sketch.active = false;
+    sketch.points = [];
+    sketch.cursor = null;
+    sketchT = null;
+    hover = null;
+    viewMode = 'top';
+    els.tip.style.display = 'none';
+    syncUI();
+    renderStockHoles();
+    renderOps();
+    refresh();
+  }
+
+  /* ---------- заготовка: создание, форма, размеры ---------- */
+
+  els.wcs.innerHTML = M.WCS_LIST.map(k => `<option value="${k}">${k}</option>`).join('');
+
+  function ensureOriginDefaults(shape){
+    const valid = shape === 'cyl' ? M.CYL_ORIGINS
+      : shape === 'hex' ? M.HEX_ORIGINS
+      : shape === 'prism' ? M.PRISM_ORIGINS
+      : shape === 'revolve' ? M.REVOLVE_ORIGINS
+      : M.BOX_ORIGINS;
+    if(!valid.includes(state.origin.xy)) state.origin.xy = shape === 'box' ? 'bl' : shape === 'prism' || shape === 'revolve' ? 'sketch' : 'center';
+    state.origin.z = shape === 'revolve' ? 'axis' : (state.origin.z === 'bottom' ? 'bottom' : 'top');
+  }
+
+  function onTileClick(shapeName){
+    if(shapeName === 'prism' || shapeName === 'revolve'){
+      const existing = state.stock && state.stock.shape === shapeName ? state.stock : null;
+      startSketch(shapeName, existing ? {
+        points: existing.points.map(p => ({ x: p.x, y: p.y })),
+        h: existing.z,
+        axis: existing.axis || 'x'
+      } : null);
+      return;
+    }
+    if(!state.stock){
+      const st = M.newStock(shapeName);
+      state = M.emptyState();
+      state.stock = st;
+      state.origin = { xy: shapeName === 'box' ? 'bl' : 'center', z: 'top' };
+      state.wcs = 'G54';
+      syncUI();
+      renderStockHoles();
+      renderOps();
+      refresh();
+      return;
+    }
+    if(state.stock.shape === shapeName) return;
+    state.stock.shape = shapeName;
+    ensureOriginDefaults(shapeName);
+    syncUI();
+    refresh();
+  }
+  shapeTiles.forEach(btn => btn.addEventListener('click', () => onTileClick(btn.dataset.shape)));
+
+  function syncHeights(v, except){
+    [els.sz, els.shz, els.shzHex].forEach(inp => { if(inp && inp !== except) inp.value = v; });
+  }
+
+  [
+    ['sx', 'x'], ['sy', 'y'], ['sz', 'z'], ['sr', 'r'],
+    ['sdia', 'dia'], ['shz', 'z'], ['ss', 's'], ['shzHex', 'z']
+  ].forEach(([id, key]) => {
+    const el = els[id];
+    const min = key === 'r' ? 0 : 0.1;
+    el.addEventListener('input', () => {
+      if(!state.stock) return;
+      const v = parseFloat(el.value.replace(',', '.'));
+      if(isFinite(v) && v >= min && v <= M.MAX_COORD){
+        state.stock[key] = v;
+        if(key === 'z') syncHeights(v, el);
+        refresh();
+      }
+    });
+    el.addEventListener('blur', () => {
+      if(!state.stock) return;
+      const v = parseFloat(el.value.replace(',', '.'));
+      if(!(isFinite(v) && v >= min && v <= M.MAX_COORD)){
+        el.value = state.stock[key];
+        if(key === 'z') syncHeights(state.stock.z, null);
+      }
+    });
+  });
+
+  els.prismH.addEventListener('input', () => {
+    if(!state.stock || state.stock.shape !== 'prism') return;
+    const v = parseFloat(els.prismH.value.replace(',', '.'));
+    if(isFinite(v) && v >= 0.1 && v <= M.MAX_COORD){
+      state.stock.z = v;
+      refresh();
+    }
+  });
+  els.prismH.addEventListener('blur', () => {
+    if(!state.stock || state.stock.shape !== 'prism') return;
+    const v = parseFloat(els.prismH.value.replace(',', '.'));
+    if(!(isFinite(v) && v >= 0.1 && v <= M.MAX_COORD)) els.prismH.value = state.stock.z;
+  });
+
+  els.oxy.addEventListener('change', () => { state.origin.xy = els.oxy.value; refresh(); });
+  els.oz.addEventListener('change', () => { state.origin.z = els.oz.value; refresh(); });
+  els.wcs.addEventListener('change', () => { state.wcs = els.wcs.value; refresh(); });
+
+  els.removeStock.addEventListener('click', () => {
+    state = M.emptyState();
+    hover = null;
+    sketch.active = false;
+    sketch.points = [];
+    sketch.cursor = null;
+    viewMode = 'top';
+    els.tip.style.display = 'none';
+    syncUI();
+    renderStockHoles();
+    renderOps();
+    refresh();
+  });
+
+  /* ---------- эскиз ---------- */
+
+  function startSketch(mode, prefill){
+    sketch.active = true;
+    sketch.mode = mode === 'revolve' ? 'revolve' : 'prism';
+    sketch.points = prefill && Array.isArray(prefill.points) ? prefill.points.map(p => ({ x: p.x, y: p.y })) : [];
+    sketch.cursor = null;
+    sketch.selected = null;
+    sketch.draft = null;
+    sketch.tool = 'poly';
+    sketch.snap = 1;
+    sketch.axis = prefill && prefill.axis === 'y' ? 'y' : 'x';
+    sketchView.zoom = 1;
+    sketchView.panX = 0;
+    sketchView.panY = 0;
+    sketchDrag = null;
+    els.sketchH.value = prefill && prefill.h ? prefill.h : 12;
+    els.sketchAxis.value = sketch.axis;
+    els.sketchTool.value = 'poly';
+    els.sketchSnap.value = '1';
+    hover = null;
+    els.tip.style.display = 'none';
+    els.sketchTitle.textContent = sketch.mode === 'prism' ? 'Эскиз → вытяжка' : 'Эскиз → вращение';
+    els.sketchNote.textContent = sketch.mode === 'prism'
+      ? 'Нарисуйте замкнутый контур в виде сверху: кликами, прямоугольником или кругом. Затем задайте высоту и нажмите «Создать заготовку».'
+      : 'Нарисуйте профиль с одной стороны оси вращения. Ось X — горизонтальная линия (контур выше, Y ≥ 0); ось Y — вертикальная (контур справа, X ≥ 0).';
+    els.sketchPrismOpts.classList.toggle('hidden', sketch.mode !== 'prism');
+    els.sketchRevolveOpts.classList.toggle('hidden', sketch.mode !== 'revolve');
+    renderSketchPoints();
+    syncUI();
+    syncSketchUI();
+    drawAll();
+  }
+
+  function sketchCheck(){
+    if(sketch.draft){
+      return { ok: false, msg: 'Завершите фигуру вторым кликом или нажмите Esc, чтобы сбросить начало.' };
+    }
+    const pts = sketch.points;
+    if(pts.length < 3){
+      return { ok: false, msg: pts.length === 0 ? '' : `Точек пока ${pts.length} — нужно минимум 3.` };
+    }
+    if(Math.abs(M.signedArea(pts)) < 1){
+      return { ok: false, msg: 'Контур слишком маленький или вырожденный (площадь ~0).' };
+    }
+    if(sketch.mode === 'prism'){
+      const h = parseFloat(String(els.sketchH.value).replace(',', '.'));
+      if(!(isFinite(h) && h >= 0.1 && h <= M.MAX_COORD)){
+        return { ok: false, msg: 'Высота вытяжки должна быть от 0.1 до 100000 мм.' };
+      }
+    } else {
+      const axis = sketch.axis;
+      const bad = pts.some(p => axis === 'y' ? p.x < -1e-9 : p.y < -1e-9);
+      if(bad){
+        return {
+          ok: false,
+          msg: axis === 'y'
+            ? 'Для вращения вокруг оси Y контур должен быть справа от оси (X ≥ 0).'
+            : 'Для вращения вокруг оси X контур должен быть выше оси (Y ≥ 0).'
+        };
+      }
+      const maxR = Math.max(...pts.map(p => axis === 'y' ? p.x : p.y));
+      if(!(maxR > 1e-9)) return { ok: false, msg: 'Нулевой радиус: контур лежит на оси вращения.' };
+    }
+    return { ok: true, msg: '' };
+  }
+
+  function syncSketchUI(){
+    if(!sketch.active) return;
+    const chk = sketchCheck();
+    els.sketchCreate.disabled = !chk.ok;
+    els.sketchUndo.disabled = !sketch.points.length && !sketch.draft && sketch.selected === null;
+    els.sketchPtsCount.textContent = String(sketch.points.length);
+    if(chk.msg){
+      els.sketchMsg.textContent = '⚠ ' + chk.msg;
+      els.sketchMsg.classList.remove('hidden');
+    } else {
+      els.sketchMsg.textContent = '';
+      els.sketchMsg.classList.add('hidden');
+    }
+  }
+
+  function redrawSketch(){
+    if(!sketch.active) return;
+    sketchT = V.drawSketch(els.ctop, {
+      mode: sketch.mode, axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
+      tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView
+    });
+  }
+
+  function snapScalar(v){
+    const s = sketch.snap;
+    if(!(s > 0)) return round3(Math.round(v * 10) / 10);
+    return round3(Math.round(v / s) * s);
+  }
+
+  function snapPoint(w){
+    return { x: snapScalar(w.x), y: snapScalar(w.y) };
+  }
+
+  function sketchPointFromEvent(e){
+    if(!sketchT) return null;
+    const r = els.ctop.getBoundingClientRect();
+    const raw = sketchT.inv(e.clientX - r.left, e.clientY - r.top);
+    if(!isFinite(raw.x) || !isFinite(raw.y)) return null;
+    const pt = snapPoint(raw);
+    if(Math.abs(pt.x) > M.MAX_COORD || Math.abs(pt.y) > M.MAX_COORD) return null;
+    return pt;
+  }
+
+  function screenOfPoint(e){
+    const r = els.ctop.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  function sketchPointAt(sx, sy){
+    if(!sketchT) return -1;
+    let best = -1, bestD = 11;
+    sketch.points.forEach((p, i) => {
+      const s = sketchT.T(p.x, p.y);
+      const d = Math.hypot(s.x - sx, s.y - sy);
+      if(d <= bestD){ bestD = d; best = i; }
+    });
+    return best;
+  }
+
+  function renderSketchPoints(){
+    els.sketchPoints.innerHTML = '';
+    els.sketchPtsCount.textContent = String(sketch.points.length);
+    if(!sketch.points.length){
+      const d = document.createElement('div');
+      d.className = 'pt-empty';
+      d.textContent = 'Точек пока нет — кликните по виду сверху (или выберите прямоугольник / круг).';
+      els.sketchPoints.appendChild(d);
+      return;
+    }
+    sketch.points.forEach((p, i) => {
+      const row = document.createElement('div');
+      row.className = 'pt-row' + (sketch.selected === i ? ' selected' : '');
+      row.dataset.i = i;
+      row.innerHTML = `<span class="pt-no">${i + 1}</span>
+        <input data-px="x" type="number" step="0.5" value="${p.x}" aria-label="X точки ${i + 1}">
+        <input data-px="y" type="number" step="0.5" value="${p.y}" aria-label="Y точки ${i + 1}">
+        <button class="icon-btn" data-pdel type="button" title="Удалить точку ${i + 1}" aria-label="Удалить точку ${i + 1}">✕</button>`;
+      row.addEventListener('pointerdown', e => {
+        if(e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON') return;
+        selectSketchPoint(i);
+      });
+      row.querySelectorAll('input').forEach(inp => {
+        const ax = inp.dataset.px;
+        inp.addEventListener('focus', () => selectSketchPoint(i));
+        inp.addEventListener('input', () => {
+          const v = parseFloat(inp.value.replace(',', '.'));
+          if(isFinite(v) && Math.abs(v) <= M.MAX_COORD){
+            if(ax === 'x') p.x = round3(v); else p.y = round3(v);
+            syncSketchUI();
+            redrawSketch();
+          }
+        });
+        inp.addEventListener('blur', () => {
+          inp.value = ax === 'x' ? p.x : p.y;
+        });
+      });
+      row.querySelector('[data-pdel]').addEventListener('click', () => removeSketchPoint(i));
+      els.sketchPoints.appendChild(row);
+    });
+  }
+
+  function syncSketchPointInputs(i){
+    const row = els.sketchPoints.querySelector(`.pt-row[data-i="${i}"]`);
+    if(!row) return;
+    const p = sketch.points[i];
+    if(!p) return;
+    const ix = row.querySelector('[data-px="x"]');
+    const iy = row.querySelector('[data-px="y"]');
+    if(ix) ix.value = p.x;
+    if(iy) iy.value = p.y;
+  }
+
+  function selectSketchPoint(i){
+    const idx = typeof i === 'number' && i >= 0 && i < sketch.points.length ? i : null;
+    if(sketch.selected === idx) return;
+    sketch.selected = idx;
+    els.sketchPoints.querySelectorAll('.pt-row').forEach(r => {
+      r.classList.toggle('selected', Number(r.dataset.i) === sketch.selected);
+    });
+    redrawSketch();
+  }
+
+  function removeSketchPoint(i){
+    if(i < 0 || i >= sketch.points.length) return;
+    sketch.points.splice(i, 1);
+    if(sketch.selected === i) sketch.selected = null;
+    else if(sketch.selected !== null && sketch.selected > i) sketch.selected--;
+    renderSketchPoints();
+    syncSketchUI();
+    redrawSketch();
+  }
+
+  function undoSketchPoint(){
+    if(!sketch.active) return;
+    if(sketch.draft){
+      sketch.draft = null;
+      syncSketchUI();
+      redrawSketch();
+      return;
+    }
+    if(sketch.selected !== null){
+      removeSketchPoint(sketch.selected);
+      return;
+    }
+    if(!sketch.points.length) return;
+    sketch.points.pop();
+    renderSketchPoints();
+    syncSketchUI();
+    redrawSketch();
+  }
+
+  function cancelSketch(){
+    if(!sketch.active) return;
+    sketch.active = false;
+    sketch.points = [];
+    sketch.cursor = null;
+    sketch.selected = null;
+    sketch.draft = null;
+    sketch.tool = 'poly';
+    sketchDrag = null;
+    sketchT = null;
+    els.sketchMsg.textContent = '';
+    els.sketchMsg.classList.add('hidden');
+    syncUI();
+    refresh();
+  }
+
+  function createFromSketch(){
+    if(!sketch.active) return;
+    const chk = sketchCheck();
+    if(!chk.ok){ syncSketchUI(); return; }
+    const pts = sketch.points.map(p => ({ x: p.x, y: p.y }));
+    let stock;
+    let origin;
+    if(sketch.mode === 'prism'){
+      const h = parseFloat(String(els.sketchH.value).replace(',', '.'));
+      stock = M.stockFromSketch('prism', pts, { h });
+      origin = { xy: 'sketch', z: 'top' };
+    } else {
+      stock = M.stockFromSketch('revolve', pts, { axis: sketch.axis });
+      origin = { xy: 'sketch', z: 'axis' };
+    }
+    if(!stock){ syncSketchUI(); return; }
+
+    const prevHoles = state.stock && Array.isArray(state.stock.holes)
+      ? state.stock.holes.map(h => Object.assign({}, h))
+      : [];
+    const wasEmpty = !state.stock;
+    if(wasEmpty) state = M.emptyState();
+    state.stock = stock;
+    state.origin = origin;
+    state.wcs = state.wcs || 'G54';
+    if(!Array.isArray(state.ops)) state.ops = [];
+
+    sketch.active = false;
+    sketch.points = [];
+    sketch.cursor = null;
+    sketch.selected = null;
+    sketch.draft = null;
+    sketch.tool = 'poly';
+    sketchDrag = null;
+    sketchT = null;
+    viewMode = 'top';
+    hover = null;
+    els.tip.style.display = 'none';
+    els.sketchMsg.textContent = '';
+    els.sketchMsg.classList.add('hidden');
+    syncUI();
+    renderStockHoles();
+    renderOps();
+    refresh();
+  }
+
+  function finishRectDraft(draft, pt){
+    const x1 = Math.min(draft.x, pt.x), x2 = Math.max(draft.x, pt.x);
+    const y1 = Math.min(draft.y, pt.y), y2 = Math.max(draft.y, pt.y);
+    if(!(x2 - x1 > 1e-9 && y2 - y1 > 1e-9)) return false;
+    sketch.points = [
+      { x: round3(x1), y: round3(y1) },
+      { x: round3(x2), y: round3(y1) },
+      { x: round3(x2), y: round3(y2) },
+      { x: round3(x1), y: round3(y2) }
+    ];
+    return true;
+  }
+
+  function finishCircleDraft(draft, pt){
+    let r = Math.hypot(pt.x - draft.x, pt.y - draft.y);
+    if(sketch.snap > 0) r = Math.round(r / sketch.snap) * sketch.snap;
+    r = round3(r);
+    if(!(r > 1e-9)) return false;
+    const n = 48;
+    sketch.points = [];
+    for(let k = 0; k < n; k++){
+      const a = Math.PI * 2 * k / n;
+      sketch.points.push({ x: round3(draft.x + r * Math.cos(a)), y: round3(draft.y + r * Math.sin(a)) });
+    }
+    return true;
+  }
+
+  function handleSketchDown(e){
+    if(e.button === 1 || e.button === 2 || (e.button === 0 && e.shiftKey && e.pointerType === 'mouse')){
+      sketchDrag = {
+        kind: 'pan', id: e.pointerId,
+        x: e.clientX, y: e.clientY,
+        panX: sketchView.panX, panY: sketchView.panY
+      };
+      try{ els.ctop.setPointerCapture(e.pointerId); }catch(_){}
+      e.preventDefault();
+      return;
+    }
+    if(e.pointerType === 'mouse' && e.button !== 0) return;
+    if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    const pt = sketchPointFromEvent(e);
+    if(!pt) return;
+    sketch.cursor = pt;
+
+    if(sketch.tool === 'poly'){
+      const sc = screenOfPoint(e);
+      const hit = sketchPointAt(sc.x, sc.y);
+      if(hit >= 0){
+        selectSketchPoint(hit);
+        sketchDrag = { kind: 'point', id: e.pointerId, index: hit, moved: false };
+        try{ els.ctop.setPointerCapture(e.pointerId); }catch(_){}
+        redrawSketch();
+        return;
+      }
+      const last = sketch.points[sketch.points.length - 1];
+      if(!last || last.x !== pt.x || last.y !== pt.y){
+        if(sketch.points.length < 500) sketch.points.push(pt);
+      }
+      sketch.selected = sketch.points.length - 1;
+      renderSketchPoints();
+      syncSketchUI();
+      redrawSketch();
+      return;
+    }
+
+    if(!sketch.draft){
+      sketch.draft = pt;
+      sketch.selected = null;
+      selectSketchPoint(null);
+      syncSketchUI();
+      redrawSketch();
+      return;
+    }
+
+    let done = false;
+    if(sketch.tool === 'rect') done = finishRectDraft(sketch.draft, pt);
+    else if(sketch.tool === 'circle') done = finishCircleDraft(sketch.draft, pt);
+    if(!done) return;
+    sketch.draft = null;
+    sketch.selected = null;
+    sketch.tool = 'poly';
+    els.sketchTool.value = 'poly';
+    renderSketchPoints();
+    syncSketchUI();
+    redrawSketch();
+  }
+
+  function handleSketchMove(e){
+    if(sketchDrag && sketchDrag.id === e.pointerId){
+      if(sketchDrag.kind === 'pan'){
+        if(!sketchT) return;
+        const dx = e.clientX - sketchDrag.x;
+        const dy = e.clientY - sketchDrag.y;
+        sketchView.panX = sketchDrag.panX - dx / sketchT.scale;
+        sketchView.panY = sketchDrag.panY + dy / sketchT.scale;
+        redrawSketch();
+        return;
+      }
+      if(sketchDrag.kind === 'point'){
+        const pt = sketchPointFromEvent(e);
+        if(!pt) return;
+        const i = sketchDrag.index;
+        if(sketch.points[i]) sketch.points[i] = pt;
+        sketchDrag.moved = true;
+        sketch.cursor = pt;
+        syncSketchPointInputs(i);
+        syncSketchUI();
+        redrawSketch();
+        return;
+      }
+    }
+    const pt = sketchPointFromEvent(e);
+    if(!pt) return;
+    if(!sketch.cursor || sketch.cursor.x !== pt.x || sketch.cursor.y !== pt.y){
+      sketch.cursor = pt;
+      redrawSketch();
+    }
+  }
+
+  function endSketchDrag(e){
+    if(sketchDrag && (e.pointerId === undefined || sketchDrag.id === e.pointerId)){
+      try{ els.ctop.releasePointerCapture(sketchDrag.id); }catch(_){}
+      sketchDrag = null;
+    }
+  }
+
+  function zoomSketchAt(sx, sy, factor){
+    if(!sketchT) return;
+    const before = sketchT.inv(sx, sy);
+    sketchView.zoom = clampNum(sketchView.zoom * factor, 0.35, 8);
+    const ns = sketchT.baseScale * sketchView.zoom;
+    sketchView.panX = before.x - (sx - sketchT.W / 2) / ns;
+    sketchView.panY = before.y - (sketchT.H / 2 - sy) / ns;
+    redrawSketch();
+  }
+
+  function fitSketchView(){
+    if(!sketch.active) return;
+    const r = els.ctop.getBoundingClientRect();
+    const base = Math.max(0.8, Math.min(r.width, r.height) / 220);
+    if(sketch.points.length >= 2){
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      sketch.points.forEach(p => {
+        if(p.x < x0) x0 = p.x;
+        if(p.x > x1) x1 = p.x;
+        if(p.y < y0) y0 = p.y;
+        if(p.y > y1) y1 = p.y;
+      });
+      const bw = Math.max(x1 - x0, 10), bh = Math.max(y1 - y0, 10);
+      const need = Math.min((r.width - 100) / bw, (r.height - 130) / bh);
+      sketchView.zoom = clampNum(need / base, 0.35, 8);
+      sketchView.panX = (x0 + x1) / 2;
+      sketchView.panY = (y0 + y1) / 2;
+    } else {
+      sketchView.zoom = 1;
+      sketchView.panX = 0;
+      sketchView.panY = 0;
+    }
+    redrawSketch();
+  }
+
+  els.sketchH.addEventListener('input', () => { if(sketch.active) syncSketchUI(); });
+  els.sketchAxis.addEventListener('change', () => {
+    if(!sketch.active) return;
+    sketch.axis = els.sketchAxis.value === 'y' ? 'y' : 'x';
+    syncSketchUI();
+    redrawSketch();
+  });
+  els.sketchTool.addEventListener('change', () => {
+    if(!sketch.active) return;
+    const v = els.sketchTool.value;
+    sketch.tool = v === 'rect' || v === 'circle' ? v : 'poly';
+    sketch.draft = null;
+    syncSketchUI();
+    redrawSketch();
+  });
+  els.sketchSnap.addEventListener('change', () => {
+    if(!sketch.active) return;
+    const v = parseFloat(els.sketchSnap.value);
+    sketch.snap = isFinite(v) && v > 0 ? v : 0;
+    redrawSketch();
+  });
+  els.sketchCreate.addEventListener('click', createFromSketch);
+  els.sketchUndo.addEventListener('click', undoSketchPoint);
+  els.sketchCancel.addEventListener('click', cancelSketch);
+
+  els.sketchZoomIn.addEventListener('click', () => {
+    if(!sketch.active || !sketchT) return;
+    zoomSketchAt(sketchT.W / 2, sketchT.H / 2, 1.25);
+  });
+  els.sketchZoomOut.addEventListener('click', () => {
+    if(!sketch.active || !sketchT) return;
+    zoomSketchAt(sketchT.W / 2, sketchT.H / 2, 0.8);
+  });
+  els.sketchZoomFit.addEventListener('click', fitSketchView);
+
+  document.addEventListener('keydown', e => {
+    if(!sketch.active) return;
+    const tag = e.target && e.target.tagName;
+    if(tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if(e.key === 'Enter'){
+      e.preventDefault();
+      if(!els.sketchCreate.disabled) createFromSketch();
+    } else if(e.key === 'Backspace' || e.key === 'Delete'){
+      e.preventDefault();
+      if(sketch.selected !== null) removeSketchPoint(sketch.selected);
+      else undoSketchPoint();
+    } else if(e.key === 'Escape'){
+      e.preventDefault();
+      if(sketch.draft){
+        sketch.draft = null;
+        syncSketchUI();
+        redrawSketch();
+      } else {
+        cancelSketch();
+      }
+    } else if(sketch.selected !== null && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')){
+      e.preventDefault();
+      const step = sketch.snap > 0 ? sketch.snap : 1;
+      const p = sketch.points[sketch.selected];
+      if(!p) return;
+      if(e.key === 'ArrowLeft') p.x = round3(p.x - step);
+      if(e.key === 'ArrowRight') p.x = round3(p.x + step);
+      if(e.key === 'ArrowUp') p.y = round3(p.y + step);
+      if(e.key === 'ArrowDown') p.y = round3(p.y - step);
+      syncSketchPointInputs(sketch.selected);
+      syncSketchUI();
+      redrawSketch();
+    }
+  });
+
+  els.redrawPrism.addEventListener('click', () => {
+    if(!state.stock || state.stock.shape !== 'prism') return;
+    startSketch('prism', { points: state.stock.points.map(p => ({ x: p.x, y: p.y })), h: state.stock.z });
+  });
+  els.redrawRevolve.addEventListener('click', () => {
+    if(!state.stock || state.stock.shape !== 'revolve') return;
+    startSketch('revolve', { points: state.stock.points.map(p => ({ x: p.x, y: p.y })), axis: state.stock.axis || 'x' });
+  });
+
+  /* ---------- добавление элементов ---------- */
+
+  function stockCenter(){
+    if(!state.stock) return { x: 0, y: 0, w: 0, h: 0 };
+    const g = M.geom(state);
+    return {
+      x: Math.round(((g.x0 + g.x1) / 2) * 10) / 10,
+      y: Math.round(((g.y0 + g.y1) / 2) * 10) / 10,
+      w: g.x1 - g.x0,
+      h: g.y1 - g.y0
+    };
+  }
+
+  els.addStockHole.addEventListener('click', () => {
+    if(!state.stock) return;
+    const c = stockCenter();
+    state.stock.holes.push({ x: c.x, y: c.y, d: 20, depth: 5, through: true });
+    hover = null;
+    renderStockHoles();
+    refresh();
+    const last = els.stockHoles.lastElementChild;
+    if(last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
+  });
+
+  els.addHole.addEventListener('click', () => {
+    if(!state.stock) return;
+    const c = stockCenter();
+    state.ops.push({
+      type: 'hole', x: c.x, y: c.y, d: 8.5, depth: 5, through: true,
+      toolId: 'drill-8.5', toolD: 8.5
+    });
+    hover = null;
+    renderOps();
+    refresh();
+    const last = els.ops.lastElementChild;
+    if(last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
+  });
+
+  els.addThread.addEventListener('click', () => {
+    if(!state.stock) return;
+    const c = stockCenter();
+    state.ops.push({
+      type: 'thread', x: c.x, y: c.y, d: 6, depth: 5, through: true,
+      toolId: 'tap-m6', toolD: 6
+    });
+    hover = null;
+    renderOps();
+    refresh();
+    const last = els.ops.lastElementChild;
+    if(last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
+  });
+
+  els.addPocket.addEventListener('click', () => {
+    if(!state.stock) return;
+    const c = stockCenter();
+    const w = Math.round(Math.max(5, Math.min(40, c.w * 0.4)) * 10) / 10;
+    const h = Math.round(Math.max(5, Math.min(24, c.h * 0.4)) * 10) / 10;
+    state.ops.push({
+      type: 'pocket', x: c.x, y: c.y, w, h, r: Math.min(5, w / 2, h / 2),
+      depth: 4, toolId: 'mill-10', toolD: 10
+    });
+    hover = null;
+    renderOps();
+    refresh();
+    const last = els.ops.lastElementChild;
+    if(last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
+  });
+
+  function pushOp(op){
+    state.ops.push(Object.assign({ s: null, f: null, ap: null, passes: null }, op));
+    hover = null;
+    renderOps();
+    refresh();
+    const last = els.ops.lastElementChild;
+    if(last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
+  }
+
+  els.addFace.addEventListener('click', () => {
+    if(!state.stock) return;
+    pushOp({ type: 'face', depth: 1, finish: false, finishAllowance: 0.3, stepover: 0.75, toolId: 'face-63-eap', toolD: 63 });
+  });
+
+  els.addSlot.addEventListener('click', () => {
+    if(!state.stock) return;
+    const c = stockCenter();
+    pushOp({ type: 'slot', y: c.y, depth: 4, toolId: 'mill-10', toolD: 10 });
+  });
+
+  els.addChamferOuter.addEventListener('click', () => {
+    if(!state.stock) return;
+    pushOp({ type: 'chamfer_outer', depth: 1, toolId: 'mill-10', toolD: 10 });
+  });
+
+  els.addChamferHole.addEventListener('click', () => {
+    if(!state.stock) return;
+    const h = (state.stock.holes || [])[0];
+    const c = stockCenter();
+    pushOp({
+      type: 'chamfer_hole', x: h ? h.x : c.x, y: h ? h.y : c.y,
+      edgeD: h ? h.d : 20, depth: 1, toolId: 'mill-10', toolD: 10
+    });
+  });
+
+  /* ---------- кнопки ---------- */
+
+  els.preset.addEventListener('click', () => applyState(M.defaultState()));
+
+  els.clear.addEventListener('click', () => {
+    if(!state.stock) return;
+    state.ops = [];
+    hover = null;
+    renderOps();
+    refresh();
+  });
+
+  els.save.addEventListener('click', () => {
+    const payload = Object.assign(
+      { tool: 'zagotovka-3d', version: 4 },
+      state
+    );
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = 'заготовка-3d.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  els.loadBtn.addEventListener('click', () => { els.load.click(); });
+
+  els.load.addEventListener('change', e => {
+    const inp = e.target;
+    const f = inp.files && inp.files[0];
+    if(!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      try{
+        const text = String(rd.result).replace(/^\uFEFF/, '');
+        const o = JSON.parse(text);
+        if(!o || (!o.stock && !Array.isArray(o.ops) && !Array.isArray(o.holes) && !Array.isArray(o.pockets))){
+          throw new Error('не похоже на файл Заготовка 3D');
+        }
+        applyState(M.normalize(o));
+      }catch(err){
+        alert('Не получилось прочитать JSON: ' + err.message);
+      }
+      inp.value = '';
+    };
+    rd.onerror = () => {
+      alert('Не удалось прочитать файл');
+      inp.value = '';
+    };
+    rd.readAsText(f);
+  });
+
+  els.copy.addEventListener('click', async () => {
+    const done = () => {
+      els.copy.textContent = 'Скопировано';
+      setTimeout(() => { els.copy.textContent = 'Копировать'; }, 1200);
+    };
+    const fail = () => {
+      els.copy.textContent = 'Не удалось';
+      setTimeout(() => { els.copy.textContent = 'Копировать'; }, 1600);
+    };
+    try{
+      await navigator.clipboard.writeText(summaryCopy);
+      done();
+    }catch(_){
+      const ta = document.createElement('textarea');
+      ta.value = summaryCopy;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      ta.style.top = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try{ ok = document.execCommand('copy'); }catch(__){ ok = false; }
+      ta.remove();
+      if(ok) done(); else fail();
+    }
+  });
+
+  function downloadText(fileName, content, mime){
+    const blob = new Blob([content], { type: mime });
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  els.exportStep.addEventListener('click', () => {
+    if(!state.stock) return;
+    try{
+      const res = window.ZagExport.buildSTEP(state);
+      downloadText(res.fileName, res.text, 'model/step');
+      if(res.skipped && res.skipped.length){
+        alert('STEP сохранён, но часть элементов не вошла: ' + res.skipped.join('; '));
+      }
+    }catch(err){
+      alert('Не удалось собрать STEP: ' + err.message);
+    }
+  });
+
+  els.exportDxf.addEventListener('click', () => {
+    if(!state.stock) return;
+    try{
+      const res = window.ZagExport.dxfText(state);
+      downloadText(res.fileName, res.text, 'image/vnd.dxf');
+    }catch(err){
+      alert('Не удалось собрать DXF: ' + err.message);
+    }
+  });
+
+  /* ---------- 3D: вращение и масштаб ---------- */
+
+  let raf3d = 0;
+  function schedule3D(){
+    if(!state.stock || sketch.active) return;
+    if(raf3d) return;
+    raf3d = window.requestAnimationFrame(() => {
+      raf3d = 0;
+      if(state.stock && !sketch.active) V.draw3D(els.c3d, state, view, validation, camView());
+    });
+  }
+  function resetView3D(){
+    view.az = -55;
+    view.el = 28;
+    view.zoom = 1;
+    schedule3D();
+  }
+
+  let drag = null;
+  els.c3d.addEventListener('pointerdown', e => {
+    if(!state.stock || sketch.active) return;
+    if(e.pointerType === 'mouse' && e.button !== 0) return;
+    drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    try{ els.c3d.setPointerCapture(e.pointerId); }catch(_){}
+    els.c3d.style.cursor = 'grabbing';
+  });
+  els.c3d.addEventListener('pointermove', e => {
+    if(!drag || e.pointerId !== drag.id) return;
+    const dxp = e.clientX - drag.x;
+    const dyp = e.clientY - drag.y;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    view.az -= dxp * 0.45;
+    view.el = Math.max(-85, Math.min(85, view.el + dyp * 0.4));
+    schedule3D();
+  });
+  function endDrag(){
+    if(drag){
+      try{ els.c3d.releasePointerCapture(drag.id); }catch(_){}
+      drag = null;
+      els.c3d.style.cursor = 'grab';
+    }
+  }
+  els.c3d.addEventListener('pointerup', endDrag);
+  els.c3d.addEventListener('pointercancel', endDrag);
+  els.c3d.addEventListener('wheel', e => {
+    if(!state.stock || sketch.active) return;
+    e.preventDefault();
+    view.zoom = Math.max(0.45, Math.min(3.5, view.zoom * Math.exp(-e.deltaY * 0.0012)));
+    schedule3D();
+  }, { passive: false });
+  els.c3d.addEventListener('dblclick', () => { if(state.stock && !sketch.active) resetView3D(); });
+
+  els.c3d.addEventListener('keydown', e => {
+    if(!state.stock || sketch.active) return;
+    let used = true;
+    if(e.key === 'ArrowLeft') view.az += 6;
+    else if(e.key === 'ArrowRight') view.az -= 6;
+    else if(e.key === 'ArrowUp') view.el = Math.max(-85, view.el - 4);
+    else if(e.key === 'ArrowDown') view.el = Math.min(85, view.el + 4);
+    else if(e.key === '+' || e.key === '=') view.zoom = Math.min(3.5, view.zoom * 1.1);
+    else if(e.key === '-' || e.key === '_') view.zoom = Math.max(0.45, view.zoom / 1.1);
+    else if(e.key === '0' || e.key === 'Home'){ view.az = -55; view.el = 28; view.zoom = 1; }
+    else used = false;
+    if(used){ e.preventDefault(); schedule3D(); }
+  });
+
+  /* ---------- переключатель вида 2D ---------- */
+
+  els.viewBtn.addEventListener('click', () => {
+    if(!state.stock || sketch.active) return;
+    const i = VIEW_ORDER.indexOf(viewMode);
+    viewMode = VIEW_ORDER[(i + 1) % VIEW_ORDER.length];
+    hover = null;
+    els.tip.style.display = 'none';
+    updateViewButton();
+    redraw2d();
+  });
+
+  /* ---------- наведение и подсказки (вид сверху) ---------- */
+
+  function hitAt(mx, my){
+    if(!topT || !state.stock) return null;
+    const wx = (mx - topT.ox) / topT.scale;
+    const wy = (topT.oy - my) / topT.scale;
+    const tol = 6 / topT.scale;
+    const g = M.geom(state);
+    for(let i = state.ops.length - 1; i >= 0; i--){
+      const op = state.ops[i];
+      const t = M.toolFor(op, state.tools);
+      if(op.type === 'hole' || op.type === 'thread'){
+        if(Math.hypot(wx - op.x, wy - op.y) <= Math.max(op.d / 2, tol)) return { kind: 'op', index: i };
+      } else if(op.type === 'pocket'){
+        const rr = M.effectivePocketRadius(op);
+        const qx = Math.abs(wx - op.x) - (op.w / 2 - rr);
+        const qy = Math.abs(wy - op.y) - (op.h / 2 - rr);
+        const sdf = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rr;
+        if(sdf <= 0) return { kind: 'op', index: i };
+      } else if(op.type === 'face'){
+        const d = M.stockInsideDist(g, wx, wy);
+        if(Math.abs(d) <= Math.max(t.d / 2, tol)) return { kind: 'op', index: i };
+      } else if(op.type === 'slot'){
+        const half = t.d / 2;
+        if(wy >= op.y - half - tol && wy <= op.y + half + tol && wx >= g.x0 - tol && wx <= g.x1 + tol) return { kind: 'op', index: i };
+      } else if(op.type === 'chamfer_outer'){
+        const d = M.stockInsideDist(g, wx, wy);
+        if(d >= 0 && d <= Math.max(t.d / 2, tol)) return { kind: 'op', index: i };
+      } else if(op.type === 'chamfer_hole'){
+        if(Math.hypot(wx - op.x, wy - op.y) <= Math.max(op.edgeD / 2, tol)) return { kind: 'op', index: i };
+      }
+    }
+    const holes = state.stock.holes;
+    for(let j = holes.length - 1; j >= 0; j--){
+      const h = holes[j];
+      if(Math.hypot(wx - h.x, wy - h.y) <= Math.max(h.d / 2, 6 / topT.scale)) return { kind: 'sh', index: j };
+    }
+    return null;
+  }
+
+  function sameHover(a, b){
+    if(!a || !b) return a === b;
+    return a.kind === b.kind && a.index === b.index;
+  }
+
+  function showTip(h, mx, my, vr){
+    if(!h || h.index < 0 || !state.stock){
+      els.tip.style.display = 'none';
+      return;
+    }
+    const lines = [];
+    if(h.kind === 'sh'){
+      const sh = state.stock.holes[h.index];
+      if(!sh){ els.tip.style.display = 'none'; return; }
+      const issues = validation.holeIssues[h.index] || [];
+      lines.push(`<b>Готовое отверстие Г${h.index + 1}</b>`);
+      lines.push(`<span class="tip-stock">часть заготовки — уже есть</span>`);
+      lines.push(`X ${M.fmt(sh.x)} · Y ${M.fmt(sh.y)}<br>Ø${M.fmt(sh.d)} · ${sh.through ? 'сквозное' : 'глубина ' + M.fmt(sh.depth)}`);
+      issues.forEach(msg => lines.push(`<span class="bad">! ${esc(msg)}</span>`));
+    } else {
+      const op = state.ops[h.index];
+      if(!op){ els.tip.style.display = 'none'; return; }
+      const t = M.toolFor(op, state.tools);
+      const entry = plan.map.get(t.key);
+      const issues = validation.opIssues[h.index] || [];
+      const opKind = (window.ZagCam.OP_LABELS[op.type] || 'Операция');
+      lines.push(`<b>Операция ${h.index + 1} · ${opKind}</b>`);
+      if(op.type === 'hole' || op.type === 'thread'){
+        lines.push(`X ${M.fmt(op.x)} · Y ${M.fmt(op.y)}<br>Ø${M.fmt(op.d)} · ${op.through ? 'сквозное' : 'глубина ' + M.fmt(op.depth)}`);
+      } else if(op.type === 'pocket'){
+        const rr = M.effectivePocketRadius(op);
+        lines.push(`X ${M.fmt(op.x)} · Y ${M.fmt(op.y)}<br>${M.fmt(op.w)}×${M.fmt(op.h)} · R${M.fmt(rr)} · глуб. ${M.fmt(op.depth)}`);
+      } else if(op.type === 'face'){
+        lines.push(`Верхняя грань · глуб. ${M.fmt(op.depth)}${op.finish ? ' + чистовой (припуск ' + M.fmt(op.finishAllowance) + ')' : ''}`);
+      } else if(op.type === 'slot'){
+        lines.push(`Y ${M.fmt(op.y)} · глуб. ${M.fmt(op.depth)} · вдоль X`);
+      } else if(op.type === 'chamfer_outer'){
+        lines.push(`Наружный контур · глуб. ${M.fmt(op.depth)} · по часовой`);
+      } else if(op.type === 'chamfer_hole'){
+        lines.push(`X ${M.fmt(op.x)} · Y ${M.fmt(op.y)}<br>Ø${M.fmt(op.edgeD)} · глуб. ${M.fmt(op.depth)} · по часовой`);
+      }
+      lines.push(`<span class="tip-tool">T${entry ? entry.tno : '?'} · ${esc(t.name)}</span>`);
+      issues.forEach(msg => lines.push(`<span class="bad">! ${esc(msg)}</span>`));
+    }
+    els.tip.innerHTML = lines.join('<br>');
+    els.tip.style.display = 'block';
+
+    const tw = els.tip.offsetWidth;
+    const th = els.tip.offsetHeight;
+    let left = mx + 14;
+    let top = my + 14;
+    if(left + tw > vr.width - 6) left = mx - tw - 14;
+    if(top + th > vr.height - 6) top = my - th - 14;
+    els.tip.style.left = Math.max(6, left) + 'px';
+    els.tip.style.top = Math.max(6, top) + 'px';
+  }
+
+  function onTopPointer(e){
+    if(sketch.active || viewMode !== 'top' || !state.stock || !topT) return;
+    const r = els.ctop.getBoundingClientRect();
+    const mx = e.clientX - r.left;
+    const my = e.clientY - r.top;
+    const hit = hitAt(mx, my);
+    if(!sameHover(hit, hover)){
+      hover = hit;
+      redraw2d();
+    }
+    const vr = els.viewTop.getBoundingClientRect();
+    showTip(hover, e.clientX - vr.left, e.clientY - vr.top, vr);
+  }
+
+  function hideTopTip(){
+    if(hover){
+      hover = null;
+      if(viewMode === 'top' && state.stock && !sketch.active) redraw2d();
+    }
+    els.tip.style.display = 'none';
+    if(sketch.active && sketch.cursor){
+      sketch.cursor = null;
+      redrawSketch();
+    }
+  }
+
+  els.ctop.addEventListener('pointerdown', e => {
+    if(sketch.active){ handleSketchDown(e); return; }
+    onTopPointer(e);
+  });
+  els.ctop.addEventListener('pointermove', e => {
+    if(sketch.active){ handleSketchMove(e); return; }
+    onTopPointer(e);
+  });
+  els.ctop.addEventListener('pointerup', e => {
+    if(sketch.active) endSketchDrag(e);
+  });
+  els.ctop.addEventListener('pointercancel', e => {
+    if(sketch.active){ endSketchDrag(e); return; }
+    hideTopTip();
+  });
+  els.ctop.addEventListener('pointerleave', () => {
+    if(sketch.active){
+      if(sketchDrag) return;
+      if(sketch.cursor){ sketch.cursor = null; redrawSketch(); }
+      return;
+    }
+    hideTopTip();
+  });
+  els.ctop.addEventListener('contextmenu', e => { if(sketch.active) e.preventDefault(); });
+  els.ctop.addEventListener('wheel', e => {
+    if(!sketch.active || !sketchT) return;
+    e.preventDefault();
+    const r = els.ctop.getBoundingClientRect();
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    zoomSketchAt(sx, sy, Math.exp(-e.deltaY * 0.0014));
+  }, { passive: false });
+
+  /* ---------- аккордеоны ---------- */
+
+  document.querySelectorAll('.acc-head').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest('.acc');
+      const open = card.classList.toggle('open');
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  });
+
+  /* ---------- размеры окна ---------- */
+
+  function onResize(){
+    if(sketch.active){
+      drawAll();
+      return;
+    }
+    if(!state.stock){
+      drawAll();
+      return;
+    }
+    topT = null;
+    V.draw3D(els.c3d, state, view, validation, camView());
+    if(viewMode === 'top') topT = V.drawTop(els.ctop, state, hover, validation, camView());
+    else V.drawSide(els.ctop, state, validation, viewMode);
+  }
+
+  if(window.ResizeObserver){
+    const ro = new ResizeObserver(() => onResize());
+    ro.observe(els.view3d);
+    ro.observe(els.viewTop);
+  } else {
+    window.addEventListener('resize', onResize);
+  }
+
+  /* ---------- CAM: материал, оснастка, генерация ---------- */
+
+  const ZC = window.ZagCam;
+  els.material.innerHTML = ZC.MATERIALS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+  els.post.innerHTML = ZC.POSTS.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+
+  els.material.addEventListener('change', () => {
+    state.material = els.material.value;
+    const mat = ZC.getMaterial(state.material);
+    els.camSum.textContent = `${mat.name} · Fanuc`;
+    refresh();
+  });
+  els.post.addEventListener('change', () => {
+    state.post = els.post.value;
+    refresh();
+  });
+
+  document.querySelectorAll('[data-ml]').forEach(inp => {
+    const k = inp.dataset.ml;
+    const limitOk = v => isFinite(v) && ((k === 'sMax' || k === 'fMax') ? (v > 0 && v <= 1000000) : Math.abs(v) <= M.MAX_COORD);
+    inp.addEventListener('input', () => {
+      state.machine = state.machine || {};
+      const raw = inp.value.trim();
+      if(raw === ''){
+        delete state.machine[k];
+        refresh();
+        return;
+      }
+      const v = parseFloat(raw.replace(',', '.'));
+      if(limitOk(v)){
+        state.machine[k] = v;
+        refresh();
+      }
+    });
+    inp.addEventListener('blur', () => {
+      const raw = inp.value.trim();
+      if(raw === ''){
+        if(state.machine) delete state.machine[k];
+        inp.value = '';
+        return;
+      }
+      const v = parseFloat(raw.replace(',', '.'));
+      if(!limitOk(v)) inp.value = state.machine && state.machine[k] != null ? state.machine[k] : '';
+    });
+  });
+  els.onParallels.addEventListener('change', () => {
+    state.fixture.onParallels = els.onParallels.checked;
+    els.parallelH.disabled = !state.fixture.onParallels;
+    refresh();
+  });
+  els.parallelH.addEventListener('input', () => {
+    const v = parseFloat(els.parallelH.value.replace(',', '.'));
+    if(isFinite(v) && v >= 0 && v <= M.MAX_COORD){
+      state.fixture.parallelH = v;
+      refresh();
+    }
+  });
+  els.parallelH.addEventListener('blur', () => { els.parallelH.value = state.fixture.parallelH; });
+
+  els.addClamp.addEventListener('click', () => {
+    if(!state.stock) return;
+    const g = M.geom(state);
+    state.fixture.clamps.push({
+      x: Math.round(g.x1 - 10), y: Math.round(g.y0 - 48), w: 20, d: 20, zTop: Math.round(g.z1 + 10)
+    });
+    renderClamps();
+    refresh();
+  });
+
+  els.camGenerate.addEventListener('click', () => {
+    if(!state.stock) return;
+    camResult = ZC.generate(state, state.post || 'fanuc-0i-mf');
+    updateCamUI();
+    drawAll();
+  });
+
+  els.camDownload.addEventListener('click', () => {
+    if(!camResult || !camResult.ok) return;
+    const blob = new Blob([camResult.code], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = 'program.nc';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  /* ---------- инструменты: форма нового инструмента ---------- */
+
+  els.addTool.addEventListener('click', () => {
+    if(!state.stock) return;
+    els.toolForm.classList.toggle('hidden');
+    if(!els.toolForm.classList.contains('hidden')){
+      resetToolForm();
+      els.tfName.focus();
+    }
+  });
+  els.tfCancel.addEventListener('click', () => els.toolForm.classList.add('hidden'));
+  els.tfKind.addEventListener('change', syncToolFormFields);
+  els.tfAdd.addEventListener('click', () => {
+    if(!state.stock) return;
+    const kind = els.tfKind.value;
+    const meta = T.KIND_META[kind];
+    if(!meta) return;
+    const d = parseFloat(els.tfD.value.replace(',', '.'));
+    if(!(d >= 0.1 && d <= M.MAX_COORD)){ els.tfD.focus(); return; }
+    const def = T.defaultsForKind(kind);
+    const num = (el, fb) => { const v = parseFloat(el.value.replace(',', '.')); return isFinite(v) ? v : fb; };
+    const stickout = num(els.tfStick, def.stickout);
+    const holderD = num(els.tfHd, def.holderD);
+    const holderLen = num(els.tfHl, def.holderLen);
+    const flutes = Math.round(num(els.tfFlutes, def.flutes || 4));
+    let rc = num(els.tfRc, def.rc || 0);
+    let pitch = num(els.tfPitch, def.pitch || 1);
+    if(!(stickout >= 1 && stickout <= M.MAX_COORD) || !(holderD >= 0.1 && holderD <= M.MAX_COORD) ||
+       !(holderLen >= 0 && holderLen <= M.MAX_COORD) || !(flutes >= 1 && flutes <= 12)) return;
+    const tools = state.tools = state.tools || [];
+    let n = 1;
+    while(tools.some(t => t.id === 'u' + n)) n++;
+    const id = 'u' + n;
+    const tool = {
+      id, kind,
+      name: (els.tfName.value.trim() || `${meta.label} Ø${M.fmt(d)}`).slice(0, 60),
+      d, flutes, stickout, holderD, holderLen
+    };
+    if(meta.rc) tool.rc = Math.max(0, Math.min(d / 2, rc));
+    if(meta.pitch) tool.pitch = Math.max(0.05, Math.min(20, pitch));
+    tools.push(tool);
+    els.toolForm.classList.add('hidden');
+    renderOps();
+    refresh();
+    const det = els.toolsOwn.querySelector(`.tool-edit[data-tool-id="${id}"]`);
+    if(det){
+      det.open = true;
+      if(det.scrollIntoView) det.scrollIntoView({ block: 'nearest' });
+    }
+  });
+
+  /* ---------- прогон траектории ---------- */
+
+  els.replayPlay.addEventListener('click', replayStart);
+  els.replayPrev.addEventListener('click', () => replayStep(-1));
+  els.replayNext.addEventListener('click', () => replayStep(1));
+  els.replaySpeed.addEventListener('change', () => {
+    const v = parseFloat(els.replaySpeed.value);
+    replay.speed = isFinite(v) && v > 0 ? v : 1;
+  });
+  els.replayScope.addEventListener('change', () => {
+    stopReplay();
+    replay.scope = els.replayScope.value;
+    replay.seg = 0;
+    replay.t = 0;
+    buildReplayList();
+    syncReplayUI();
+    drawAll();
+  });
+  els.replayPos.addEventListener('input', () => {
+    stopReplay();
+    replaySeek(parseFloat(els.replayPos.value) / 1000);
+    syncReplayUI();
+    drawAll();
+  });
+  els.replayTool.addEventListener('change', () => {
+    replay.showTool = els.replayTool.checked;
+    drawAll();
+  });
+
+  /* ---------- старт ---------- */
+
+  state = loadState();
+  syncUI();
+  renderStockHoles();
+  renderOps();
+  refresh();
+})();

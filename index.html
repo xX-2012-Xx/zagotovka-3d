@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Заготовка 3D — конструктор детали и нуля G54–G59</title>
+<meta name="description" content="Лёгкий конструктор-прикидка для фрезерного станка VMC1160: заготовка, обработка с инструментом, скругления, 3D и вид сверху.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
+
+<header class="site-header">
+  <a class="brand" href="index.html"><span class="brand-mark">✦</span><span>Заготовка <em>3D</em></span></a>
+  <nav class="site-nav" aria-label="Главное меню">
+    <a href="index.html" class="active">Главная</a>
+    <a href="app.html">Обработка на фрезерном станке</a>
+    <a href="help.html">Помощь</a>
+  </nav>
+</header>
+
+<main class="landing">
+  <section class="hero">
+    <div class="hero-kicker">VMC1160 · Fanuc 0i-MF Plus · 3 оси</div>
+    <h1>Заготовка <span class="grad">3D</span></h1>
+    <p class="hero-lead">
+      Начни с пустого листа: создай заготовку из примитива или нарисуй эскиз в виде сверху и вытяни либо вращай его.
+      Затем назначай обработку, инструмент и смотри результат в 3D и проекциях — ещё до CAM и без риска для станка.
+    </p>
+    <div class="hero-actions">
+      <a class="btn primary" href="app.html">Обработка на фрезерном станке →</a>
+      <a class="btn ghost" href="help.html">Помощь</a>
+    </div>
+    <div class="hero-chips">
+      <span class="chip">Пустой старт</span>
+      <span class="chip">Заготовка по эскизу</span>
+      <span class="chip">Вытяжка и вращение</span>
+      <span class="chip">Брусок · цилиндр · шестигранник</span>
+      <span class="chip">Готовые отверстия заготовки</span>
+      <span class="chip">Сверление · резьба · карманы</span>
+      <span class="chip">Инструмент VMC1160</span>
+      <span class="chip">G54–G59</span>
+      <span class="chip">3D + виды: сверху, спереди, слева</span>
+      <span class="chip">Экспорт STEP и DXF для КОМПАС-3D</span>
+    </div>
+  </section>
+
+  <section class="section" id="menu">
+    <h2 class="section-title">Главное меню</h2>
+    <div class="main-menu">
+      <a class="menu-card menu-primary" href="app.html">
+        <span class="menu-ico" aria-hidden="true">⚙</span>
+        <span class="menu-body">
+          <span class="menu-kicker">Конструктор</span>
+          <span class="menu-title">Обработка на фрезерном станке</span>
+          <span class="menu-desc">Пустой старт: заготовка из примитива или по эскизу (вытяжка / вращение), готовые отверстия заготовки, операции с инструментом VMC1160, G54–G59, 3D и проекции сверху / спереди / слева.</span>
+        </span>
+        <span class="menu-arrow" aria-hidden="true">→</span>
+      </a>
+      <a class="menu-card" href="help.html">
+        <span class="menu-ico" aria-hidden="true">?</span>
+        <span class="menu-body">
+          <span class="menu-kicker">Справка</span>
+          <span class="menu-title">Помощь</span>
+          <span class="menu-desc">Как создать заготовку, нарисовать эскиз, вытянуть или вращать его, назначить инструмент и читать предупреждения.</span>
+        </span>
+        <span class="menu-arrow" aria-hidden="true">→</span>
+      </a>
+    </div>
+  </section>
+
+  <section class="section" id="features">
+    <h2 class="section-title">Что умеет</h2>
+    <div class="features">
+      <article class="feature">
+        <div class="ico">✎</div>
+        <h3>Заготовка по эскизу</h3>
+        <p>Нарисуй контур в виде сверху и вытяни его на высоту или вращай вокруг оси X / Y — получится призматическая или круглая заготовка. Плюс готовые примитивы: брусок, цилиндр, шестигранник.</p>
+      </article>
+      <article class="feature">
+        <div class="ico">◎</div>
+        <h3>Ноль и система координат</h3>
+        <p>Выбор G54–G59 и положения нуля: угол или центр бруска, ось или край цилиндра, центр или нижняя грань шестигранника; Z=0 сверху или снизу.</p>
+      </article>
+      <article class="feature">
+        <div class="ico">⌁</div>
+        <h3>Обработка отдельно</h3>
+        <p>Сверление, резьба (метчики M4–M14), карманы, торцевание, пазы и фаски — то, что снимает инструмент. Каталог VMC1160 и своя библиотека инструмента (Ø, R, вылет, державка), порядок операций, статусы и авторежимы S/F с ручной правкой.</p>
+      </article>
+      <article class="feature">
+        <div class="ico">◜</div>
+        <h3>Скругления и проверки</h3>
+        <p>Радиусы углов заготовки и карманов. Проверка подскажет, если R меньше радиуса фрезы, фреза не влезает или элемент выходит за габарит.</p>
+      </article>
+      <article class="feature">
+        <div class="ico">◈</div>
+        <h3>Объём и три проекции</h3>
+        <p>3D-вид с осями и плоский вид, который переключается по клику: сверху → спереди → слева. Наведи на элемент — увидишь координаты, размеры и инструмент.</p>
+      </article>
+      <article class="feature">
+        <div class="ico">⇩</div>
+        <h3>Экспорт в КОМПАС-3D и G-код</h3>
+        <p>Модель сохраняется в STEP (объём с отверстиями и карманами) и DXF (вид сверху со слоями) — оба открываются в КОМПАС-3D. Для VMC1160 генерируется УП Fanuc 0i-MF Plus: траектория видна на 3D и сверху, есть прогон с инструментом, карта инструмента и оценка времени; перед скачиванием проверяются лимиты станка, прижимы, подкладки и режимы.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <h2 class="section-title">Как это работает</h2>
+    <div class="steps">
+      <article class="step">
+        <div class="num">01</div>
+        <h3>Собери заготовку</h3>
+        <p>Сначала пусто: выбери примитив или нарисуй эскиз и вытяни / вращай его. Если в заготовке уже есть отверстия — добавь их в «Уже есть в заготовке». Выбери G54–G59 и где стоит ноль.</p>
+      </article>
+      <article class="step">
+        <div class="num">02</div>
+        <h3>Назначь обработку</h3>
+        <p>Сверление, резьба, карман, торцевание, паз или фаска: координаты, размеры, глубина и инструмент из каталога VMC1160 или своей библиотеки. Заготовка и обработка живут отдельно, порядок операций меняется кнопками ↑ ↓.</p>
+      </article>
+      <article class="step">
+        <div class="num">03</div>
+        <h3>Проверь УП и сохрани</h3>
+        <p>Выбери материал, подкладки и прижимы, сгенерируй G-код Fanuc и прогони траекторию с инструментом. Посмотри статусы и ошибки, скачай .nc, экспортируй STEP/DXF для КОМПАС-3D или сохрани JSON.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="cta">
+    <div>
+      <h2>Готов к первой детали?</h2>
+      <p>Всё считается прямо в браузере: ничего не нужно устанавливать, данные остаются на этом компьютере.</p>
+    </div>
+    <a class="btn primary" href="app.html">Обработка на фрезерном станке →</a>
+  </section>
+</main>
+
+<footer class="site-footer">
+  Заготовка 3D · прикидка детали и нуля для VMC1160 (Fanuc 0i-MF Plus, 3 оси) · без установки, работает локально
+</footer>
+
+<script src="js/bg.js"></script>
+</body>
+</html>

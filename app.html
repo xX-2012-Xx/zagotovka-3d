@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Обработка на фрезерном станке — Заготовка 3D</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body class="page-app">
+<canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
+
+<header class="site-header">
+  <a class="brand" href="index.html"><span class="brand-mark">✦</span><span>Заготовка <em>3D</em></span></a>
+  <nav class="site-nav" aria-label="Главное меню">
+    <a href="index.html">Главная</a>
+    <a href="app.html" class="active">Обработка на фрезерном станке</a>
+    <a href="help.html">Помощь</a>
+  </nav>
+  <div class="header-tools">
+    <button class="mini" id="preset" title="Заполнить примером">Пример</button>
+    <button class="mini" id="clear" title="Оставить заготовку без операций">Очистить</button>
+    <button class="mini" id="save">Сохранить JSON</button>
+    <button class="mini" id="loadBtn" type="button">Загрузить</button>
+    <input id="load" class="sr-only" type="file" accept=".json,application/json" tabindex="-1" aria-label="Загрузить JSON">
+  </div>
+</header>
+
+<main class="app-shell">
+  <aside class="sidebar">
+
+    <section class="card start-hint" id="startHint">
+      <h2>С чего начать</h2>
+      <p class="note">1. Создайте заготовку: выберите готовую форму или нарисуйте эскиз в виде сверху и вытяните / вращайте его.</p>
+      <p class="note">2. После этого появятся система координат, готовые отверстия заготовки и обработка.</p>
+    </section>
+
+    <section class="card acc open" id="cardStock">
+      <button class="acc-head" type="button" aria-expanded="true" aria-controls="stockBody">
+        <span class="acc-title"><span class="step-no">1</span>Заготовка</span>
+        <span class="acc-sum" id="stockSum">не создана</span>
+        <span class="acc-chev" aria-hidden="true">▾</span>
+      </button>
+      <div class="acc-body" id="stockBody">
+
+        <div id="stockNormal">
+          <div class="fld">
+            <span class="flabel">Форма</span>
+            <div class="shape-tiles" role="group" aria-label="Форма заготовки">
+              <button type="button" class="tile" data-shape="box" aria-pressed="false">
+                <svg class="tile-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+                <span>Брусок</span>
+              </button>
+              <button type="button" class="tile" data-shape="cyl" aria-pressed="false">
+                <svg class="tile-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+                <span>Цилиндр</span>
+              </button>
+              <button type="button" class="tile" data-shape="hex" aria-pressed="false">
+                <svg class="tile-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l7 4.25v8.5L12 20.5 5 16.25v-8.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+                <span>Шестигранник</span>
+              </button>
+            </div>
+            <div class="shape-tiles tiles-sketch" role="group" aria-label="Заготовка по эскизу">
+              <button type="button" class="tile" data-shape="prism" aria-pressed="false">
+                <svg class="tile-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-4 7 4M5 15v3l7 4 7-4v-3M12 11v11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+                <span>Эскиз → вытяжка</span>
+              </button>
+              <button type="button" class="tile" data-shape="revolve" aria-pressed="false">
+                <svg class="tile-ico" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="7" ry="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 2.5A9.5 9.5 0 0 1 21.5 12" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M19 9l2.7 3.2L18.6 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+                <span>Эскиз → вращение</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="boxFields" class="hidden" style="margin-top:9px">
+            <div class="grid2">
+              <div class="fld"><label>X — длина, мм</label><input id="sx" type="number" min="0.1" step="1" value="100" aria-label="Длина заготовки X, мм"></div>
+              <div class="fld"><label>Y — ширина, мм</label><input id="sy" type="number" min="0.1" step="1" value="60" aria-label="Ширина заготовки Y, мм"></div>
+              <div class="fld"><label>Z — высота, мм</label><input id="sz" type="number" min="0.1" step="1" value="12" aria-label="Высота заготовки Z, мм"></div>
+              <div class="fld"><label>Скругление углов R</label><input id="sr" type="number" min="0" step="1" value="6" aria-label="Скругление наружных углов заготовки R, мм"></div>
+            </div>
+          </div>
+          <div id="cylFields" class="hidden" style="margin-top:9px">
+            <div class="grid2">
+              <div class="fld"><label>Ø — диаметр, мм</label><input id="sdia" type="number" min="0.1" step="1" value="60" aria-label="Диаметр заготовки, мм"></div>
+              <div class="fld"><label>Z — высота, мм</label><input id="shz" type="number" min="0.1" step="1" value="40" aria-label="Высота цилиндра Z, мм"></div>
+            </div>
+          </div>
+          <div id="hexFields" class="hidden" style="margin-top:9px">
+            <div class="grid2">
+              <div class="fld"><label>S — под ключ, мм</label><input id="ss" type="number" min="0.1" step="1" value="50" aria-label="Шестигранник: размер под ключ S, мм"></div>
+              <div class="fld"><label>Z — высота, мм</label><input id="shzHex" type="number" min="0.1" step="1" value="40" aria-label="Высота шестигранника Z, мм"></div>
+            </div>
+          </div>
+          <div id="prismFields" class="hidden" style="margin-top:9px">
+            <div class="grid2">
+              <div class="fld"><label>Высота вытяжки Z, мм</label><input id="prismH" type="number" min="0.1" step="1" value="12" aria-label="Высота вытяжки эскиза, мм"></div>
+              <div class="fld"><label>Точек в эскизе</label><input id="prismPts" type="text" value="0" disabled aria-label="Количество точек эскиза"></div>
+            </div>
+            <button class="mini" id="redrawPrism" type="button" style="margin-top:8px">Перерисовать эскиз</button>
+          </div>
+          <div id="revolveFields" class="hidden" style="margin-top:9px">
+            <div class="grid2">
+              <div class="fld"><label>Ось вращения</label><input id="revolveAxis" type="text" value="—" disabled aria-label="Ось вращения"></div>
+              <div class="fld"><label>Макс. радиус R, мм</label><input id="revolveR" type="text" value="—" disabled aria-label="Максимальный радиус"></div>
+            </div>
+            <button class="mini" id="redrawRevolve" type="button" style="margin-top:8px">Перерисовать эскиз</button>
+          </div>
+
+          <div class="note" id="shapeNote">Выберите форму заготовки или создайте её по эскизу.</div>
+
+          <div id="stockHolesBlock">
+            <div class="subhead">
+              <span>Уже есть в заготовке</span>
+              <button class="mini" id="addStockHole" type="button">+ Отверстие</button>
+            </div>
+            <div id="stockHoles"></div>
+            <div class="note">Готовые отверстия — часть заготовки: видны на видах, учитываются в проверках и не входят в обработку.</div>
+          </div>
+
+          <div class="stock-footer" id="removeStockWrap">
+            <button class="mini danger" id="removeStock" type="button">Удалить заготовку</button>
+          </div>
+        </div>
+
+        <div id="sketchPanel" class="sketch-panel hidden">
+          <div class="subhead"><span id="sketchTitle">Эскиз</span></div>
+          <div class="note" id="sketchNote">Кликайте по виду сверху, чтобы ставить точки контура (минимум 3). Контур замыкается автоматически.</div>
+          <div class="grid2" style="margin-top:8px">
+            <div class="fld">
+              <label>Инструмент</label>
+              <select id="sketchTool" aria-label="Инструмент эскиза">
+                <option value="poly">Контур по точкам</option>
+                <option value="rect">Прямоугольник</option>
+                <option value="circle">Круг</option>
+              </select>
+            </div>
+            <div class="fld">
+              <label>Привязка</label>
+              <select id="sketchSnap" aria-label="Шаг привязки">
+                <option value="1">1 мм</option>
+                <option value="0.5">0,5 мм</option>
+                <option value="2">2 мм</option>
+                <option value="5">5 мм</option>
+                <option value="10">10 мм</option>
+                <option value="0">без привязки</option>
+              </select>
+            </div>
+          </div>
+          <div id="sketchPrismOpts" class="fields-row" style="margin-top:8px">
+            <div class="fld"><label>Высота вытяжки Z, мм</label><input id="sketchH" type="number" min="0.1" step="1" value="12" aria-label="Высота вытяжки, мм"></div>
+          </div>
+          <div id="sketchRevolveOpts" class="fields-row hidden" style="margin-top:8px">
+            <div class="fld">
+              <label>Ось вращения</label>
+              <select id="sketchAxis" aria-label="Ось вращения эскиза">
+                <option value="x">Ось X — горизонтальная</option>
+                <option value="y">Ось Y — вертикальная</option>
+              </select>
+            </div>
+          </div>
+          <div class="subhead" style="margin-top:10px">
+            <span>Точки контура</span>
+            <span class="note" id="sketchPtsCount" style="margin:0;text-transform:none;letter-spacing:0;font-weight:400">0</span>
+          </div>
+          <div id="sketchPoints" class="sketch-pts"></div>
+          <div id="sketchMsg" class="warnbox hidden" role="status"></div>
+          <div class="sketch-actions">
+            <button class="mini primary" id="sketchCreate" type="button">Создать заготовку</button>
+            <button class="mini" id="sketchUndo" type="button">Убрать точку</button>
+            <button class="mini" id="sketchCancel" type="button">Отмена</button>
+          </div>
+          <div class="note">Клик — точка (или первая точка прямоугольника/круга), клик по точке — выбрать, перетаскивание — двигать. Колесо — масштаб, ПКМ или Shift+перетаскивание — сдвиг. Enter — создать, Delete/Backspace — убрать выбранную точку, Esc — отмена.</div>
+        </div>
+
+      </div>
+    </section>
+
+    <section class="card hidden" id="cardCoords">
+      <h2><span class="step-no">2</span>Система координат и ноль</h2>
+      <div class="fields-row" style="margin-top:9px">
+        <div class="fld">
+          <label>Система координат</label>
+          <select id="wcs" aria-label="Система координат G54–G59"></select>
+        </div>
+        <div class="fld">
+          <label>Положение нуля по X/Y</label>
+          <select id="oxy" aria-label="Положение нуля по X и Y"></select>
+        </div>
+        <div class="fld">
+          <label>Ноль по Z</label>
+          <select id="oz" aria-label="Положение нуля по Z">
+            <option value="top">Верхняя грань заготовки (Z=0 сверху)</option>
+            <option value="bottom">Низ заготовки / стол (Z=0 снизу)</option>
+          </select>
+        </div>
+      </div>
+      <div class="note">X → вправо, Y ↑ вверх (вид сверху), Z ↑ вверх. Координаты задаются от выбранного нуля.</div>
+    </section>
+
+    <section class="card acc open hidden" id="cardTools">
+      <button class="acc-head" type="button" aria-expanded="true" aria-controls="toolsBody">
+        <span class="acc-title"><span class="step-no">3</span>Инструменты</span>
+        <span class="acc-sum" id="toolsSum">—</span>
+        <span class="acc-chev" aria-hidden="true">▾</span>
+      </button>
+      <div class="acc-body" id="toolsBody">
+        <div class="note" style="margin-top:0">Инструмент назначается операции и общий для всех операций с ним: правка диаметра или вылета сразу меняет их все. Номера T1, T2… — по первому появлению в программе, корректоры H и D равны номеру T.</div>
+        <div class="subhead"><span>В программе</span></div>
+        <div id="toolsList"></div>
+        <div class="subhead" style="margin-top:10px"><span>Мои инструменты</span><button class="mini" id="addTool" type="button">+ Инструмент</button></div>
+        <div id="toolsOwn"></div>
+        <div id="toolForm" class="toolform hidden">
+          <div class="grid2">
+            <div class="fld"><label>Тип</label><select id="tfKind" aria-label="Тип своего инструмента">
+              <option value="endmill">Концевая фреза</option>
+              <option value="facemill">Торцевая фреза</option>
+              <option value="drill">Сверло</option>
+              <option value="tap">Метчик</option>
+            </select></div>
+            <div class="fld"><label>Название</label><input id="tfName" type="text" maxlength="60" placeholder="Например, Фреза Ø10 R1" aria-label="Название инструмента"></div>
+            <div class="fld"><label>Ø, мм</label><input id="tfD" type="number" min="0.1" step="0.5" value="10" aria-label="Диаметр инструмента"></div>
+            <div class="fld" data-tf="rc"><label>R угла, мм</label><input id="tfRc" type="number" min="0" step="0.5" value="0" aria-label="Радиус угла фрезы"></div>
+            <div class="fld" data-tf="flutes"><label>Зубьев</label><input id="tfFlutes" type="number" min="1" max="12" step="1" value="4" aria-label="Число зубьев"></div>
+            <div class="fld" data-tf="pitch"><label>Шаг резьбы, мм</label><input id="tfPitch" type="number" min="0.05" step="0.05" value="1" aria-label="Шаг резьбы"></div>
+            <div class="fld"><label>Вылет, мм</label><input id="tfStick" type="number" min="1" step="5" value="60" aria-label="Вылет из державки"></div>
+            <div class="fld"><label>Ø державки, мм</label><input id="tfHd" type="number" min="0.1" step="1" value="42" aria-label="Диаметр державки"></div>
+            <div class="fld"><label>Длина державки, мм</label><input id="tfHl" type="number" min="0" step="5" value="50" aria-label="Длина державки"></div>
+          </div>
+          <div class="cam-actions">
+            <button class="mini primary" id="tfAdd" type="button">Добавить в библиотеку</button>
+            <button class="mini" id="tfCancel" type="button">Отмена</button>
+          </div>
+          <div class="tune-hint">Вылет и державка — упрощённые, для показа инструмента при прогоне. Реальный вылет проверяйте на станке.</div>
+        </div>
+        <div id="toolsEmpty" class="note"></div>
+      </div>
+    </section>
+
+    <section class="card acc open hidden" id="cardOps">
+      <button class="acc-head" type="button" aria-expanded="true" aria-controls="opsBody">
+        <span class="acc-title"><span class="step-no">4</span>Обработка</span>
+        <span class="acc-sum" id="opsSum">операций: 0</span>
+        <span class="acc-chev" aria-hidden="true">▾</span>
+      </button>
+      <div class="acc-body" id="opsBody">
+        <div class="add-row">
+          <button class="addbtn" id="addHole" type="button">+ Сверление</button>
+          <button class="addbtn" id="addThread" type="button">+ Резьба</button>
+          <button class="addbtn" id="addPocket" type="button">+ Карман</button>
+        </div>
+        <div class="add-row">
+          <button class="addbtn" id="addFace" type="button">+ Торцевание</button>
+          <button class="addbtn" id="addSlot" type="button">+ Паз</button>
+        </div>
+        <div class="add-row">
+          <button class="addbtn" id="addChamferOuter" type="button">+ Фаска цил.</button>
+          <button class="addbtn" id="addChamferHole" type="button">+ Фаска отв.</button>
+        </div>
+        <div id="ops"></div>
+        <div class="note">Операции — то, что снимает инструмент. Заготовка и её готовые отверстия сюда не входят.</div>
+      </div>
+    </section>
+
+    <section class="card acc open hidden" id="cardCam">
+      <button class="acc-head" type="button" aria-expanded="true" aria-controls="camBody">
+        <span class="acc-title"><span class="step-no">5</span>CAM и УП</span>
+        <span class="acc-sum" id="camSum">Fanuc 0i-MF Plus</span>
+        <span class="acc-chev" aria-hidden="true">▾</span>
+      </button>
+      <div class="acc-body" id="camBody">
+        <div class="fields-row">
+          <div class="fld"><label>Материал заготовки</label><select id="material" aria-label="Материал заготовки"></select></div>
+          <div class="fld"><label>Постпроцессор</label><select id="post" aria-label="Постпроцессор"></select></div>
+        </div>
+        <details class="tune" id="machineLimits">
+          <summary>Лимиты станка для проверки УП</summary>
+          <div class="grid4">
+            <div class="fld"><label>X min, мм</label><input data-ml="xMin" type="number" step="10" aria-label="Минимальный X"></div>
+            <div class="fld"><label>X max, мм</label><input data-ml="xMax" type="number" step="10" aria-label="Максимальный X"></div>
+            <div class="fld"><label>Y min, мм</label><input data-ml="yMin" type="number" step="10" aria-label="Минимальный Y"></div>
+            <div class="fld"><label>Y max, мм</label><input data-ml="yMax" type="number" step="10" aria-label="Максимальный Y"></div>
+            <div class="fld"><label>Z min, мм</label><input data-ml="zMin" type="number" step="10" aria-label="Минимальный Z"></div>
+            <div class="fld"><label>Z max, мм</label><input data-ml="zMax" type="number" step="10" aria-label="Максимальный Z"></div>
+            <div class="fld"><label>S max, об/мин</label><input data-ml="sMax" type="number" min="100" step="100" aria-label="Максимальные обороты"></div>
+            <div class="fld"><label>F max, мм/мин</label><input data-ml="fMax" type="number" min="10" step="100" aria-label="Максимальная подача"></div>
+          </div>
+          <div class="tune-hint">Ориентировочные значения для проверки ходов и режимов. Пустое поле — значение по умолчанию (подсказка в поле). Уточните по паспорту станка.</div>
+        </details>
+        <div class="subhead"><span>Оснастка и зажим</span></div>
+        <label class="chk" style="margin-top:6px"><input type="checkbox" id="onParallels" checked> Деталь на подкладках</label>
+        <div class="fld" style="margin-top:6px"><label>Высота подкладок (зазор под деталью), мм</label><input id="parallelH" type="number" min="0" step="1" value="10" aria-label="Высота подкладок, мм"></div>
+        <div class="fld" style="margin-top:8px"><label>Прижимы и зоны оснастки (Z верха от G54, мм)</label></div>
+        <div id="clamps"></div>
+        <button class="addbtn" id="addClamp" type="button">+ Прижим / зона</button>
+        <div class="note">Прижим задаётся прямоугольником в плане и высотой верха (Z в G54). Инструмент не имеет права заходить в него и ниже стола/подкладок.</div>
+        <div class="cam-actions">
+          <button class="mini primary" id="camGenerate" type="button">Сгенерировать УП</button>
+          <button class="mini" id="camDownload" type="button" disabled>Скачать .nc</button>
+        </div>
+        <div id="camMsg" class="warnbox hidden" role="status" aria-live="polite"></div>
+        <div id="camStats" class="cam-stats hidden" aria-live="polite"></div>
+        <div id="replayBox" class="replay hidden">
+          <div class="subhead"><span>Прогон траектории</span><span class="replay-hint">пуск, шаг, скорость</span></div>
+          <div class="replay-row">
+            <button class="mini primary" id="replayPlay" type="button" aria-label="Пуск и пауза прогона">▶ Пуск</button>
+            <button class="mini" id="replayPrev" type="button" title="Предыдущий ход" aria-label="Предыдущий ход">⏮</button>
+            <button class="mini" id="replayNext" type="button" title="Следующий ход" aria-label="Следующий ход">⏭</button>
+            <select id="replaySpeed" aria-label="Скорость прогона">
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1×</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+            </select>
+          </div>
+          <div class="fld" style="margin-top:6px"><label>Что проигрывать</label><select id="replayScope" aria-label="Область прогона"></select></div>
+          <input id="replayPos" class="replay-range" type="range" min="0" max="1000" step="1" value="0" aria-label="Позиция прогона по траектории">
+          <div id="replayInfo" class="replay-info">—</div>
+          <label class="chk" style="margin-top:6px"><input type="checkbox" id="replayTool" checked> Показывать инструмент с державкой</label>
+        </div>
+        <div id="camLegend" class="cam-legend hidden" aria-label="Обозначения траекторий">
+          <span><i class="lg lg-cut"></i>резание</span>
+          <span><i class="lg lg-arc"></i>дуги</span>
+          <span><i class="lg lg-plunge"></i>врезание</span>
+          <span><i class="lg lg-lead"></i>подвод/отвод</span>
+          <span><i class="lg lg-cycle"></i>цикл</span>
+          <span><i class="lg lg-rapid"></i>быстрый ход</span>
+        </div>
+        <pre id="gcodePreview" class="summary gcode hidden" aria-label="Предпросмотр G-кода"></pre>
+        <div class="note">Режимы S/F и глубина за проход считаются по материалу и инструменту; их можно поправить в карточке каждой операции. Время в сводке — оценка по траектории, без смены инструмента; значения стартовые — проверяйте на станке.</div>
+      </div>
+    </section>
+
+    <section class="card hidden" id="cardSummary">
+      <div class="cardhead">
+        <h2>Итог</h2>
+        <button class="mini" id="copy">Копировать</button>
+      </div>
+      <pre id="summary" class="summary"></pre>
+      <div id="warn" class="warnbox hidden" role="status" aria-live="polite"></div>
+      <div class="export-row">
+        <button class="mini" id="exportStep" type="button" title="Сохранить объёмную заготовку в STEP для КОМПАС-3D">STEP для КОМПАС</button>
+        <button class="mini" id="exportDxf" type="button" title="Сохранить вид сверху с операциями в DXF для КОМПАС-3D">DXF для КОМПАС</button>
+      </div>
+      <div class="note">STEP — объёмная модель: заготовка, готовые отверстия и операции (пересекающиеся элементы пропускаются; для тел вращения — только заготовка). DXF — вид сверху со всеми операциями. Оба открываются в КОМПАС-3D (Файл → Открыть), там же можно сохранить модель в .m3d / .cdw.</div>
+    </section>
+
+  </aside>
+
+  <section class="stage">
+    <div class="view" id="view3d">
+      <canvas id="c3d" tabindex="0" role="img" aria-label="3D-вид заготовки с операциями и осями координат. Стрелки — вращать, плюс и минус — масштаб, ноль — сброс." title="Стрелки — вращать, + и − — масштаб, 0 — сброс"></canvas>
+      <div class="vbadge">3D</div>
+      <div class="vhint">ЛКМ или касание — вращать · колесо — масштаб · двойной клик — сброс</div>
+      <div class="empty-state" id="empty3d"></div>
+    </div>
+    <div class="view" id="viewTop">
+      <canvas id="ctop" role="img" aria-label="Вид сверху: заготовка, готовые отверстия, операции и оси координат"></canvas>
+      <button class="vbadge viewbtn" id="viewBtn" type="button" title="Нажми, чтобы сменить вид: сверху → спереди → слева">
+        <span id="viewBtnLabel">Вид сверху</span><span class="vb-ico" aria-hidden="true">⟳</span>
+      </button>
+      <div class="vbadge hidden" id="sketchBadge">Режим эскиза</div>
+      <div class="vbadge hidden" id="emptyBadge">Нет заготовки</div>
+      <div class="vhint" id="viewHint2d">X → вправо · Y ↑ вверх · наведи на элемент</div>
+      <div class="tip" id="tip"></div>
+      <div class="empty-state" id="empty2d"></div>
+      <div class="sketch-zoom hidden" id="sketchZoom" role="group" aria-label="Масштаб эскиза">
+        <button class="mini" id="sketchZoomIn" type="button" title="Приблизить" aria-label="Приблизить">＋</button>
+        <button class="mini" id="sketchZoomOut" type="button" title="Отдалить" aria-label="Отдалить">−</button>
+        <button class="mini" id="sketchZoomFit" type="button" title="Вписать контур" aria-label="Вписать контур">⌂</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="js/bg.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/model.js"></script>
+<script src="js/views.js"></script>
+<script src="js/cam.js"></script>
+<script src="js/exporters.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

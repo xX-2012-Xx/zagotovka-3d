@@ -1,0 +1,994 @@
+/* Модель данных, геометрия и проверки «Заготовка 3D» (v4). */
+(() => {
+  'use strict';
+
+  const WCS_LIST = ['G54', 'G55', 'G56', 'G57', 'G58', 'G59'];
+  const EPS = 1e-6;
+  const MAX_COORD = 100000;
+
+  const ORIGIN_LABELS = {
+    box: {
+      bl: 'левый нижний угол',
+      br: 'правый нижний угол',
+      tl: 'левый верхний угол',
+      tr: 'правый верхний угол',
+      center: 'центр заготовки'
+    },
+    cyl: {
+      center: 'центр (ось заготовки)',
+      edge: 'левый край, Y по оси'
+    },
+    hex: {
+      center: 'центр (ось заготовки)',
+      flat: 'нижняя грань (Y=0), X по центру'
+    },
+    prism: {
+      sketch: 'как нарисовано (0,0 эскиза)',
+      bl: 'левый нижний угол',
+      br: 'правый нижний угол',
+      tl: 'левый верхний угол',
+      tr: 'правый верхний угол',
+      center: 'центр габарита'
+    },
+    revolve: {
+      sketch: 'как нарисовано (ось на 0)',
+      center: 'центр по оси вращения'
+    }
+  };
+  const BOX_ORIGINS = Object.keys(ORIGIN_LABELS.box);
+  const CYL_ORIGINS = Object.keys(ORIGIN_LABELS.cyl);
+  const HEX_ORIGINS = Object.keys(ORIGIN_LABELS.hex);
+  const PRISM_ORIGINS = Object.keys(ORIGIN_LABELS.prism);
+  const REVOLVE_ORIGINS = Object.keys(ORIGIN_LABELS.revolve);
+
+  const num = (v, d) => {
+    const n = parseFloat(String(v).replace(',', '.'));
+    return isFinite(n) ? n : d;
+  };
+  const fmt = n => {
+    if(!isFinite(n)) return '0';
+    const r = Math.round(n * 1000) / 1000;
+    if(!isFinite(r)) return String(Math.round(n));
+    return String(Object.is(r, -0) ? 0 : r);
+  };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lim = (v, d, min, max) => clamp(num(v, d), min, max);
+
+  /* ---------- состояния ---------- */
+
+  function emptyState(){
+    return {
+      version: 4, stock: null, origin: null, wcs: null, ops: [],
+      material: 'steel3', post: 'fanuc-0i-mf',
+      fixture: { onParallels: true, parallelH: 10, clamps: [] },
+      machine: {},
+      tools: []
+    };
+  }
+
+  function newStock(shape){
+    const base = {
+      shape: 'box', x: 100, y: 60, z: 12, r: 6, dia: 60, s: 50,
+      axis: 'x', points: [], holes: []
+    };
+    if(shape === 'cyl') return Object.assign(base, { shape: 'cyl', z: 40 });
+    if(shape === 'hex') return Object.assign(base, { shape: 'hex', z: 40 });
+    if(shape === 'prism') return Object.assign(base, { shape: 'prism', z: 12 });
+    if(shape === 'revolve') return Object.assign(base, { shape: 'revolve', axis: 'x', z: 20 });
+    return base;
+  }
+
+  function defaultState(){
+    return {
+      version: 4,
+      stock: {
+        shape: 'box', x: 100, y: 60, z: 12, r: 6, dia: 60, s: 50,
+        axis: 'x', points: [],
+        holes: [{ x: 50, y: 30, d: 20, depth: 0, through: true }]
+      },
+      origin: { xy: 'bl', z: 'top' },
+      wcs: 'G54',
+      material: 'steel3',
+      post: 'fanuc-0i-mf',
+      fixture: { onParallels: true, parallelH: 10, clamps: [] },
+      machine: {},
+      tools: [],
+      ops: [
+        { type: 'hole', x: 18, y: 18, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
+        { type: 'hole', x: 82, y: 18, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
+        { type: 'hole', x: 18, y: 42, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
+        { type: 'hole', x: 82, y: 42, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
+        { type: 'pocket', x: 50, y: 10, w: 30, h: 12, r: 4, depth: 4, toolId: 'mill-8', toolD: 8, s: null, f: null, ap: null, passes: null }
+      ]
+    };
+  }
+
+  const optNum = v => {
+    if(v === null || v === undefined || v === '') return null;
+    const n = parseFloat(String(v).replace(',', '.'));
+    return isFinite(n) ? n : null;
+  };
+  const optPos = v => {
+    const n = optNum(v);
+    return n !== null && n > 0 ? n : null;
+  };
+  const optPasses = v => {
+    const n = optNum(v);
+    return n !== null && n >= 1 ? Math.round(n) : null;
+  };
+
+  function normalizeClamp(c){
+    if(!c || typeof c !== 'object') return null;
+    return {
+      x: lim(c.x, 0, -MAX_COORD, MAX_COORD),
+      y: lim(c.y, 0, -MAX_COORD, MAX_COORD),
+      w: lim(c.w, 20, 0.1, MAX_COORD),
+      d: lim(c.d, 20, 0.1, MAX_COORD),
+      zTop: lim(c.zTop, 0, -MAX_COORD, MAX_COORD)
+    };
+  }
+
+  function normalizeFixture(f){
+    const src = f && typeof f === 'object' ? f : {};
+    return {
+      onParallels: src.onParallels !== false,
+      parallelH: lim(src.parallelH, 10, 0, MAX_COORD),
+      clamps: Array.isArray(src.clamps) ? src.clamps.map(normalizeClamp).filter(Boolean) : []
+    };
+  }
+
+  const MACHINE_LIMIT_KEYS = ['xMin', 'xMax', 'yMin', 'yMax', 'zMin', 'zMax', 'sMax', 'fMax'];
+  function normalizeMachine(m){
+    const out = {};
+    if(!m || typeof m !== 'object') return out;
+    MACHINE_LIMIT_KEYS.forEach(k => {
+      const v = optNum(m[k]);
+      if(v === null) return;
+      if(k === 'sMax' || k === 'fMax'){
+        if(v > 0 && v <= 1000000) out[k] = v;
+      } else if(Math.abs(v) <= MAX_COORD){
+        out[k] = v;
+      }
+    });
+    return out;
+  }
+
+  /* ---------- своя библиотека инструмента ---------- */
+
+  function normalizeTools(arr){
+    const out = [];
+    const used = new Set();
+    const nextId = () => {
+      let n = 1;
+      while(used.has('u' + n) || out.some(t => t.id === 'u' + n)) n++;
+      return 'u' + n;
+    };
+    (Array.isArray(arr) ? arr : []).forEach(raw => {
+      if(!raw || typeof raw !== 'object') return;
+      const tools = window.ZagTools;
+      const meta = tools.KIND_META[raw.kind];
+      if(!meta) return;
+      const kind = raw.kind;
+      let id = typeof raw.id === 'string' && /^u\d+$/.test(raw.id) ? raw.id : '';
+      if(!id || used.has(id)) id = nextId();
+      used.add(id);
+      const def = tools.defaultsForKind(kind);
+      const d = lim(raw.d, 10, 0.1, MAX_COORD);
+      const t = {
+        id, kind,
+        name: (typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `${meta.label} Ø${fmt(d)}`).slice(0, 80),
+        d,
+        flutes: Math.round(lim(raw.flutes, def.flutes || 4, 1, 12)),
+        stickout: lim(raw.stickout, def.stickout, 1, MAX_COORD),
+        holderD: lim(raw.holderD, def.holderD, 0.1, MAX_COORD),
+        holderLen: lim(raw.holderLen, def.holderLen, 0, MAX_COORD)
+      };
+      if(meta.rc) t.rc = lim(raw.rc, def.rc || 0, 0, d / 2);
+      if(meta.pitch) t.pitch = lim(raw.pitch, def.pitch || 1, 0.05, 20);
+      if(typeof raw.code === 'string' && raw.code.trim()) t.code = raw.code.trim().slice(0, 60);
+      out.push(t);
+    });
+    return out;
+  }
+
+  const ownTool = (userTools, id) => (Array.isArray(userTools) ? userTools.find(t => t && t.id === id) || null : null);
+  const toolAllowedFor = (opType, id, userTools) => {
+    const kinds = window.ZagTools.kindsFor(opType);
+    const t = ownTool(userTools, id) || window.ZagTools.byId[id];
+    return !!(t && kinds.includes(t.kind));
+  };
+
+  /* ---------- нормализация ---------- */
+
+  function normalizeStockHole(h){
+    if(!h || typeof h !== 'object') return null;
+    return {
+      x: lim(h.x, 0, -MAX_COORD, MAX_COORD),
+      y: lim(h.y, 0, -MAX_COORD, MAX_COORD),
+      d: lim(h.d, 20, 0.1, MAX_COORD),
+      depth: lim(h.depth, 0, 0, MAX_COORD),
+      through: !!h.through
+    };
+  }
+
+  function normalizePoints(arr){
+    if(!Array.isArray(arr)) return [];
+    const pts = arr.map(p => ({
+      x: lim(p && p.x, 0, -MAX_COORD, MAX_COORD),
+      y: lim(p && p.y, 0, -MAX_COORD, MAX_COORD)
+    }));
+    return pts.length >= 3 ? pts : [];
+  }
+
+  function normalizeStock(st){
+    if(!st || typeof st !== 'object') return null;
+    const shapeSet = ['box', 'cyl', 'hex', 'prism', 'revolve'];
+    let shape = shapeSet.includes(st.shape) ? st.shape : 'box';
+    let points = normalizePoints(st.points);
+    if((shape === 'prism' || shape === 'revolve') && points.length < 3) shape = 'box';
+    const axis = st.axis === 'y' ? 'y' : 'x';
+    if(shape === 'revolve'){
+      points = points.map(p => axis === 'x'
+        ? { x: p.x, y: Math.abs(p.y) }
+        : { x: Math.abs(p.x), y: p.y });
+    }
+    return {
+      shape,
+      x: lim(st.x, 100, 0.1, MAX_COORD),
+      y: lim(st.y, 60, 0.1, MAX_COORD),
+      z: lim(st.z, 12, 0.1, MAX_COORD),
+      r: lim(st.r, 0, 0, MAX_COORD),
+      dia: lim(st.dia, 60, 0.1, MAX_COORD),
+      s: lim(st.s, 50, 0.1, MAX_COORD),
+      axis,
+      points: (shape === 'prism' || shape === 'revolve') ? points : [],
+      holes: Array.isArray(st.holes) ? st.holes.map(normalizeStockHole).filter(Boolean) : []
+    };
+  }
+
+  function normalizeOp(o, userTools){
+    if(!o || typeof o !== 'object') return null;
+    const tools = window.ZagTools;
+    const opt = () => ({
+      s: optPos(o.s), f: optPos(o.f), ap: optPos(o.ap), passes: optPasses(o.passes)
+    });
+    const toolAllowed = (type, id) => toolAllowedFor(type, id, userTools);
+    const pickNewTool = (type, defaultId) => {
+      if(o.toolId === 'custom') return 'custom';
+      if(toolAllowed(type, o.toolId)) return o.toolId;
+      if(!o.toolId) return defaultId;
+      return 'custom';
+    };
+
+    if(o.type === 'hole' || o.type === 'thread'){
+      const isTap = o.type === 'thread';
+      const dd = lim(o.d, isTap ? 6 : 8.5, 0.1, MAX_COORD);
+      let toolId = typeof o.toolId === 'string' ? o.toolId : 'custom';
+      if(toolId !== 'custom' && !toolAllowed(isTap ? 'thread' : 'hole', toolId)) toolId = 'custom';
+      return Object.assign({
+        type: isTap ? 'thread' : 'hole',
+        x: lim(o.x, 0, -MAX_COORD, MAX_COORD),
+        y: lim(o.y, 0, -MAX_COORD, MAX_COORD),
+        d: dd,
+        depth: lim(o.depth, 0, 0, MAX_COORD),
+        through: !!o.through,
+        toolId,
+        toolD: lim(o.toolD, dd, 0.1, MAX_COORD)
+      }, opt());
+    }
+
+    if(o.type === 'pocket'){
+      const w = lim(o.w, 20, 0.1, MAX_COORD);
+      const h = lim(o.h, 10, 0.1, MAX_COORD);
+      let toolId = typeof o.toolId === 'string' ? o.toolId : 'custom';
+      if(toolId !== 'custom' && !toolAllowed('pocket', toolId)) toolId = 'custom';
+      return Object.assign({
+        type: 'pocket',
+        x: lim(o.x, 0, -MAX_COORD, MAX_COORD),
+        y: lim(o.y, 0, -MAX_COORD, MAX_COORD),
+        w, h,
+        r: lim(o.r, 0, 0, MAX_COORD),
+        depth: lim(o.depth, 4, 0.1, MAX_COORD),
+        toolId,
+        toolD: lim(o.toolD, 10, 0.1, MAX_COORD)
+      }, opt());
+    }
+
+    if(o.type === 'face'){
+      const toolId = pickNewTool('face', 'face-63-eap');
+      const defD = tools.byId[toolId] ? tools.byId[toolId].d : 63;
+      return Object.assign({
+        type: 'face',
+        depth: lim(o.depth, 1, 0.1, MAX_COORD),
+        finish: !!o.finish,
+        finishAllowance: lim(o.finishAllowance, 0.3, 0.01, MAX_COORD),
+        stepover: lim(o.stepover, 0.75, 0.1, 1),
+        toolId,
+        toolD: lim(o.toolD, defD, 0.1, MAX_COORD)
+      }, opt());
+    }
+
+    if(o.type === 'slot'){
+      const toolId = pickNewTool('slot', 'mill-10');
+      const defD = tools.byId[toolId] ? tools.byId[toolId].d : 10;
+      return Object.assign({
+        type: 'slot',
+        y: lim(o.y, 0, -MAX_COORD, MAX_COORD),
+        depth: lim(o.depth, 4, 0.1, MAX_COORD),
+        toolId,
+        toolD: lim(o.toolD, defD, 0.1, MAX_COORD)
+      }, opt());
+    }
+
+    if(o.type === 'chamfer_outer'){
+      const toolId = pickNewTool('chamfer_outer', 'mill-10');
+      const defD = tools.byId[toolId] ? tools.byId[toolId].d : 10;
+      return Object.assign({
+        type: 'chamfer_outer',
+        depth: lim(o.depth, 1, 0.1, MAX_COORD),
+        toolId,
+        toolD: lim(o.toolD, defD, 0.1, MAX_COORD)
+      }, opt());
+    }
+
+    if(o.type === 'chamfer_hole'){
+      const toolId = pickNewTool('chamfer_hole', 'mill-10');
+      const defD = tools.byId[toolId] ? tools.byId[toolId].d : 10;
+      return Object.assign({
+        type: 'chamfer_hole',
+        x: lim(o.x, 0, -MAX_COORD, MAX_COORD),
+        y: lim(o.y, 0, -MAX_COORD, MAX_COORD),
+        edgeD: lim(o.edgeD, 20, 0.1, MAX_COORD),
+        depth: lim(o.depth, 1, 0.1, MAX_COORD),
+        toolId,
+        toolD: lim(o.toolD, defD, 0.1, MAX_COORD)
+      }, opt());
+    }
+
+    return null;
+  }
+
+  function normalize(raw){
+    if(!raw || typeof raw !== 'object') return emptyState();
+    const stock = normalizeStock(raw.stock);
+    if(!stock) return emptyState();
+
+    const shape = stock.shape;
+    const validOrigins = shape === 'cyl' ? CYL_ORIGINS
+      : shape === 'hex' ? HEX_ORIGINS
+      : shape === 'prism' ? PRISM_ORIGINS
+      : shape === 'revolve' ? REVOLVE_ORIGINS
+      : BOX_ORIGINS;
+
+    const org = raw.origin || {};
+    const defaultOrigin = shape === 'box' ? 'bl'
+      : shape === 'prism' ? 'sketch'
+      : shape === 'revolve' ? 'sketch'
+      : 'center';
+    const originZ = shape === 'revolve' ? 'axis' : (org.z === 'bottom' ? 'bottom' : 'top');
+
+    const out = {
+      version: 4,
+      stock,
+      origin: {
+        xy: validOrigins.includes(org.xy) ? org.xy : defaultOrigin,
+        z: originZ
+      },
+      wcs: 'G54',
+      material: typeof raw.material === 'string' ? raw.material : 'steel3',
+      post: typeof raw.post === 'string' ? raw.post : 'fanuc-0i-mf',
+      fixture: normalizeFixture(raw.fixture),
+      machine: normalizeMachine(raw.machine),
+      tools: normalizeTools(raw.tools),
+      ops: []
+    };
+    if(WCS_LIST.includes(raw.wcs)) out.wcs = raw.wcs;
+    else if(WCS_LIST.includes(raw.activeWcs)) out.wcs = raw.activeWcs;
+
+    if(Array.isArray(raw.ops)){
+      out.ops = raw.ops.map(o => normalizeOp(o, out.tools)).filter(Boolean);
+    } else if(Array.isArray(raw.holes) || Array.isArray(raw.pockets)){
+      /* Конвертация старого формата v1 (holes/pockets без инструмента). */
+      const ops = [];
+      (Array.isArray(raw.holes) ? raw.holes : []).forEach(h => {
+        const dd = Math.max(0.1, num(h.d, 8.5));
+        const match = window.ZagTools.listFor('hole').find(t => Math.abs(t.d - dd) < 0.05);
+        ops.push(normalizeOp({
+          type: 'hole', x: h.x, y: h.y, d: dd,
+          depth: h.through ? 0 : Math.max(0, num(h.depth, 5)),
+          through: !!h.through,
+          toolId: match ? match.id : 'custom', toolD: match ? match.d : dd
+        }));
+      });
+      (Array.isArray(raw.pockets) ? raw.pockets : []).forEach(p => {
+        const w = Math.max(0.1, num(p.w, 20));
+        const hh = Math.max(0.1, num(p.h, 10));
+        ops.push(normalizeOp({
+          type: 'pocket', x: p.x, y: p.y, w, h: hh, r: 0,
+          depth: Math.max(0.1, num(p.depth, 3)),
+          toolId: 'custom', toolD: Math.max(0.1, Math.min(10, w, hh))
+        }));
+      });
+      out.ops = ops.filter(Boolean);
+    }
+    return out;
+  }
+
+  /* ---------- геометрия ---------- */
+
+  function signedArea(pts){
+    let a = 0;
+    for(let i = 0; i < pts.length; i++){
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      a += p.x * q.y - q.x * p.y;
+    }
+    return a / 2;
+  }
+
+  function ensureCCW(pts){
+    return signedArea(pts) < 0 ? pts.slice().reverse() : pts.slice();
+  }
+
+  function pointBounds(pts){
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    pts.forEach(p => {
+      if(p.x < x0) x0 = p.x;
+      if(p.x > x1) x1 = p.x;
+      if(p.y < y0) y0 = p.y;
+      if(p.y > y1) y1 = p.y;
+    });
+    return { x0, x1, y0, y1 };
+  }
+
+  /* Профиль вращения: (a, r) — координата вдоль оси и радиус. */
+  function revolveProfile(points, axis){
+    return points.map(p => axis === 'x'
+      ? { a: p.x, r: Math.abs(p.y) }
+      : { a: p.y, r: Math.abs(p.x) });
+  }
+
+  /* Огибающая радиуса r(a) по замкнутому профилю (a, r). */
+  function revolveEnvelope(profile, count){
+    const aMin = Math.min(...profile.map(p => p.a));
+    const aMax = Math.max(...profile.map(p => p.a));
+    if(!(aMax - aMin > EPS)) return { aMin, aMax, Rmax: 0, samples: [] };
+    const n = count || 96;
+    const samples = [];
+    let Rmax = 0;
+    for(let i = 0; i < n; i++){
+      const a = aMin + (aMax - aMin) * (i + 0.5) / n;
+      let rMax = 0;
+      let found = false;
+      for(let k = 0; k < profile.length; k++){
+        const p = profile[k], q = profile[(k + 1) % profile.length];
+        if((p.a <= a && q.a > a) || (q.a <= a && p.a > a)){
+          const t = (a - p.a) / (q.a - p.a);
+          const r = p.r + t * (q.r - p.r);
+          if(r > rMax){ rMax = r; found = true; }
+        }
+      }
+      if(found){
+        samples.push({ a, r: rMax });
+        if(rMax > Rmax) Rmax = rMax;
+      }
+    }
+    if(!samples.length){
+      const best = Math.max(...profile.map(p => p.r));
+      samples.push({ a: (aMin + aMax) / 2, r: best });
+      Rmax = best;
+    }
+    /* крайние точки профиля тоже важны для габарита */
+    Rmax = Math.max(Rmax, ...profile.map(p => p.r));
+    return { aMin, aMax, Rmax, samples };
+  }
+
+  function geom(s){
+    const st = s.stock;
+    if(!st) return null;
+    const origin = s.origin || { xy: 'center', z: 'top' };
+
+    if(st.shape === 'cyl'){
+      const R = st.dia / 2;
+      const top = origin.z === 'top';
+      const edge = origin.xy === 'edge';
+      const cx = edge ? R : 0, cy = 0;
+      const z0 = top ? -st.z : 0;
+      const z1 = top ? 0 : st.z;
+      return { shape: 'cyl', cx, cy, R, dia: st.dia, H: st.z, x0: cx - R, x1: cx + R, y0: cy - R, y1: cy + R, z0, z1 };
+    }
+
+    if(st.shape === 'hex'){
+      const S = st.s;
+      const R = S / Math.sqrt(3);
+      const H = st.z;
+      const top = origin.z === 'top';
+      const flat = origin.xy === 'flat';
+      const cx = 0, cy = flat ? S / 2 : 0;
+      const z0 = top ? -H : 0;
+      const z1 = top ? 0 : H;
+      return {
+        shape: 'hex', cx, cy, S, R, H,
+        x0: cx - R, x1: cx + R, y0: cy - S / 2, y1: cy + S / 2, z0, z1
+      };
+    }
+
+    if(st.shape === 'prism'){
+      const raw = st.points && st.points.length >= 3 ? st.points : [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 60 }, { x: 0, y: 60 }];
+      const b = pointBounds(raw);
+      let dx = 0, dy = 0;
+      switch(origin.xy){
+        case 'bl': dx = -b.x0; dy = -b.y0; break;
+        case 'br': dx = -b.x1; dy = -b.y0; break;
+        case 'tl': dx = -b.x0; dy = -b.y1; break;
+        case 'tr': dx = -b.x1; dy = -b.y1; break;
+        case 'center': dx = -(b.x0 + b.x1) / 2; dy = -(b.y0 + b.y1) / 2; break;
+        default: dx = 0; dy = 0; /* sketch */
+      }
+      const pts = raw.map(p => ({ x: p.x + dx, y: p.y + dy }));
+      const bb = pointBounds(pts);
+      const top = origin.z === 'top';
+      const H = st.z;
+      const z0 = top ? -H : 0;
+      const z1 = top ? 0 : H;
+      return {
+        shape: 'prism', points: ensureCCW(pts), rawPoints: raw, H,
+        x0: bb.x0, x1: bb.x1, y0: bb.y0, y1: bb.y1,
+        cx: (bb.x0 + bb.x1) / 2, cy: (bb.y0 + bb.y1) / 2,
+        z0, z1
+      };
+    }
+
+    if(st.shape === 'revolve'){
+      const axis = st.axis === 'y' ? 'y' : 'x';
+      const raw = st.points && st.points.length >= 3 ? st.points : [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 20 }, { x: 0, y: 20 }];
+      let prof = revolveProfile(raw, axis);
+      const aMinRaw = Math.min(...prof.map(p => p.a));
+      const aMaxRaw = Math.max(...prof.map(p => p.a));
+      const shiftA = origin.xy === 'center' ? -(aMinRaw + aMaxRaw) / 2 : 0;
+      prof = prof.map(p => ({ a: p.a + shiftA, r: p.r }));
+      const env = revolveEnvelope(prof, 96);
+      const Rmax = Math.max(env.Rmax, EPS);
+      const aMin = Math.min(...prof.map(p => p.a));
+      const aMax = Math.max(...prof.map(p => p.a));
+
+      /* проекция сверху (вид вдоль Z): симметричная полоса по радиусу */
+      const footprint = [];
+      if(axis === 'x'){
+        env.samples.forEach(pt => footprint.push({ x: pt.a, y: -pt.r }));
+        for(let i = env.samples.length - 1; i >= 0; i--) footprint.push({ x: env.samples[i].a, y: env.samples[i].r });
+      } else {
+        env.samples.forEach(pt => footprint.push({ x: pt.r, y: pt.a }));
+        for(let i = env.samples.length - 1; i >= 0; i--) footprint.push({ x: -env.samples[i].r, y: env.samples[i].a });
+      }
+      const profilePts = raw.map(p => axis === 'x'
+        ? { x: p.x + shiftA, y: p.y }
+        : { x: p.x, y: p.y + shiftA });
+      const fb = pointBounds(footprint);
+      const x0 = axis === 'x' ? aMin : -Rmax;
+      const x1 = axis === 'x' ? aMax : Rmax;
+      const y0 = axis === 'x' ? -Rmax : aMin;
+      const y1 = axis === 'x' ? Rmax : aMax;
+      return {
+        shape: 'revolve', axis, profile: prof, profilePts, samples: env.samples,
+        footprint: ensureCCW(footprint),
+        aMin, aMax, Rmax, H: 2 * Rmax,
+        x0: Math.min(x0, fb.x0), x1: Math.max(x1, fb.x1),
+        y0: Math.min(y0, fb.y0), y1: Math.max(y1, fb.y1),
+        cx: (x0 + x1) / 2, cy: (y0 + y1) / 2,
+        z0: -Rmax, z1: Rmax
+      };
+    }
+
+    /* box */
+    const SX = st.x, SY = st.y, SZ = st.z;
+    let x0, x1, y0, y1;
+    switch(origin.xy){
+      case 'br': x0 = -SX; x1 = 0;  y0 = 0;   y1 = SY;  break;
+      case 'tl': x0 = 0;   x1 = SX; y0 = -SY; y1 = 0;   break;
+      case 'tr': x0 = -SX; x1 = 0;  y0 = -SY; y1 = 0;   break;
+      case 'center': x0 = -SX / 2; x1 = SX / 2; y0 = -SY / 2; y1 = SY / 2; break;
+      default: x0 = 0; x1 = SX; y0 = 0; y1 = SY;
+    }
+    const top = origin.z === 'top';
+    const z0 = top ? -SZ : 0;
+    const z1 = top ? 0 : SZ;
+    return {
+      shape: 'box', x0, x1, y0, y1, z0, z1,
+      cx: (x0 + x1) / 2, cy: (y0 + y1) / 2,
+      w: x1 - x0, h: y1 - y0,
+      rEff: clamp(st.r, 0, Math.min(SX, SY) / 2)
+    };
+  }
+
+  function stockFromSketch(kind, points, opts){
+    const base = newStock(kind === 'revolve' ? 'revolve' : 'prism');
+    const pts = (Array.isArray(points) ? points : []).map(p => ({
+      x: Math.round(num(p.x, 0) * 1000) / 1000,
+      y: Math.round(num(p.y, 0) * 1000) / 1000
+    }));
+    base.points = pts;
+    if(base.shape === 'prism'){
+      base.z = lim(opts && opts.h, 12, 0.1, MAX_COORD);
+    } else {
+      base.axis = opts && opts.axis === 'y' ? 'y' : 'x';
+    }
+    return normalizeStock(base);
+  }
+
+  /* ---------- инструмент ---------- */
+
+  function toolFor(op, userTools){
+    const tools = window.ZagTools;
+    const allowed = tools.kindsFor(op.type);
+    const kind = allowed[0];
+    if(op.toolId && op.toolId !== 'custom'){
+      const u = ownTool(userTools, op.toolId);
+      if(u && allowed.includes(u.kind)){
+        return {
+          key: 'lib:' + u.id, id: u.id, kind: u.kind, d: u.d, name: u.name, code: u.code || '',
+          flutes: u.flutes || 4, pitch: u.pitch != null ? u.pitch : null, rc: u.rc != null ? u.rc : null,
+          stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
+          custom: true, library: true
+        };
+      }
+      const t = tools.byId[op.toolId];
+      if(t && allowed.includes(t.kind)){
+        return {
+          key: 'cat:' + t.id, id: t.id, kind: t.kind, d: t.d, name: t.name, code: t.code,
+          flutes: t.flutes || 4, pitch: t.pitch != null ? t.pitch : null, rc: t.rc != null ? t.rc : null,
+          stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
+          custom: false
+        };
+      }
+    }
+    const fallbackD = op.type === 'pocket' ? 10
+      : op.type === 'face' ? 63
+      : op.type === 'hole' ? 8.5
+      : op.type === 'thread' ? 6
+      : 10;
+    const dd = Math.max(0.1, Math.min(MAX_COORD, num(op.toolD, fallbackD)));
+    const def = tools.defaultsForKind(kind);
+    return {
+      key: 'custom:' + kind + ':' + dd,
+      id: 'custom', kind, d: dd,
+      name: `Свой инструмент Ø${fmt(dd)}`,
+      code: '', flutes: def.flutes || (op.type === 'hole' ? 2 : 4), pitch: null,
+      rc: def.rc != null ? def.rc : null, stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
+      custom: true
+    };
+  }
+
+  function toolPlan(s){
+    const map = new Map();
+    const list = [];
+    s.ops.forEach((op, idx) => {
+      const t = toolFor(op, s.tools);
+      let e = map.get(t.key);
+      if(!e){
+        e = Object.assign({}, t, { tno: list.length + 1, count: 0, ops: [] });
+        map.set(t.key, e);
+        list.push(e);
+      }
+      e.count++;
+      e.ops.push(idx);
+    });
+    return { list, map };
+  }
+
+  function effectivePocketRadius(op){
+    return clamp(num(op.r, 0), 0, Math.min(op.w, op.h) / 2);
+  }
+
+  /* ---------- геометрические примитивы ---------- */
+
+  function roundedRectPoints(cx, cy, w, h, r, seg = 4){
+    const hw = w / 2, hh = h / 2;
+    r = clamp(r, 0, Math.min(hw, hh));
+    if(r <= 1e-9){
+      return [
+        { x: cx + hw, y: cy - hh },
+        { x: cx + hw, y: cy + hh },
+        { x: cx - hw, y: cy + hh },
+        { x: cx - hw, y: cy - hh }
+      ];
+    }
+    const pts = [];
+    const corners = [
+      [cx + hw - r, cy - hh + r, -Math.PI / 2, 0],
+      [cx + hw - r, cy + hh - r, 0, Math.PI / 2],
+      [cx - hw + r, cy + hh - r, Math.PI / 2, Math.PI],
+      [cx - hw + r, cy - hh + r, Math.PI, Math.PI * 1.5]
+    ];
+    corners.forEach(([ox, oy, a0, a1]) => {
+      for(let k = 0; k <= seg; k++){
+        const a = a0 + (a1 - a0) * k / seg;
+        pts.push({ x: ox + r * Math.cos(a), y: oy + r * Math.sin(a) });
+      }
+    });
+    return pts;
+  }
+
+  function circlePoints(cx, cy, r, n = 48){
+    const out = [];
+    for(let i = 0; i < n; i++){
+      const a = Math.PI * 2 * i / n;
+      out.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) });
+    }
+    return out;
+  }
+
+  function hexPoints(cx, cy, S){
+    const R = S / Math.sqrt(3);
+    const pts = [];
+    for(let k = 0; k < 6; k++){
+      const a = Math.PI / 3 * k;
+      pts.push({ x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) });
+    }
+    return pts;
+  }
+
+  function roundRectSDF(px, py, cx, cy, w, h, r){
+    const hw = w / 2, hh = h / 2;
+    const rr = clamp(r, 0, Math.min(hw, hh));
+    const qx = Math.abs(px - cx) - (hw - rr);
+    const qy = Math.abs(py - cy) - (hh - rr);
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rr;
+  }
+
+  function polygonInsideDist(px, py, pts){
+    let inside = true;
+    let minD2 = Infinity;
+    for(let i = 0; i < pts.length; i++){
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const ex = b.x - a.x, ey = b.y - a.y;
+      if(ex * (py - a.y) - ey * (px - a.x) < 0) inside = false;
+      const len2 = ex * ex + ey * ey;
+      const t = len2 > 0 ? clamp(((px - a.x) * ex + (py - a.y) * ey) / len2, 0, 1) : 0;
+      const dx = px - (a.x + t * ex), dy = py - (a.y + t * ey);
+      const d2 = dx * dx + dy * dy;
+      if(d2 < minD2) minD2 = d2;
+    }
+    const dist = Math.sqrt(minD2);
+    return inside ? dist : -dist;
+  }
+
+  /* Расстояние от точки до границы заготовки внутрь (>0 — внутри). */
+  function stockInsideDist(g, x, y){
+    if(!g) return -Infinity;
+    if(g.shape === 'cyl') return g.R - Math.hypot(x - g.cx, y - g.cy);
+    if(g.shape === 'hex') return polygonInsideDist(x, y, hexPoints(g.cx, g.cy, g.S));
+    if(g.shape === 'prism') return polygonInsideDist(x, y, g.points);
+    if(g.shape === 'revolve') return polygonInsideDist(x, y, g.footprint);
+    return -roundRectSDF(x, y, g.cx, g.cy, g.w, g.h, g.rEff);
+  }
+
+  /* ---------- проверки ---------- */
+
+  function validate(s){
+    if(!s || !s.stock) return { warnings: [], opIssues: [], holeIssues: [] };
+    const g = geom(s);
+    const st = s.stock;
+    const zH = g.z1 - g.z0;
+    const warnings = [];
+    const opIssues = s.ops.map(() => []);
+    const stockHoles = Array.isArray(st.holes) ? st.holes : [];
+    const holeIssues = stockHoles.map(() => []);
+
+    if(st.shape === 'box'){
+      const maxR = Math.min(st.x, st.y) / 2;
+      if(st.r > maxR + EPS){
+        warnings.push(`Скругление заготовки R${fmt(st.r)} больше половины меньшей стороны — при расчёте ограничено до R${fmt(maxR)}`);
+      }
+    }
+
+    /* --- готовые отверстия заготовки --- */
+    stockHoles.forEach((h, j) => {
+      const add = msg => { holeIssues[j].push(msg); };
+      if(h.d <= 0) add('Диаметр должен быть больше 0');
+      if(!h.through){
+        if(h.depth <= 0) add('Глубина должна быть больше 0');
+        else if(h.depth > zH + EPS) add(`Глубина ${fmt(h.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+      }
+      if(stockInsideDist(g, h.x, h.y) + EPS < h.d / 2){
+        add('Выходит за габарит заготовки');
+      }
+      holeIssues[j].forEach(msg => warnings.push(`Готовое отверстие Г${j + 1}: ${msg}`));
+    });
+    for(let a = 0; a < stockHoles.length; a++){
+      for(let b2 = a + 1; b2 < stockHoles.length; b2++){
+        const A = stockHoles[a], B = stockHoles[b2];
+        if(Math.hypot(A.x - B.x, A.y - B.y) < A.d / 2 + B.d / 2 - EPS){
+          warnings.push(`Готовые отверстия Г${a + 1} и Г${b2 + 1} пересекаются`);
+        }
+      }
+    }
+
+    /* --- операции обработки --- */
+    s.ops.forEach((op, i) => {
+      const add = msg => { opIssues[i].push(msg); };
+      const t = toolFor(op, s.tools);
+      if(op.s !== null && op.s !== undefined && !(op.s > 0)) add('Обороты S должны быть больше 0');
+      if(op.f !== null && op.f !== undefined && !(op.f > 0)) add('Подача F должна быть больше 0');
+      if(op.ap !== null && op.ap !== undefined && !(op.ap > 0)) add('Глубина за проход должна быть больше 0');
+      if(op.passes !== null && op.passes !== undefined && !(op.passes >= 1)) add('Число проходов должно быть не меньше 1');
+
+      if(op.type === 'hole' || op.type === 'thread'){
+        const isThread = op.type === 'thread';
+        const noun = isThread ? 'резьба' : 'отверстие';
+        const Noun = isThread ? 'Резьба' : 'Отверстие';
+        if(op.d <= 0) add(isThread ? 'Диаметр резьбы должен быть больше 0' : 'Диаметр отверстия должен быть больше 0');
+        if(Math.abs(t.d - op.d) > 0.05){
+          add(`Ø инструмента ${fmt(t.d)} мм не совпадает с Ø ${isThread ? 'резьбы' : 'отверстия'} ${fmt(op.d)} мм`);
+        }
+        if(!op.through){
+          if(op.depth <= 0) add('Глубина должна быть больше 0');
+          else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        }
+        if(stockInsideDist(g, op.x, op.y) + EPS < op.d / 2){
+          add(`${Noun} выходит за габарит заготовки`);
+        }
+        const opBot = op.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, op.depth));
+        stockHoles.forEach((sh, j) => {
+          const dist = Math.hypot(op.x - sh.x, op.y - sh.y);
+          if(dist >= op.d / 2 + sh.d / 2 - EPS) return;
+          const shBot = sh.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, sh.depth));
+          if(dist + op.d / 2 <= sh.d / 2 + EPS && opBot >= shBot - EPS){
+            add(`${noun} уже есть в готовом отверстии Г${j + 1} — материал удалён`);
+          } else {
+            add(`пересекается с готовым отверстием Г${j + 1} в заготовке`);
+          }
+        });
+      } else if(op.type === 'pocket'){
+        const halfMin = Math.min(op.w, op.h) / 2;
+        const rr = effectivePocketRadius(op);
+        if(op.w <= 0 || op.h <= 0) add('Размеры кармана должны быть больше 0');
+        if(op.r > halfMin + EPS){
+          add(`Скругление R${fmt(op.r)} больше половины меньшей стороны (макс. R${fmt(halfMin)})`);
+        }
+        if(t.d > Math.min(op.w, op.h) + EPS){
+          add(`Фреза Ø${fmt(t.d)} больше меньшей стороны кармана (${fmt(Math.min(op.w, op.h))})`);
+        }
+        if(rr + EPS < t.d / 2){
+          const extra = Math.abs(rr - op.r) > EPS ? ` (эффективное R${fmt(rr)})` : '';
+          add(`Скругление R${fmt(op.r)}${extra} меньше радиуса фрезы Ø${fmt(t.d)} — нужно R ≥ ${fmt(t.d / 2)}`);
+        }
+        if(op.depth <= 0) add('Глубина должна быть больше 0');
+        else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        const pts = roundedRectPoints(op.x, op.y, op.w, op.h, rr, 64);
+        if(pts.some(p => stockInsideDist(g, p.x, p.y) < -EPS)){
+          add('Карман выходит за габарит заготовки');
+        }
+        stockHoles.forEach((sh, j) => {
+          const sdf = roundRectSDF(sh.x, sh.y, op.x, op.y, op.w, op.h, rr);
+          if(sdf <= sh.d / 2 + EPS){
+            add(`пересекает готовое отверстие Г${j + 1} в заготовке`);
+          }
+        });
+      } else if(op.type === 'face'){
+        if(g.shape === 'revolve') add('Торцевание недоступно для тела вращения (верх не плоский)');
+        if(!(op.depth > 0)) add('Глубина торцевания должна быть больше 0');
+        else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        if(op.finish && op.finishAllowance >= op.depth - EPS){
+          add('Припуск на чистовой проход должен быть меньше общей глубины');
+        }
+        if(!(t.d > 0.1)) add('Некорректный диаметр фрезы');
+      } else if(op.type === 'slot'){
+        if(g.shape === 'revolve') add('Паз недоступен для тела вращения (верх не плоский)');
+        if(!(op.depth > 0)) add('Глубина паза должна быть больше 0');
+        else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        if(op.y < g.y0 - EPS || op.y > g.y1 + EPS) add('Линия паза вне габарита заготовки по Y');
+        if(stockInsideDist(g, g.cx, op.y) + EPS < t.d / 2) add('Паз выходит за габарит заготовки по ширине');
+      } else if(op.type === 'chamfer_outer'){
+        if(g.shape === 'revolve') add('Фаска наружного контура недоступна для тела вращения');
+        if(!(op.depth > 0)) add('Глубина фаски должна быть больше 0');
+        else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+      } else if(op.type === 'chamfer_hole'){
+        if(!(op.edgeD > 0.1)) add('Диаметр отверстия под фаску должен быть больше 0');
+        if(!(op.depth > 0)) add('Глубина фаски должна быть больше 0');
+        else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        if(stockInsideDist(g, op.x, op.y) + EPS < op.edgeD / 2) add('Отверстие под фаску выходит за габарит заготовки');
+        if(op.edgeD - t.d < 1) add(`Фреза Ø${fmt(t.d)} не помещается в отверстие Ø${fmt(op.edgeD)} для захода`);
+      }
+    });
+
+    opIssues.forEach((arr, i) => {
+      arr.forEach(msg => warnings.push(`Операция ${i + 1}: ${msg}`));
+    });
+
+    return { warnings, opIssues, holeIssues };
+  }
+
+  /* ---------- итог ---------- */
+
+  function summary(s, plan){
+    if(!s || !s.stock) return 'Заготовка ещё не создана.';
+    const g = geom(s);
+    const st = s.stock;
+    const p = plan || toolPlan(s);
+    const stockHoles = Array.isArray(st.holes) ? st.holes : [];
+    const out = [];
+
+    if(st.shape === 'cyl'){
+      out.push(`Заготовка: цилиндр Ø${fmt(st.dia)} × H${fmt(st.z)} мм`);
+    } else if(st.shape === 'hex'){
+      out.push(`Заготовка: шестигранник S${fmt(st.s)} (под ключ) × H${fmt(st.z)} мм`);
+    } else if(st.shape === 'prism'){
+      out.push(`Заготовка: вытяжка по эскизу (${st.points.length} точек) × H${fmt(st.z)} мм`);
+    } else if(st.shape === 'revolve'){
+      out.push(`Заготовка: вращение по эскизу вокруг оси ${g.axis.toUpperCase()} (${st.points.length} точек), R${fmt(g.Rmax)} мм, Z ±${fmt(g.Rmax)} мм`);
+    } else {
+      out.push(`Заготовка: ${fmt(st.x)} × ${fmt(st.y)} × ${fmt(st.z)} мм (прямоугольник${st.r > 0 ? `, R${fmt(st.r)}` : ''})`);
+    }
+    out.push(`Система координат: ${s.wcs}`);
+    const labels = ORIGIN_LABELS[st.shape] || ORIGIN_LABELS.box;
+    const zText = st.shape === 'revolve'
+      ? 'Z=0 на оси вращения'
+      : (s.origin.z === 'top' ? 'Z=0 сверху' : 'Z=0 снизу');
+    out.push(`Ноль: ${labels[s.origin.xy] || s.origin.xy}; ${zText}`);
+    out.push(`Габарит в ${s.wcs}: X ${fmt(g.x0)}…${fmt(g.x1)} | Y ${fmt(g.y0)}…${fmt(g.y1)} | Z ${fmt(g.z0)}…${fmt(g.z1)}`);
+
+    out.push('');
+    if(stockHoles.length){
+      out.push('Готовые отверстия в заготовке (уже есть):');
+      stockHoles.forEach((h, i) => {
+        out.push(`  Г${i + 1}. X ${fmt(h.x)}  Y ${fmt(h.y)}  Ø${fmt(h.d)}  ${h.through ? 'сквозное' : 'глуб. ' + fmt(h.depth)}`);
+      });
+    } else {
+      out.push('Готовые отверстия в заготовке: нет');
+    }
+
+    out.push('');
+    out.push('Обработка:');
+    if(p.list.length){
+      out.push('  Инструмент:');
+      p.list.forEach(t => {
+        const meta = window.ZagTools.describeTool(t);
+        out.push(`    T${t.tno}  ${t.name}${t.code ? ' (' + t.code + ')' : ''}${meta ? ' · ' + meta : ''} — операций: ${t.count}`);
+      });
+    } else {
+      out.push('  Инструмент: не назначен');
+    }
+
+    out.push('');
+    if(s.ops.length){
+      out.push('  Операции:');
+      s.ops.forEach((op, i) => {
+        const t = toolFor(op, s.tools);
+        const entry = p.map.get(t.key);
+        const tno = entry ? entry.tno : '?';
+        if(op.type === 'pocket'){
+          const rr = effectivePocketRadius(op);
+          out.push(`  ${i + 1}. Карман: X ${fmt(op.x)}  Y ${fmt(op.y)}  ${fmt(op.w)}×${fmt(op.h)}  R${fmt(rr)}  глуб. ${fmt(op.depth)}  [T${tno}]`);
+        } else if(op.type === 'hole' || op.type === 'thread'){
+          const verb = op.type === 'thread' ? 'Резьба' : 'Сверление';
+          out.push(`  ${i + 1}. ${verb}: X ${fmt(op.x)}  Y ${fmt(op.y)}  Ø${fmt(op.d)}  ${op.through ? 'сквозное' : 'глуб. ' + fmt(op.depth)}  [T${tno}]`);
+        } else if(op.type === 'face'){
+          out.push(`  ${i + 1}. Торцевание: глуб. ${fmt(op.depth)}${op.finish ? ' + чистовой' : ''}  [T${tno}]`);
+        } else if(op.type === 'slot'){
+          out.push(`  ${i + 1}. Паз: Y ${fmt(op.y)}  глуб. ${fmt(op.depth)}  [T${tno}]`);
+        } else if(op.type === 'chamfer_outer'){
+          out.push(`  ${i + 1}. Фаска цилиндра: глуб. ${fmt(op.depth)}  [T${tno}]`);
+        } else if(op.type === 'chamfer_hole'){
+          out.push(`  ${i + 1}. Фаска отверстия: X ${fmt(op.x)}  Y ${fmt(op.y)}  Ø${fmt(op.edgeD)}  глуб. ${fmt(op.depth)}  [T${tno}]`);
+        }
+      });
+    } else {
+      out.push('  Операции: нет');
+    }
+    return out.join('\n');
+  }
+
+  window.ZagModel = {
+    WCS_LIST, ORIGIN_LABELS,
+    BOX_ORIGINS, CYL_ORIGINS, HEX_ORIGINS, PRISM_ORIGINS, REVOLVE_ORIGINS,
+    MAX_COORD,
+    num, fmt, clamp,
+    MACHINE_LIMIT_KEYS,
+    emptyState, defaultState, newStock, stockFromSketch,
+    normalize, normalizeStock, normalizeOp, normalizeStockHole, normalizeTools,
+    geom, toolFor, toolPlan, effectivePocketRadius,
+    roundedRectPoints, circlePoints, hexPoints, stockInsideDist,
+    revolveProfile, revolveEnvelope, signedArea,
+    validate, summary
+  };
+})();
