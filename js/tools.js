@@ -135,6 +135,117 @@
     if(t.holderLen == null) t.holderLen = g.holderLen;
   });
 
+  /* ---------- справочник типов инструмента (по складу/актам приёмки) ----------
+     Не отдельные позиции склада, а общие типы и подтипы: конкретный диаметр,
+     зубья, вылет и державку оператор задаёт при создании инструмента. */
+  const TOOL_GROUPS = [
+    { id:'mill',       label:'Фреза' },
+    { id:'drill',      label:'Сверло' },
+    { id:'tap',        label:'Метчик' },
+    { id:'threadmill', label:'Резьбофреза' }
+  ];
+
+  const TOOL_TYPES = [
+    {
+      id:'mill-end-solid', group:'mill', label:'Концевая монолитная', kind:'endmill',
+      source:'Склад (приёмка)', material:'Твёрдый сплав (монолитная)',
+      note:'Карманы, пазы, уступы, фаски и внутренние ступени. Малые диаметры от Ø3. Зубья — z фрезы.',
+      fields:['d','flutes','rc','stickout','holderD','holderLen'],
+      defaults:{ d:10, flutes:4, rc:0.5, stickout:60, holderD:42, holderLen:50 },
+      ops:['pocket','slot','face','chamfer_outer','chamfer_hole','step']
+    },
+    {
+      id:'mill-end-index', group:'mill', label:'Концевая корпусная', kind:'endmill',
+      source:'Склад (приёмка, EAP300R)', material:'Корпус со сменными пластинами APMT',
+      note:'Концевая фреза со сменными пластинами; «зубья» — число пластин (обычно 2).',
+      fields:['d','flutes','rc','stickout','holderD','holderLen'],
+      defaults:{ d:16, flutes:2, rc:0.8, stickout:63, holderD:42, holderLen:50 },
+      ops:['pocket','slot','face','chamfer_outer','chamfer_hole','step']
+    },
+    {
+      id:'mill-face-index', group:'mill', label:'Торцевая корпусная', kind:'facemill',
+      source:'Склад (приёмка, EAP400R/TSE45)', material:'Корпус со сменными пластинами APMT/SEKT',
+      note:'Торцевание верхней грани; «зубья» — число пластин.',
+      fields:['d','flutes','rc','stickout','holderD','holderLen'],
+      defaults:{ d:63, flutes:4, rc:0.8, stickout:40, holderD:50, holderLen:60 },
+      ops:['face']
+    },
+    {
+      id:'mill-chamfer-90', group:'mill', label:'Фасочная 90°', kind:'chamfer',
+      source:'Типовая (в актах не закреплена)', material:'Твёрдый сплав',
+      note:'Фаски 90° по верхней кромке отверстий и наружному контуру. В комплекте по акту фасочных фрез нет — проверьте наличие.',
+      fields:['d','flutes','stickout','holderD','holderLen'],
+      defaults:{ d:10, flutes:2, stickout:55, holderD:42, holderLen:50 },
+      ops:['chamfer_outer','chamfer_hole']
+    },
+    {
+      id:'drill-solid', group:'drill', label:'Монолитное', kind:'drill',
+      source:'Склад (приёмка)', material:'Твёрдый сплав / HSS-Co',
+      note:'Стандартные отверстия и отверстия под резьбу; в т.ч. Ø3,3/5/6,8/8,5/10,3 под M4–M12.',
+      fields:['d','flutes','stickout','holderD','holderLen'],
+      defaults:{ d:8.5, flutes:2, stickout:50, holderD:40, holderLen:55 },
+      ops:['hole']
+    },
+    {
+      id:'drill-index', group:'drill', label:'Корпусное со сменными пластинами', kind:'drill',
+      source:'Склад (лист «Сверла»)', material:'Корпус со сменными пластинами SPMX',
+      note:'Крупные отверстия (Ø13–30), корпусные свёрла ZD/DSCNC; «зубья» — число режущих кромок.',
+      fields:['d','flutes','stickout','holderD','holderLen'],
+      defaults:{ d:20, flutes:2, stickout:50, holderD:40, holderLen:55 },
+      ops:['hole']
+    },
+    {
+      id:'drill-center', group:'drill', label:'Центровочное', kind:'drill',
+      source:'Склад (лист «Сверла»)', material:'HSS / HSSCo8',
+      note:'Только засверливание/центрование под последующую обработку; не для сквозных и глубоких отверстий.',
+      fields:['d','flutes','stickout','holderD','holderLen'],
+      defaults:{ d:5, flutes:2, stickout:50, holderD:40, holderLen:55 },
+      ops:['hole'], flags:{ center:true }
+    },
+    {
+      id:'tap-machine', group:'tap', label:'Машинный', kind:'tap',
+      source:'Склад (приёмка, TOTIME TAJ)', material:'HSS-E',
+      note:'Резьба метчиком в патроне с осевой компенсацией; шаг резьбы задаётся вручную (M4–M14).',
+      fields:['d','pitch','stickout','holderD','holderLen'],
+      defaults:{ d:6, pitch:1.0, stickout:55, holderD:45, holderLen:65 },
+      ops:['thread']
+    },
+    {
+      id:'tap-spiral', group:'tap', label:'Машинный, спиральная канавка', kind:'tap',
+      source:'Склад (позиция вне актов)', material:'HSS-E / TiN',
+      note:'Для глухих отверстий: стружка отводится вверх по канавкам; проверьте наличие на складе.',
+      fields:['d','pitch','stickout','holderD','holderLen'],
+      defaults:{ d:8, pitch:1.25, stickout:55, holderD:45, holderLen:65 },
+      ops:['thread']
+    },
+    {
+      id:'threadmill-solid', group:'threadmill', label:'Твердосплавная', kind:'threadmill',
+      source:'Склад (лист «Резьбофрезы», D3MT)', material:'Твёрдый сплав',
+      note:'Резьбофрезерование пока не поддерживается: инструмент сохраняется в библиотеке, но в операциях не выбирается. Ø — диаметр резания по маркировке, шаг — шаг резьбы.',
+      fields:['d','pitch','stickout','holderD','holderLen'],
+      defaults:{ d:6.7, pitch:1.0, stickout:55, holderD:42, holderLen:50 },
+      ops:[]
+    }
+  ];
+  const toolTypeById = Object.create(null);
+  TOOL_TYPES.forEach(t => { toolTypeById[t.id] = t; });
+  const DEFAULT_SUBTYPE = {
+    endmill: 'mill-end-solid', facemill: 'mill-face-index', drill: 'drill-solid',
+    tap: 'tap-machine', chamfer: 'mill-chamfer-90', threadmill: 'threadmill-solid'
+  };
+  function getToolType(id){ return toolTypeById[id] || null; }
+  function defaultSubtypeForKind(kind){ return DEFAULT_SUBTYPE[kind] || null; }
+  function groupLabel(id){ const g = TOOL_GROUPS.find(x => x.id === id); return g ? g.label : ''; }
+  function toolTypeLabel(t){
+    const tt = t && t.subtype ? toolTypeById[t.subtype] : null;
+    if(tt) return `${groupLabel(tt.group)} · ${tt.label}`;
+    return (KIND_META[t && t.kind] || KIND_META.endmill).label;
+  }
+  function toolAscii(kind){
+    return ({ endmill:'ENDMILL', facemill:'FACEMILL', drill:'DRILL', tap:'TAP',
+      chamfer:'CHAMFER', threadmill:'THREADMILL' })[kind] || 'TOOL';
+  }
+
   const byId = Object.create(null);
   CATALOG.forEach(t => { byId[t.id] = t; });
 
@@ -178,6 +289,7 @@
 
   window.ZagTools = {
     CATALOG, byId, listFor, KIND_META, USER_KINDS, kindsFor, defaultsForKind, describeTool,
-    sourceLabel, sourceShort
+    sourceLabel, sourceShort,
+    TOOL_GROUPS, TOOL_TYPES, getToolType, defaultSubtypeForKind, groupLabel, toolTypeLabel, toolAscii
   };
 })();

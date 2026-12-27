@@ -530,4 +530,81 @@ t('аудит: резьба в готовом отверстии, фаска п�
   assert(M.validate(many).warnings.some(m => m.includes('25 разных инструментов') && m.includes('24 позиции')), JSON.stringify(M.validate(many).warnings.slice(0, 3)));
 });
 
+t('справочник типов инструмента, магазин 24 ячейки и центровочное сверло', () => {
+  const T = window.ZagTools;
+  assert.strictEqual(T.TOOL_GROUPS.length, 4);
+  assert.strictEqual(T.TOOL_TYPES.length, 10);
+  assert.strictEqual(new Set(T.TOOL_TYPES.map(x => x.id)).size, 10, 'id подтипов уникальны');
+  ['mill-end-solid','mill-end-index','mill-face-index','mill-chamfer-90','drill-solid','drill-index','drill-center','tap-machine','tap-spiral','threadmill-solid']
+    .forEach(id => assert(T.getToolType(id), 'нет подтипа ' + id));
+  T.TOOL_TYPES.forEach(tt => {
+    assert(T.TOOL_GROUPS.some(g => g.id === tt.group), tt.id + ': группа');
+    assert(T.KIND_META[tt.kind], tt.id + ': kind');
+    assert(tt.defaults && tt.defaults.d > 0, tt.id + ': defaults.d');
+    assert((tt.fields || []).includes('d'), tt.id + ': fields.d');
+  });
+  assert.strictEqual(T.getToolType('drill-center').flags.center, true);
+  assert.strictEqual(T.toolTypeLabel({ kind:'endmill', subtype:'mill-end-index' }), 'Фреза · Концевая корпусная');
+  assert.strictEqual(T.toolAscii('endmill'), 'ENDMILL');
+  /* подтип своего инструмента сохраняется; чужой/отсутствующий заменяется на подтип по kind */
+  const tools = M.normalizeTools([
+    { id:'u1', kind:'endmill', name:'Фреза', d:10, subtype:'mill-end-index' },
+    { id:'u2', kind:'drill', name:'Сверло', d:5, subtype:'mill-end-solid' },
+    { id:'u3', kind:'tap', name:'Метчик', d:6, pitch:1 }
+  ]);
+  assert.strictEqual(tools[0].subtype, 'mill-end-index');
+  assert.strictEqual(tools[1].subtype, 'drill-solid');
+  assert.strictEqual(tools[2].subtype, 'tap-machine');
+
+  /* состояние: номер/название программы и магазин */
+  const raw = M.emptyState();
+  raw.stock = M.newStock('box'); raw.origin = { xy:'bl', z:'top' }; raw.wcs = 'G54';
+  raw.tools = tools; raw.programNo = 42; raw.programName = '  Плита 12  ';
+  raw.magazine = Array(26).fill(null);
+  raw.magazine[0] = 'lib:u1'; raw.magazine[1] = 'lib:u2'; raw.magazine[2] = 'lib:u1'; /* дубль */
+  raw.magazine[3] = 'cat:mill-10'; raw.magazine[4] = 'bad'; raw.magazine[5] = 'lib:u999';
+  raw.magazine[6] = 'custom:endmill:12'; raw.magazine[23] = 'lib:u3';
+  const n = M.normalize(raw);
+  assert.strictEqual(n.programNo, 42);
+  assert.strictEqual(n.programName, 'Плита 12');
+  assert.strictEqual(n.magazine.length, 24);
+  assert.strictEqual(n.magazine[0], 'lib:u1');
+  assert.strictEqual(n.magazine[2], null, 'дубль инструмента в магазине убран');
+  assert.strictEqual(n.magazine[3], 'cat:mill-10');
+  assert.strictEqual(n.magazine[4], null);
+  assert.strictEqual(n.magazine[5], null);
+  assert.strictEqual(n.magazine[6], 'custom:endmill:12');
+  assert.strictEqual(n.magazine[23], 'lib:u3');
+  const n2 = M.normalize({ stock:{ x:10, y:10, z:5 }, origin:{ xy:'bl' }, wcs:'G54', programNo: 99999, programName: '   ', magazine: [] });
+  assert.strictEqual(n2.programNo, 9999);
+  assert.strictEqual(n2.programName, 'ZAGOTOVKA 3D');
+  assert.strictEqual(n2.magazine.length, 24);
+  assert(n2.magazine.every(x => x === null));
+
+  /* magazinePlan: ячейка → инструмент и T-номер; T и ячейка независимы */
+  const s = M.defaultState();
+  s.magazine = Array(24).fill(null); s.magazine[0] = 'cat:mill-8';
+  const p = M.toolPlan(s);
+  const mp = M.magazinePlan(s, p);
+  assert.strictEqual(mp.length, 24);
+  assert.strictEqual(mp[0].slot, 1);
+  assert.strictEqual(mp[0].key, 'cat:mill-8');
+  assert.strictEqual(mp[0].tno, 2, 'mill-8 в defaultState — T2');
+  assert.strictEqual(mp[0].info.name, 'Концевая фреза Ø8');
+  assert.strictEqual(mp[0].info.subtype, 'mill-end-solid');
+  assert.strictEqual(mp[1].info, null);
+  /* предупреждение о неразмещённых — только если магазин уже заполняется */
+  assert(!M.validate(M.defaultState()).warnings.some(w => w.includes('не назначен в ячейку магазина')));
+  const vPart = M.validate(s);
+  assert(vPart.warnings.some(w => w.includes('Инструмент T1') && w.includes('не назначен в ячейку магазина')), JSON.stringify(vPart.warnings));
+
+  /* центровочное сверло: сквозное отверстие запрещено */
+  const raw2 = M.emptyState(); raw2.stock = M.newStock('box'); raw2.stock.holes = [];
+  raw2.origin = { xy:'bl', z:'top' }; raw2.wcs = 'G54';
+  raw2.tools = M.normalizeTools([{ id:'u1', kind:'drill', subtype:'drill-center', name:'Центровочное', d:5 }]);
+  raw2.ops = [{ type:'hole', x:30, y:30, d:5, through:true, depth:5, toolId:'u1' }];
+  const v2 = M.validate(M.normalize(raw2));
+  assert(v2.opIssues[0].some(m => m.includes('Центровочное сверло не для сквозных отверстий')), JSON.stringify(v2.opIssues[0]));
+});
+
 console.log(ok + ' tests passed');

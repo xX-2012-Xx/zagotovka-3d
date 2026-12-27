@@ -3,6 +3,7 @@
   'use strict';
 
   const M = window.ZagModel;
+  const T = window.ZagTools;
 
   const MACHINE = {
     xMin: -1100, xMax: 1100,
@@ -686,22 +687,83 @@
     });
   }
 
+  /* ASCII-комментарии для Fanuc (кириллица транслитерируется; скобки и служебные символы вычищаются). */
+  const RU_TO_LAT = {
+    А:'A', Б:'B', В:'V', Г:'G', Д:'D', Е:'E', Ё:'E', Ж:'ZH', З:'Z', И:'I', Й:'J',
+    К:'K', Л:'L', М:'M', Н:'N', О:'O', П:'P', Р:'R', С:'S', Т:'T', У:'U', Ф:'F',
+    Х:'H', Ц:'C', Ч:'CH', Ш:'SH', Щ:'SCH', Ъ:'', Ы:'Y', Ь:'', Э:'E', Ю:'YU', Я:'YA'
+  };
+  function commentAscii(s){
+    return String(s == null ? '' : s).toUpperCase()
+      .split('').map(ch => (RU_TO_LAT[ch] !== undefined ? RU_TO_LAT[ch] : ch)).join('')
+      .replace(/[^A-Z0-9 ._\-+\/]/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+  }
+  /* Строки комментария с переносом по словам; каждая строка в скобках — не длиннее 40 знаков. */
+  function commentWrap(prefix, items, maxInner){
+    const width = maxInner || 38;
+    const head = commentAscii(prefix);
+    const lines = [];
+    let cur = '';
+    const flush = () => {
+      if(!cur) return;
+      lines.push((head + ' ' + cur).slice(0, width).trim());
+      cur = '';
+    };
+    (items || []).forEach(raw => {
+      const it = commentAscii(raw);
+      if(!it) return;
+      if(!cur){ cur = it; return; }
+      if((head.length + 1 + cur.length + 2 + it.length) <= width) cur += '; ' + it;
+      else { flush(); cur = it; }
+    });
+    flush();
+    if(!lines.length && head) lines.push(head.slice(0, width));
+    return lines;
+  }
+
   function postFanuc(state, results, g, fi, errors, warnings){
     const lines = [];
     const out = s => lines.push(s);
     const nc = (v) => fmt(v, 3);
     const fFmt = (v) => fmt(v, 1);
     const comment = s => out(`(${s.replace(/[()]/g, ' ').toUpperCase()})`);
+    const wcs = state.wcs || 'G54';
+
+    /* шапка: имя программы для стойки (O-номер + комментарий) и краткое содержание */
+    const progNo = String(Math.max(1, Math.min(9999, Math.round(Number(state.programNo) || 1)))).padStart(4, '0');
+    const progName = commentAscii(state.programName || 'ZAGOTOVKA 3D').slice(0, 32) || 'ZAGOTOVKA 3D';
+    const mag = Array.isArray(state.magazine) ? state.magazine : [];
+    const opItems = [], toolItems = [], seenTools = new Set();
+    results.forEach(res => {
+      opItems.push(`${res.index + 1} ${res.ascii} T${res.tno}`);
+      if(!seenTools.has(res.tool.key)){
+        seenTools.add(res.tool.key);
+        const slotIdx = mag.indexOf(res.tool.key);
+        const slot = slotIdx >= 0 ? `/S${slotIdx + 1}` : '';
+        toolItems.push(`T${res.tno}${slot} ${T.toolAscii(res.tool.kind)} D${fmt(res.tool.d, 2)}`);
+      }
+    });
+    let minZ = Infinity;
+    results.forEach(res => res.segments.forEach(seg => {
+      if(seg.a.z < minZ) minZ = seg.a.z;
+      if(seg.b.z < minZ) minZ = seg.b.z;
+    }));
+    if(!isFinite(minZ)) minZ = fi.safeZ;
 
     out('%');
-    out('O0001 (ZAGOTOVKA 3D)');
-    out(`(POST FANUC 0I-MF PLUS, WCS ${state.wcs || 'G54'}, FEED MM/MIN)`);
+    out(`O${progNo} (${progName})`);
+    out(`(FANUC 0I-MF PLUS WCS ${commentAscii(wcs)} MM/MIN)`);
+    const opsLines = opItems.length ? commentWrap('OPS', opItems) : ['OPS NONE'];
+    const toolsLines = toolItems.length ? commentWrap('TOOLS', toolItems) : ['TOOLS NONE'];
+    opsLines.forEach(l => out(`(${l})`));
+    toolsLines.forEach(l => out(`(${l})`));
+    out(`(MIN Z ${fmt(minZ, 3)})`);
     out('G21 G17 G40 G49 G80 G90 G94');
     out('G91 G28 Z0');
     out('G91 G28 X0 Y0');
     out('G90');
 
-    const wcs = state.wcs || 'G54';
     let currentToolKey = null, currentS = null;
     let firstTool = true;
     let curX = null, curY = null, curZ = null, curF = null;

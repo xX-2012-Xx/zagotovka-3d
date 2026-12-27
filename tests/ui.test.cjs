@@ -901,7 +901,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await sleep(150);
     assert.strictEqual(await hidden('#toolForm'), true);
     const tools = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools');
-    assert.deepStrictEqual(tools, [{ id: 'u1', kind: 'endmill', name: 'Фреза Ø12 R1 черновая', d: 12, flutes: 3, stickout: 70, holderD: 40, holderLen: 45, rc: 1 }]);
+    assert.deepStrictEqual(tools, [{ id: 'u1', kind: 'endmill', subtype: 'mill-end-solid', name: 'Фреза Ø12 R1 черновая', d: 12, flutes: 3, stickout: 70, holderD: 40, holderLen: 45, rc: 1 }]);
     assert((await text('#toolsSum')).includes('своих 1'));
     assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit[open]") !== null'), true, 'новый инструмент раскрыт');
     assert((await text('#toolsOwn')).includes('Фреза Ø12 R1 черновая'));
@@ -1611,54 +1611,140 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
-  await test('расширенный каталог: состав, источники, фасочная фреза в фаске, «+ Инструмент»', async () => {
+  await test('каталог типов: тип → подтип → параметры; магазин 24 ячейки; T ≠ ячейка; шапка УП', async () => {
     await click('#preset'); await click('#clear'); await sleep(120);
-    /* блок каталога в карточке «Инструменты» */
-    assert.strictEqual(await hidden('#catalogBox'), false);
-    const sum = await text('#catalogSum');
-    assert(sum.includes('58 шт.') && sum.includes('по акту 26') && sum.includes('типовые 27') && sum.includes('склад 5'), sum);
-    await evaluate('document.getElementById("catalogBox").open = true');
-    assert.strictEqual(await evaluate('document.querySelectorAll("#catalogList .cat-row").length'), 58);
-    assert((await text('#catalogList')).includes('D3MT060480D13-1.00ISO BR205'));
-    assert((await evaluate('document.querySelector("#catalogList [data-cat=\\"threadmill-m6\\"] .cat-note").textContent')).includes('не поддерживается'));
-    assert((await text('#catalogList')).includes('Концевая корпусная Ø16 EAP300R'));
-    /* выбор инструмента сверления: типовое сверло с пометкой */
-    await click('#addHole'); await sleep(120);
-    const holeOpts = await evaluate('[...document.querySelectorAll("#ops .op-card select[data-k=toolId] option")].map(o => o.textContent)');
-    assert(holeOpts.some(o => o.includes('Сверло Ø4,2') && o.includes('типовой · проверить')), holeOpts.slice(0, 5).join(' | '));
-    /* фасочная фреза в списке фаски отверстия и УП с ней */
-    await click('#clear'); await sleep(80);
-    await click('#addChamferHole'); await sleep(150);
+    /* отдельное окно «Инструменты и магазин станка» */
+    assert.strictEqual(await hidden('#toolOverlay'), true);
+    await click('#openToolWindow'); await sleep(120);
+    assert.strictEqual(await hidden('#toolOverlay'), false);
+    assert.strictEqual(await text('#toolWindowTitle'), 'Инструменты и магазин станка');
+    const groups = await evaluate('[...document.querySelectorAll("#ntGroups .nt-chip")].map(b => b.textContent)');
+    assert.deepStrictEqual(groups, ['Фреза', 'Сверло', 'Метчик', 'Резьбофреза']);
+    const subs = await evaluate('[...document.querySelectorAll("#ntSubtypes .nt-chip")].map(b => b.textContent)');
+    assert(subs.includes('Концевая монолитная') && subs.includes('Концевая корпусная') &&
+      subs.includes('Торцевая корпусная') && subs.includes('Фасочная 90°'), subs.join(','));
+    let info = await text('#ntInfo');
+    assert(info.includes('Концевая монолитная') && info.includes('Твёрдый сплав') && info.includes('Совместимые операции'), info);
+    /* общие характеристики подставлены в поля */
+    assert.strictEqual(await evaluate('document.getElementById("ntD").value'), '10');
+    assert.strictEqual(await evaluate('document.getElementById("ntFlutes").value'), '4');
+    assert.strictEqual(await evaluate('document.getElementById("ntRc").value'), '0.5');
+    /* фреза: торцевая корпусная — свои Ø, пластины, R */
+    await evaluate('document.querySelector("#ntSubtypes [data-ntsub=\\"mill-face-index\\"]").click()'); await sleep(80);
+    assert((await text('#ntInfo')).includes('Торцевая корпусная'));
+    assert.strictEqual(await evaluate('document.getElementById("ntD").value'), '63');
+    await setVal('ntName', 'Фреза торцевая Ø50 своя', 'input');
+    await setVal('ntD', '50', 'input');
+    await setVal('ntFlutes', '5', 'input');
+    await setVal('ntRc', '0.8', 'input');
+    await click('#ntAdd'); await sleep(180);
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.tools.length, 1);
+    assert.strictEqual(st.tools[0].kind, 'facemill');
+    assert.strictEqual(st.tools[0].subtype, 'mill-face-index');
+    assert.strictEqual(st.tools[0].name, 'Фреза торцевая Ø50 своя');
+    assert.strictEqual(st.tools[0].d, 50);
+    assert.strictEqual(st.tools[0].flutes, 5);
+    assert.strictEqual(st.tools[0].rc, 0.8);
+    assert((await text('#ntMsg')).includes('Добавлено в «Мои инструменты»'));
+    /* сверло: центровочное — все подтипы из справочника склада */
+    await evaluate('document.querySelector("#ntGroups [data-ntgroup=\\"drill\\"]").click()'); await sleep(80);
+    const drillSubs = await evaluate('[...document.querySelectorAll("#ntSubtypes .nt-chip")].map(b => b.textContent)');
+    assert(drillSubs.includes('Монолитное') && drillSubs.includes('Корпусное со сменными пластинами') && drillSubs.includes('Центровочное'), drillSubs.join(','));
+    await evaluate('document.querySelector("#ntSubtypes [data-ntsub=\\"drill-center\\"]").click()'); await sleep(80);
+    assert((await text('#ntInfo')).includes('Только засверливание'));
+    await setVal('ntName', 'Центровочное Ø5', 'input');
+    await click('#ntAdd'); await sleep(180);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.tools.length, 2);
+    assert.strictEqual(st.tools[1].kind, 'drill');
+    assert.strictEqual(st.tools[1].subtype, 'drill-center');
+    assert.strictEqual(st.tools[1].d, 5);
+    /* метчик: подтипы «Машинный» и «спиральная канавка», только шаг */
+    await evaluate('document.querySelector("#ntGroups [data-ntgroup=\\"tap\\"]").click()'); await sleep(80);
+    const tapSubs = await evaluate('[...document.querySelectorAll("#ntSubtypes .nt-chip")].map(b => b.textContent)');
+    assert(tapSubs.includes('Машинный') && tapSubs.some(x => x.includes('спиральная канавка')), tapSubs.join(','));
+    /* вкладка «Мои инструменты» */
+    await click('.tool-tab[data-ttab="library"]'); await sleep(100);
+    assert.strictEqual(await hidden('#toolTabLibrary'), false);
+    assert((await text('#toolsOwn')).includes('Фреза торцевая Ø50 своя') && (await text('#toolsOwn')).includes('Центровочное Ø5'));
+
+    /* базовые каталожные списки операций и старая форма «+ Инструмент» на месте */
+    const tfKinds = await evaluate('[...document.querySelectorAll("#tfKind option")].map(o => o.value)');
+    assert(tfKinds.includes('chamfer') && !tfKinds.includes('threadmill'), tfKinds.join(','));
+    await click('#toolWindowClose'); await sleep(80);
+    assert.strictEqual(await hidden('#toolOverlay'), true);
+    await click('#addChamferHole'); await sleep(120);
     const chOpts = await evaluate('[...document.querySelectorAll("#ops .op-card select[data-k=toolId] option")].map(o => ({ v: o.value, t: o.textContent }))');
-    assert(chOpts.some(o => o.v === 'chamfer-10-90' && o.t.includes('Фасочная фреза Ø10 90°') && o.t.includes('типовой · проверить')), JSON.stringify(chOpts.slice(0, 3)));
-    assert(!chOpts.some(o => o.v.includes('threadmill')), 'резьбофрезы не в выборе инструмента');
-    await opSet(0, 'toolId', 'chamfer-10-90'); await sleep(120);
-    await click('#camGenerate'); await sleep(220);
+    assert(chOpts.some(o => o.v === 'chamfer-10-90' && o.t.includes('Фасочная фреза Ø10 90°')), JSON.stringify(chOpts.slice(0, 3)));
+    assert(!chOpts.some(o => o.v.includes('threadmill')));
+
+    /* магазин: preset, ручной T10 для концевой Ø8 и ячейка 1 */
+    await click('#preset'); await sleep(120);
+    const setTno = (key, v) => evaluate(`(() => { const inp = document.querySelector('#toolsList [data-tno="${key}"]'); inp.value = ${JSON.stringify(String(v))}; inp.dispatchEvent(new Event('change', { bubbles: true })); return inp.value; })()`);
+    await setTno('cat:mill-8', '10'); await sleep(120);
+    await click('#openToolWindow'); await click('.tool-tab[data-ttab="magazine"]'); await sleep(120);
+    assert.strictEqual(await hidden('#toolTabMagazine'), false);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#magGrid .mag-cell").length'), 24);
+    /* ячейка 1 → инструмент T10 (mill-8); номер T и ячейка независимы */
+    await evaluate('document.querySelector("#magGrid .mag-cell[data-slot=\\"0\\"]").click()'); await sleep(100);
+    await setVal('magToolSelect', 'cat:mill-8', 'change'); await sleep(150);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.magazine[0], 'cat:mill-8');
+    assert((await text('#magGrid .mag-cell[data-slot="0"]')).includes('T10'));
+    assert((await text('#magGrid .mag-cell[data-slot="0"]')).includes('Концевая фреза Ø8'));
+    /* пока сверло T1 не в магазине — предупреждение */
+    assert((await warn()).includes('Инструмент T1') && (await warn()).includes('не назначен в ячейку магазина'), await warn());
+    /* ячейка 5 → сверло T1 */
+    await evaluate('document.querySelector("#magGrid .mag-cell[data-slot=\\"4\\"]").click()'); await sleep(100);
+    await setVal('magToolSelect', 'cat:drill-8.5', 'change'); await sleep(150);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.magazine[4], 'cat:drill-8.5');
+    assert((await text('#magGrid .mag-cell[data-slot="4"]')).includes('T1'));
+    assert(await warnHidden(), 'после размещения обоих инструментов предупреждений нет: ' + await warn());
+    /* перенос инструмента в другую ячейку освобождает старую: ячейка 3 (slot 2) */
+    await evaluate('document.querySelector("#magGrid .mag-cell[data-slot=\\"2\\"]").click()'); await sleep(100);
+    await setVal('magToolSelect', 'cat:mill-8', 'change'); await sleep(150);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.magazine[2], 'cat:mill-8');
+    assert.strictEqual(st.magazine[0], null);
+    /* возвращаем в ячейку 1 */
+    await evaluate('document.querySelector("#magGrid .mag-cell[data-slot=\\"0\\"]").click()'); await sleep(100);
+    await setVal('magToolSelect', 'cat:mill-8', 'change'); await sleep(150);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.magazine[0], 'cat:mill-8');
+    assert.strictEqual(st.magazine[2], null);
+    assert((await text('#toolsMagSum')).includes('2/24'), await text('#toolsMagSum'));
+
+    /* шапка УП: имя программы для Fanuc, сводка переходов/инструментов, ячейки, мин. Z */
+    await click('#toolWindowClose'); await sleep(100);
+    await setVal('progNo', '7', 'input');
+    await setVal('progName', 'Плита 12', 'input');
+    await sleep(150);
+    await click('#camGenerate'); await sleep(250);
     const msg = await text('#camMsg');
     assert(!msg.includes('✖'), msg);
     const code = await text('#gcodePreview');
-    assert(code.includes('(OP 1 CHAMFER_HOLE D10.00)'), code.slice(0, 300));
-    const toolsTxt = await text('#toolsList');
-    assert(toolsTxt.includes('Фасочная фреза Ø10 90°') && toolsTxt.includes('типовой · проверить'), toolsTxt.slice(0, 400));
-    /* + Инструмент: тип «Фасочная фреза» есть в форме, свой инструмент создаётся */
-    const tfKinds = await evaluate('[...document.querySelectorAll("#tfKind option")].map(o => o.value)');
-    assert(tfKinds.includes('chamfer') && !tfKinds.includes('threadmill'), tfKinds.join(','));
-    await click('#addTool');
-    await setVal('tfKind', 'chamfer', 'change'); await sleep(120);
-    await setVal('tfName', 'Фасочная Ø12 своя', 'input'); await setVal('tfD', '12', 'input');
-    await click('#tfAdd'); await sleep(180);
-    const st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
-    assert.strictEqual(st.tools.length, 1);
-    assert.strictEqual(st.tools[0].kind, 'chamfer');
-    assert.strictEqual(st.tools[0].flutes, 2);
-    assert.strictEqual(st.tools[0].rc, undefined);
-    /* свой фасочный инструмент появился в списке фаски и принимается операцией */
-    await opSet(0, 'toolId', 'u1'); await sleep(150);
-    await click('#camGenerate'); await sleep(220);
-    const msg2 = await text('#camMsg');
-    assert(!msg2.includes('✖'), msg2);
-    assert((await text('#gcodePreview')).includes('(OP 1 CHAMFER_HOLE D12.00)'));
-    await evaluate('document.getElementById("catalogBox").open = false');
+    const head = code.split('\n').slice(0, 10).join('\n');
+    assert(code.includes('O0007 (PLITA 12)'), head);
+    assert(code.includes('(FANUC 0I-MF PLUS WCS G54 MM/MIN)'), head);
+    assert(code.includes('(OPS 1 DRILL T1; 2 DRILL T1; 3 DRILL T1)'), head);
+    assert(code.includes('(OPS 4 DRILL T1; 5 POCKET T10)'), head);
+    assert(code.includes('(TOOLS T1/S5 DRILL D8.50)'), head);
+    assert(code.includes('(TOOLS T10/S1 ENDMILL D8.00)'), head);
+    assert(code.includes('(MIN Z -13.000)'), head);
+    assert(code.split('\n').filter(l => l.startsWith('(') && l.endsWith(')')).every(l => l.length <= 40), 'комментарии Fanuc не длиннее 40 знаков: ' + head);
+    assert(code.includes('G21 G17 G40 G49 G80 G90 G94'));
+
+    /* магазин и шапка сохраняются после перезагрузки */
+    await send('Page.reload'); await sleep(900);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.magazine[0], 'cat:mill-8');
+    assert.strictEqual(st.magazine[4], 'cat:drill-8.5');
+    assert.strictEqual(st.programNo, 7);
+    assert.strictEqual(st.programName, 'Плита 12');
+    assert.strictEqual(await evaluate('document.getElementById("progNo").value'), '7');
+    assert.strictEqual(await evaluate('document.getElementById("progName").value'), 'Плита 12');
     await click('#preset');
   });
 

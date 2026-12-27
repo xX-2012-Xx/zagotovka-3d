@@ -6,6 +6,7 @@
   const EPS = 1e-6;
   const MAX_COORD = 100000;
   const TOOL_TNO_MAX = 24; /* магазин ATC VMC1160 — 24 позиции */
+  const MAG_SLOTS = 24;    /* ячеек магазина столько же */
 
   const ORIGIN_LABELS = {
     box: {
@@ -61,10 +62,12 @@
     return {
       version: 4, stock: null, origin: null, wcs: null, ops: [],
       material: 'steel3', post: 'fanuc-0i-mf',
+      programNo: 1, programName: 'ZAGOTOVKA 3D',
       fixture: { onParallels: true, parallelH: 10, clamps: [] },
       machine: {},
       tools: [],
-      toolTno: {}
+      toolTno: {},
+      magazine: Array(MAG_SLOTS).fill(null)
     };
   }
 
@@ -93,10 +96,12 @@
       wcs: 'G54',
       material: 'steel3',
       post: 'fanuc-0i-mf',
+      programNo: 1, programName: 'ZAGOTOVKA 3D',
       fixture: { onParallels: true, parallelH: 10, clamps: [] },
       machine: {},
       tools: [],
       toolTno: {},
+      magazine: Array(MAG_SLOTS).fill(null),
       ops: [
         { type: 'hole', x: 18, y: 18, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
         { type: 'hole', x: 82, y: 18, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
@@ -179,8 +184,11 @@
       used.add(id);
       const def = tools.defaultsForKind(kind);
       const d = lim(raw.d, 10, 0.1, MAX_COORD);
+      let subtype = typeof raw.subtype === 'string' ? raw.subtype : '';
+      const tt = tools.getToolType(subtype);
+      if(!tt || tt.kind !== kind) subtype = tools.defaultSubtypeForKind(kind) || '';
       const t = {
-        id, kind,
+        id, kind, subtype,
         name: (typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `${meta.label} Ø${fmt(d)}`).slice(0, 80),
         d,
         flutes: Math.round(lim(raw.flutes, def.flutes || 4, 1, 12)),
@@ -197,8 +205,7 @@
   }
 
   /* Явные номера T (1…TOOL_TNO_MAX) по ключу инструмента; остальные получают свободные по порядку. */
-  function normalizeToolTno(raw){
-    const out = {};
+  function normalizeToolTno(raw){    const out = {};
     if(!raw || typeof raw !== 'object') return out;
     Object.keys(raw).forEach(k => {
       if(typeof k !== 'string' || !/^(cat|lib|custom):/.test(k)) return;
@@ -208,6 +215,42 @@
       if(n >= 1 && n <= TOOL_TNO_MAX) out[k] = n;
     });
     return out;
+  }
+
+  /* Ячейки магазина: массив из MAG_SLOTS элементов — ключ инструмента или null.
+     Один инструмент занимает одну ячейку; номер T и ячейка независимы. */
+  function validMagazineKey(key, ownIds){
+    if(typeof key !== 'string' || !key) return false;
+    const T = window.ZagTools;
+    if(key.startsWith('cat:')) return !!T.byId[key.slice(4)];
+    if(key.startsWith('lib:')) return ownIds.has(key.slice(4));
+    if(key.startsWith('custom:')){
+      const m = /^custom:(endmill|facemill|drill|tap|chamfer|threadmill):(.+)$/.exec(key);
+      const d = m ? parseFloat(m[2]) : NaN;
+      return !!(m && T.KIND_META[m[1]] && isFinite(d) && d > 0.05);
+    }
+    return false;
+  }
+  function normalizeMagazine(raw, tools){
+    const out = Array(MAG_SLOTS).fill(null);
+    if(!Array.isArray(raw)) return out;
+    const ownIds = new Set((tools || []).map(t => t.id));
+    const seen = new Set();
+    for(let i = 0; i < MAG_SLOTS; i++){
+      const key = raw[i];
+      if(!validMagazineKey(key, ownIds) || seen.has(key)) continue;
+      out[i] = key;
+      seen.add(key);
+    }
+    return out;
+  }
+  function normalizeProgramNo(v){
+    const n = Math.round(num(v, 1));
+    return isFinite(n) ? clamp(n, 1, 9999) : 1;
+  }
+  function normalizeProgramName(v){
+    const s = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '';
+    return (s || 'ZAGOTOVKA 3D').slice(0, 40);
   }
 
   const ownTool = (userTools, id) => (Array.isArray(userTools) ? userTools.find(t => t && t.id === id) || null : null);
@@ -525,12 +568,16 @@
       wcs: 'G54',
       material: typeof raw.material === 'string' ? raw.material : 'steel3',
       post: typeof raw.post === 'string' ? raw.post : 'fanuc-0i-mf',
+      programNo: normalizeProgramNo(raw.programNo),
+      programName: normalizeProgramName(raw.programName),
       fixture: normalizeFixture(raw.fixture),
       machine: normalizeMachine(raw.machine),
       tools: normalizeTools(raw.tools),
       toolTno: normalizeToolTno(raw.toolTno),
+      magazine: [],
       ops: []
     };
+    out.magazine = normalizeMagazine(raw.magazine, out.tools);
     if(WCS_LIST.includes(raw.wcs)) out.wcs = raw.wcs;
     else if(WCS_LIST.includes(raw.activeWcs)) out.wcs = raw.activeWcs;
 
@@ -790,7 +837,8 @@
       const u = ownTool(userTools, op.toolId);
       if(u && allowed.includes(u.kind)){
         return {
-          key: 'lib:' + u.id, id: u.id, kind: u.kind, d: u.d, name: u.name, code: u.code || '',
+          key: 'lib:' + u.id, id: u.id, kind: u.kind, subtype: u.subtype || tools.defaultSubtypeForKind(u.kind),
+          d: u.d, name: u.name, code: u.code || '',
           flutes: u.flutes || 4, pitch: u.pitch != null ? u.pitch : null, rc: u.rc != null ? u.rc : null,
           stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
           custom: true, library: true
@@ -799,7 +847,8 @@
       const t = tools.byId[op.toolId];
       if(t && allowed.includes(t.kind)){
         return {
-          key: 'cat:' + t.id, id: t.id, kind: t.kind, d: t.d, name: t.name, code: t.code || '',
+          key: 'cat:' + t.id, id: t.id, kind: t.kind, subtype: tools.defaultSubtypeForKind(t.kind),
+          d: t.d, name: t.name, code: t.code || '',
           src: t.src || 'act',
           flutes: t.flutes || 4, pitch: t.pitch != null ? t.pitch : null, rc: t.rc != null ? t.rc : null,
           stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
@@ -817,7 +866,7 @@
     const def = tools.defaultsForKind(kind);
     return {
       key: 'custom:' + kind + ':' + dd,
-      id: 'custom', kind, d: dd,
+      id: 'custom', kind, subtype: tools.defaultSubtypeForKind(kind), d: dd,
       name: `Свой инструмент Ø${fmt(dd)}`,
       code: '', flutes: def.flutes || (op.type === 'hole' ? 2 : 4), pitch: null,
       rc: def.rc != null ? def.rc : null, stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
@@ -864,6 +913,68 @@
       used.add(next);
     });
     return { list, map };
+  }
+
+  /* Данные инструмента по ключу (cat:/lib:/custom:) даже если его нет в текущем плане. */
+  function toolByKey(s, key, plan){
+    if(!key) return null;
+    if(plan && plan.map && plan.map.has(key)) return plan.map.get(key);
+    const T = window.ZagTools;
+    if(key.startsWith('cat:')){
+      const t = T.byId[key.slice(4)];
+      if(!t) return null;
+      return {
+        key, id: t.id, kind: t.kind, subtype: T.defaultSubtypeForKind(t.kind),
+        d: t.d, name: t.name, code: t.code || '', src: t.src || 'act',
+        flutes: t.flutes || 4, pitch: t.pitch != null ? t.pitch : null, rc: t.rc != null ? t.rc : null,
+        stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
+        custom: false, library: false, tno: null, manualTno: false, count: 0, ops: []
+      };
+    }
+    if(key.startsWith('lib:')){
+      const id = key.slice(4);
+      const u = ownTool(s && s.tools, id);
+      if(!u) return null;
+      return {
+        key, id, kind: u.kind, subtype: u.subtype || T.defaultSubtypeForKind(u.kind),
+        d: u.d, name: u.name, code: u.code || '',
+        flutes: u.flutes || 4, pitch: u.pitch != null ? u.pitch : null, rc: u.rc != null ? u.rc : null,
+        stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
+        custom: true, library: true, tno: null, manualTno: false, count: 0, ops: []
+      };
+    }
+    if(key.startsWith('custom:')){
+      const m = /^custom:(endmill|facemill|drill|tap|chamfer|threadmill):(.+)$/.exec(key);
+      if(!m || !T.KIND_META[m[1]]) return null;
+      const kind = m[1], dd = parseFloat(m[2]);
+      if(!(dd > 0.05)) return null;
+      const def = T.defaultsForKind(kind);
+      return {
+        key, id: 'custom', kind, subtype: T.defaultSubtypeForKind(kind), d: dd,
+        name: `Свой инструмент Ø${fmt(dd)}`, code: '',
+        flutes: def.flutes || (kind === 'drill' ? 2 : 4), pitch: null,
+        rc: def.rc != null ? def.rc : null, stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
+        custom: true, library: false, tno: null, manualTno: false, count: 0, ops: []
+      };
+    }
+    return null;
+  }
+
+  /* Содержимое магазина: 24 ячейки с инструментами и их T-номерами (если инструмент в программе). */
+  function magazinePlan(s, plan){
+    plan = plan || toolPlan(s);
+    const raw = Array.isArray(s && s.magazine) ? s.magazine : [];
+    const out = [];
+    for(let i = 0; i < MAG_SLOTS; i++){
+      const key = raw[i] || null;
+      const entry = key ? (plan.map.get(key) || null) : null;
+      const info = key ? (entry || toolByKey(s, key, plan)) : null;
+      out.push({
+        slot: i + 1, key: key || null, info, entry,
+        tno: entry ? entry.tno : null, manualTno: entry ? !!entry.manualTno : false
+      });
+    }
+    return out;
   }
 
   function effectivePocketRadius(op){
@@ -1129,6 +1240,11 @@
         if(Math.abs(t.d - op.d) > 0.05){
           add(`Ø инструмента ${fmt(t.d)} мм не совпадает с Ø ${isThread ? 'резьбы' : 'отверстия'} ${fmt(op.d)} мм`);
         }
+        const tpl = window.ZagTools.getToolType(t.subtype);
+        if(!isThread && tpl && tpl.flags && tpl.flags.center){
+          if(op.through) add('Центровочное сверло не для сквозных отверстий — выберите монолитное или корпусное сверло');
+          else if(op.depth > 2 * op.d + EPS) add(`Центровочное сверло: глубина ${fmt(op.depth)} мм больше 2·Ø${fmt(op.d)} — только засверливание/центрование`);
+        }
         if(!op.through){
           if(op.depth <= 0) add('Глубина должна быть больше 0');
           else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
@@ -1257,6 +1373,16 @@
       warnings.push(`В программе ${toolKeys.size} разных инструментов, а магазин ATC VMC1160 — ${TOOL_TNO_MAX} позиции: номера T выше ${TOOL_TNO_MAX} недопустимы`);
     }
 
+    /* если магазин уже заполняется — напоминаем, какие инструменты программы ещё не поставлены в ячейки */
+    const magUsed = Array.isArray(s.magazine) ? s.magazine.filter(Boolean) : [];
+    if(magUsed.length){
+      const p = toolPlan(s);
+      const inMag = new Set(magUsed);
+      p.list.forEach(t => {
+        if(!inMag.has(t.key)) warnings.push(`Инструмент T${t.tno} «${t.name}» не назначен в ячейку магазина`);
+      });
+    }
+
     return { warnings, opIssues, holeIssues, elementIssues };
   }
 
@@ -1365,12 +1491,13 @@
   window.ZagModel = {
     WCS_LIST, ORIGIN_LABELS,
     BOX_ORIGINS, CYL_ORIGINS, HEX_ORIGINS, PRISM_ORIGINS, REVOLVE_ORIGINS,
-    MAX_COORD, TOOL_TNO_MAX,
+    MAX_COORD, TOOL_TNO_MAX, MAG_SLOTS,
     num, fmt, clamp,
     MACHINE_LIMIT_KEYS,
     emptyState, defaultState, newStock, stockFromSketch,
     normalize, normalizeStock, normalizeOp, normalizeStockHole, normalizeStockElement, normalizeTools, normalizeToolTno,
-    geom, toolFor, toolPlan, effectivePocketRadius,
+    normalizeMagazine, normalizeProgramNo, normalizeProgramName,
+    geom, toolFor, toolPlan, toolByKey, magazinePlan, effectivePocketRadius,
     roundedRectPoints, circlePoints, hexPoints, stockInsideDist,
     elementFootprint, elementInsideDist, elementBounds, elementLabel, elementsOverlap, polygonsOverlap,
     revolveProfile, revolveEnvelope, signedArea,

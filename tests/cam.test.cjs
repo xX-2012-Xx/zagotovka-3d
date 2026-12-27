@@ -1016,4 +1016,44 @@ t('аудит: резьба по отверстию с глубиной, фас�
   assert(r.errors.some(e => e.includes('Элемент заготовки В1') && e.includes('выходит за габарит')), JSON.stringify(r.errors));
 });
 
+t('шапка УП: имя программы, переходы и инструменты, магазин, минимальный Z', () => {
+  const s = M.defaultState();
+  s.programNo = 42; s.programName = 'Плита крепёжная';
+  s.magazine = Array(24).fill(null); s.magazine[0] = 'cat:mill-8'; s.magazine[4] = 'cat:drill-8.5';
+  s.toolTno = { 'cat:mill-8': 10 };
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  const lines = r.code.split('\n');
+  assert.strictEqual(lines[0], '%');
+  assert.strictEqual(lines[1], 'O0042 (PLITA KREPEZHNAYA)');
+  assert.strictEqual(lines[2], '(FANUC 0I-MF PLUS WCS G54 MM/MIN)');
+  const head = lines.slice(0, 10);
+  assert(head.includes('(OPS 1 DRILL T1; 2 DRILL T1; 3 DRILL T1)'), head.join(' | '));
+  assert(head.includes('(OPS 4 DRILL T1; 5 POCKET T10)'), head.join(' | '));
+  assert(head.includes('(TOOLS T1/S5 DRILL D8.50)'), head.join(' | '));
+  assert(head.includes('(TOOLS T10/S1 ENDMILL D8.00)'), head.join(' | '));
+  assert(head.includes('(MIN Z -13.000)'), head.join(' | '));
+  lines.filter(l => l.startsWith('(') && l.endsWith(')')).forEach(l => assert(l.length <= 40, 'комментарий длиннее 40 знаков: ' + l));
+  assert(lines.includes('G21 G17 G40 G49 G80 G90 G94'));
+
+  /* без магазина — без /S, но сводка и мин. Z на месте */
+  const s2 = M.defaultState(); s2.programName = 'Test'; s2.programNo = 1;
+  const r2 = C.generate(s2);
+  const head2 = r2.code.split('\n').slice(0, 10);
+  assert(head2.includes('O0001 (TEST)'), head2.join(' | '));
+  assert(head2.some(l => l.startsWith('(TOOLS ') && l.includes('T1 DRILL D8.50') && !l.includes('/S')), head2.join(' | '));
+  assert(head2.includes('(MIN Z -13.000)'));
+
+  /* пустая программа: OPS/TOOLS NONE, минимальный Z = безопасная высота */
+  const s3 = M.defaultState(); s3.ops = [];
+  const r3 = C.generate(s3);
+  const head3 = r3.code.split('\n').slice(0, 9);
+  assert(head3.includes('(OPS NONE)') && head3.includes('(TOOLS NONE)') && head3.includes('(MIN Z 5.000)'), head3.join(' | '));
+
+  /* имя программы: кириллица транслитерируется, скобки/спецсимволы вычищаются, номер O — 4 цифры */
+  const s4 = M.defaultState(); s4.programName = 'Деталь (тест) №1'; s4.programNo = 120;
+  const r4 = C.generate(s4);
+  assert.strictEqual(r4.code.split('\n')[1], 'O0120 (DETAL TEST 1)');
+});
+
 console.log(ok + ' tests passed');
