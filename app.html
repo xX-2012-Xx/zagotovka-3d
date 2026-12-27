@@ -15,6 +15,7 @@
   <nav class="site-nav" aria-label="Главное меню">
     <a href="index.html">Главная</a>
     <a href="app.html" class="active">Обработка на фрезерном станке</a>
+    <a href="tools.html">Каталог и магазин</a>
     <a href="help.html">Помощь</a>
   </nav>
   <div class="header-tools">
@@ -216,7 +217,7 @@
       </button>
       <div class="acc-body" id="toolsBody">
         <div class="note" style="margin-top:0">Инструмент назначается операции и общий для всех операций с ним: правка диаметра или вылета сразу меняет их все. Номера T1, T2… — по первому появлению в программе (или вручную 1–24), корректоры H и D равны номеру T.</div>
-        <div class="subhead"><span>В программе</span><button class="mini primary" id="openToolWindow" type="button">Каталог и магазин…</button></div>
+        <div class="subhead"><span>В программе</span><a class="btn mini primary" id="openToolWindow" href="tools.html" title="Открыть страницу каталога типов, своих инструментов и магазина станка">Каталог и магазин →</a></div>
         <div id="toolsList"></div>
         <div id="toolsEmpty" class="note"></div>
         <div id="toolsMagSum" class="tool-meta"></div>
@@ -374,104 +375,12 @@
   </section>
 </main>
 
-<div class="modal-overlay hidden" id="toolOverlay">
-  <div class="modal-window tool-window" id="toolWindow" role="dialog" aria-modal="true" aria-labelledby="toolWindowTitle">
-    <div class="modal-head">
-      <div>
-        <h2 id="toolWindowTitle">Инструменты и магазин станка</h2>
-        <div class="modal-sub" id="toolWindowSub">Типы из справочника склада · магазин ATC VMC1160 на 24 ячейки</div>
-      </div>
-      <button class="icon-btn" id="toolWindowClose" type="button" title="Закрыть" aria-label="Закрыть окно инструментов">✕</button>
-    </div>
-    <div class="tool-tabs" role="tablist" aria-label="Разделы окна инструментов">
-      <button class="tool-tab active" type="button" data-ttab="catalog" role="tab" aria-selected="true">Каталог типов</button>
-      <button class="tool-tab" type="button" data-ttab="library" role="tab" aria-selected="false">Мои инструменты</button>
-      <button class="tool-tab" type="button" data-ttab="magazine" role="tab" aria-selected="false">Магазин · 24 ячейки</button>
-    </div>
-
-    <div class="tool-tab-body" id="toolTabCatalog">
-      <div class="note" style="margin-top:0">Выберите тип инструмента, затем подтип из справочника склада. Ниже — общие характеристики типа; диаметр, зубья, вылет и державку задайте под свою задачу.</div>
-      <div class="subhead"><span>Тип инструмента</span></div>
-      <div class="nt-groups" id="ntGroups" role="group" aria-label="Тип инструмента"></div>
-      <div class="subhead"><span>Подтип</span></div>
-      <div class="nt-subtypes" id="ntSubtypes" role="group" aria-label="Подтип инструмента"></div>
-      <div class="nt-info" id="ntInfo"></div>
-      <div class="nt-form">
-        <div class="subhead"><span>Параметры инструмента</span><span class="note" style="margin:0">значения по типу можно менять</span></div>
-        <div class="grid2">
-          <div class="fld"><label>Название</label><input id="ntName" type="text" maxlength="60" aria-label="Название нового инструмента"></div>
-          <div class="fld"><label>Ø, мм</label><input id="ntD" type="number" min="0.1" step="0.5" aria-label="Диаметр нового инструмента"></div>
-          <div class="fld" data-nt="rc"><label>R угла, мм</label><input id="ntRc" type="number" min="0" step="0.5" aria-label="Радиус угла"></div>
-          <div class="fld" data-nt="flutes"><label>Зубьев / пластин</label><input id="ntFlutes" type="number" min="1" max="12" step="1" aria-label="Число зубьев или пластин"></div>
-          <div class="fld" data-nt="pitch"><label>Шаг резьбы, мм</label><input id="ntPitch" type="number" min="0.05" step="0.05" aria-label="Шаг резьбы"></div>
-          <div class="fld"><label>Вылет, мм</label><input id="ntStick" type="number" min="1" step="5" aria-label="Вылет из державки"></div>
-          <div class="fld"><label>Ø державки, мм</label><input id="ntHd" type="number" min="0.1" step="1" aria-label="Диаметр державки"></div>
-          <div class="fld"><label>Длина державки, мм</label><input id="ntHl" type="number" min="0" step="5" aria-label="Длина державки"></div>
-          <div class="fld"><label>Код / артикул (необязательно)</label><input id="ntCode" type="text" maxlength="60" aria-label="Код или артикул инструмента"></div>
-        </div>
-        <div class="cam-actions">
-          <button class="mini primary" id="ntAdd" type="button">Добавить в библиотеку</button>
-          <button class="mini" id="ntReset" type="button">Значения по типу</button>
-        </div>
-        <div id="ntMsg" class="tune-hint" role="status"></div>
-      </div>
-    </div>
-
-    <div class="tool-tab-body hidden" id="toolTabLibrary">
-      <div class="note" style="margin-top:0">Свои инструменты общие для всех операций. Создать можно из «Каталога типов» (тип → подтип → параметры) или кнопкой «+ Инструмент»; параметры правятся в раскрывающейся карточке. Здесь же — «Сделать своим» для готовых инструментов из акта.</div>
-      <div class="subhead"><span>Мои инструменты</span><button class="mini" id="addTool" type="button">+ Инструмент</button></div>
-      <div id="toolsOwn"></div>
-      <div id="toolForm" class="toolform hidden">
-        <div class="grid2">
-          <div class="fld"><label>Тип</label><select id="tfKind" aria-label="Тип своего инструмента">
-            <option value="endmill">Концевая фреза</option>
-            <option value="facemill">Торцевая фреза</option>
-            <option value="drill">Сверло</option>
-            <option value="tap">Метчик</option>
-            <option value="chamfer">Фасочная фреза</option>
-          </select></div>
-          <div class="fld"><label>Название</label><input id="tfName" type="text" maxlength="60" placeholder="Например, Фреза Ø10 R1" aria-label="Название инструмента"></div>
-          <div class="fld"><label>Ø, мм</label><input id="tfD" type="number" min="0.1" step="0.5" value="10" aria-label="Диаметр инструмента"></div>
-          <div class="fld" data-tf="rc"><label>R угла, мм</label><input id="tfRc" type="number" min="0" step="0.5" value="0" aria-label="Радиус угла фрезы"></div>
-          <div class="fld" data-tf="flutes"><label>Зубьев</label><input id="tfFlutes" type="number" min="1" max="12" step="1" value="4" aria-label="Число зубьев"></div>
-          <div class="fld" data-tf="pitch"><label>Шаг резьбы, мм</label><input id="tfPitch" type="number" min="0.05" step="0.05" value="1" aria-label="Шаг резьбы"></div>
-          <div class="fld"><label>Вылет, мм</label><input id="tfStick" type="number" min="1" step="5" value="60" aria-label="Вылет из державки"></div>
-          <div class="fld"><label>Ø державки, мм</label><input id="tfHd" type="number" min="0.1" step="1" value="42" aria-label="Диаметр державки"></div>
-          <div class="fld"><label>Длина державки, мм</label><input id="tfHl" type="number" min="0" step="5" value="50" aria-label="Длина державки"></div>
-        </div>
-        <div class="cam-actions">
-          <button class="mini primary" id="tfAdd" type="button">Добавить в библиотеку</button>
-          <button class="mini" id="tfCancel" type="button">Отмена</button>
-        </div>
-        <div class="tune-hint">Вылет и державка — упрощённые, для показа инструмента при прогоне. Реальный вылет проверяйте на станке.</div>
-      </div>
-    </div>
-
-    <div class="tool-tab-body hidden" id="toolTabMagazine">
-      <div class="note" style="margin-top:0">Магазин ATC VMC1160 — 24 ячейки. Номер T (в программе/корректоре) и ячейка магазина независимы: в ячейку 1 можно поставить T10. Нажмите ячейку, затем выберите инструмент справа.</div>
-      <div class="mag-layout">
-        <div class="mag-grid" id="magGrid" role="group" aria-label="Магазин станка, 24 ячейки"></div>
-        <div class="mag-panel">
-          <div class="subhead"><span id="magPanelTitle">Ячейка не выбрана</span></div>
-          <div class="fld"><label>Инструмент в выбранной ячейке</label><select id="magToolSelect" aria-label="Инструмент для выбранной ячейки"></select></div>
-          <div class="cam-actions">
-            <button class="mini" id="magClear" type="button">Освободить ячейку</button>
-          </div>
-          <div id="magInfo" class="tune-hint"></div>
-          <div class="subhead"><span>Не размещены в магазине</span></div>
-          <div id="magUnplaced"></div>
-        </div>
-      </div>
-      <div class="tune-hint">Один инструмент занимает одну ячейку: при переносе в другую прежняя ячейка освобождается. В шапке УП ячейка выводится рядом с T (например, T10/S1).</div>
-    </div>
-  </div>
-</div>
-
 <script src="js/bg.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/model.js"></script>
 <script src="js/views.js"></script>
 <script src="js/cam.js"></script>
+<script src="js/tool-library.js"></script>
 <script src="js/replay.js"></script>
 <script src="js/exporters.js"></script>
 <script src="js/app.js"></script>
