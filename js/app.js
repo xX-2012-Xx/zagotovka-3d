@@ -934,6 +934,7 @@
         const tSrc = (!t.library && !t.custom) ? T.sourceLabel(t) : '';
         row.innerHTML = `
           <input class="tno-input tool-t" data-tno="${esc(t.key)}" type="number" min="1" max="${M.TOOL_TNO_MAX}" step="1" value="${t.tno}" aria-label="Номер T инструмента ${esc(t.name)}" title="${t.manualTno ? 'Номер T задан вручную' : 'Номер T по порядку'} (1–${M.TOOL_TNO_MAX}); пусто — автоматически">
+          <span class="tool-ico" title="${esc(T.toolTypeLabel(t))}">${T.toolSvg(t, { size: 34 })}</span>
           <div class="tool-main">
             <div class="tool-name">${esc(t.name)}<span class="tool-tag${t.library ? ' own' : ''}">${tag}</span></div>
             <div class="tool-meta">${esc(T.describeTool(t))}${t.code ? ' · ' + esc(t.code) : ''} · ${esc(T.toolTypeLabel(t))}${tSrc ? ' · ' + esc(tSrc) : ''}</div>

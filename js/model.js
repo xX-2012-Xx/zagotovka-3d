@@ -195,11 +195,11 @@
       let id = typeof raw.id === 'string' && /^u\d+$/.test(raw.id) ? raw.id : '';
       if(!id || used.has(id)) id = nextId();
       used.add(id);
-      const def = tools.defaultsForKind(kind);
       const d = lim(raw.d, 10, 0.1, MAX_COORD);
       let subtype = typeof raw.subtype === 'string' ? raw.subtype : '';
       const tt = tools.getToolType(subtype);
       if(!tt || tt.kind !== kind) subtype = tools.defaultSubtypeForKind(kind) || '';
+      const def = tools.defaultsForKind(kind, subtype);
       const t = {
         id, kind, subtype,
         name: (typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `${meta.label} Ø${fmt(d)}`).slice(0, 80),
@@ -211,6 +211,11 @@
       };
       if(meta.rc) t.rc = lim(raw.rc, def.rc || 0, 0, d / 2);
       if(meta.pitch) t.pitch = lim(raw.pitch, def.pitch || 1, 0.05, 20);
+      if(meta.angle) t.angle = lim(raw.angle, def.angle != null ? def.angle : 90, 20, 160);
+      if(meta.tip){
+        t.tipAngle = lim(raw.tipAngle, def.tipAngle != null ? def.tipAngle : 118, 20, 180);
+        t.tipR = lim(raw.tipR, def.tipR != null ? def.tipR : 0, 0, d / 2);
+      }
       if(typeof raw.code === 'string' && raw.code.trim()) t.code = raw.code.trim().slice(0, 60);
       out.push(t);
     });
@@ -902,6 +907,27 @@
 
   /* ---------- инструмент ---------- */
 
+  /* Реальные параметры формы (R скругления кромки/пластины, угол и радиус вершины и т.п.):
+     берутся из src, иначе — значения по умолчанию вида/подтипа. pitchNull — для «своего по диаметру»
+     у метчика шаг не задаётся (резьба им невозможна, как и раньше). */
+  function shapeFields(src, kind, subtype, d, pitchNull){
+    const tools = window.ZagTools;
+    const meta = tools.KIND_META[kind] || {};
+    const def = tools.defaultsForKind(kind, subtype);
+    const out = {};
+    const val = k => src && src[k] != null && src[k] !== '' && isFinite(Number(src[k])) ? Number(src[k]) : null;
+    if(meta.rc) out.rc = val('rc') != null ? Math.max(0, Math.min(d / 2, val('rc'))) : (def.rc != null ? def.rc : 0);
+    if(meta.angle) out.angle = val('angle') != null ? Math.max(20, Math.min(160, val('angle'))) : (def.angle != null ? def.angle : 90);
+    if(meta.tip){
+      out.tipAngle = val('tipAngle') != null ? Math.max(20, Math.min(180, val('tipAngle'))) : (def.tipAngle != null ? def.tipAngle : 118);
+      out.tipR = val('tipR') != null ? Math.max(0, Math.min(d / 2, val('tipR'))) : (def.tipR != null ? def.tipR : 0);
+    }
+    if(meta.pitch){
+      out.pitch = pitchNull ? null : (val('pitch') != null ? Math.max(0.05, Math.min(20, val('pitch'))) : (def.pitch != null ? def.pitch : 1));
+    }
+    return out;
+  }
+
   function toolFor(op, userTools){
     const tools = window.ZagTools;
     const allowed = tools.kindsFor(op.type);
@@ -909,24 +935,26 @@
     if(op.toolId && op.toolId !== 'custom'){
       const u = ownTool(userTools, op.toolId);
       if(u && allowed.includes(u.kind)){
-        return {
-          key: 'lib:' + u.id, id: u.id, kind: u.kind, subtype: u.subtype || tools.defaultSubtypeForKind(u.kind),
+        const sub = u.subtype || tools.defaultSubtypeForKind(u.kind);
+        return Object.assign({
+          key: 'lib:' + u.id, id: u.id, kind: u.kind, subtype: sub,
           d: u.d, name: u.name, code: u.code || '',
-          flutes: u.flutes || 4, pitch: u.pitch != null ? u.pitch : null, rc: u.rc != null ? u.rc : null,
+          flutes: u.flutes || 4,
           stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
           custom: true, library: true
-        };
+        }, shapeFields(u, u.kind, sub, u.d));
       }
       const t = tools.byId[op.toolId];
       if(t && allowed.includes(t.kind)){
-        return {
-          key: 'cat:' + t.id, id: t.id, kind: t.kind, subtype: tools.defaultSubtypeForKind(t.kind),
+        const sub = t.subtype || tools.defaultSubtypeForKind(t.kind);
+        return Object.assign({
+          key: 'cat:' + t.id, id: t.id, kind: t.kind, subtype: sub,
           d: t.d, name: t.name, code: t.code || '',
           src: t.src || 'act',
-          flutes: t.flutes || 4, pitch: t.pitch != null ? t.pitch : null, rc: t.rc != null ? t.rc : null,
+          flutes: t.flutes || 4,
           stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
           custom: false
-        };
+        }, shapeFields(t, t.kind, sub, t.d));
       }
     }
     const fallbackD = op.type === 'pocket' ? 10
@@ -936,15 +964,16 @@
       : op.type === 'step' ? 6
       : 10;
     const dd = Math.max(0.1, Math.min(MAX_COORD, num(op.toolD, fallbackD)));
-    const def = tools.defaultsForKind(kind);
-    return {
+    const sub = tools.defaultSubtypeForKind(kind);
+    const def = tools.defaultsForKind(kind, sub);
+    return Object.assign({
       key: 'custom:' + kind + ':' + dd,
-      id: 'custom', kind, subtype: tools.defaultSubtypeForKind(kind), d: dd,
+      id: 'custom', kind, subtype: sub, d: dd,
       name: `Свой инструмент Ø${fmt(dd)}`,
-      code: '', flutes: def.flutes || (op.type === 'hole' ? 2 : 4), pitch: null,
-      rc: def.rc != null ? def.rc : null, stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
+      code: '', flutes: def.flutes || (op.type === 'hole' ? 2 : 4),
+      stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
       custom: true
-    };
+    }, shapeFields(null, kind, sub, dd, true));
   }
 
   function toolPlan(s){
@@ -996,39 +1025,42 @@
     if(key.startsWith('cat:')){
       const t = T.byId[key.slice(4)];
       if(!t) return null;
-      return {
-        key, id: t.id, kind: t.kind, subtype: T.defaultSubtypeForKind(t.kind),
+      const sub = t.subtype || T.defaultSubtypeForKind(t.kind);
+      return Object.assign({
+        key, id: t.id, kind: t.kind, subtype: sub,
         d: t.d, name: t.name, code: t.code || '', src: t.src || 'act',
-        flutes: t.flutes || 4, pitch: t.pitch != null ? t.pitch : null, rc: t.rc != null ? t.rc : null,
+        flutes: t.flutes || 4,
         stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
         custom: false, library: false, tno: null, manualTno: false, count: 0, ops: []
-      };
+      }, shapeFields(t, t.kind, sub, t.d));
     }
     if(key.startsWith('lib:')){
       const id = key.slice(4);
       const u = ownTool(s && s.tools, id);
       if(!u) return null;
-      return {
-        key, id, kind: u.kind, subtype: u.subtype || T.defaultSubtypeForKind(u.kind),
+      const sub = u.subtype || T.defaultSubtypeForKind(u.kind);
+      return Object.assign({
+        key, id, kind: u.kind, subtype: sub,
         d: u.d, name: u.name, code: u.code || '',
-        flutes: u.flutes || 4, pitch: u.pitch != null ? u.pitch : null, rc: u.rc != null ? u.rc : null,
+        flutes: u.flutes || 4,
         stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
         custom: true, library: true, tno: null, manualTno: false, count: 0, ops: []
-      };
+      }, shapeFields(u, u.kind, sub, u.d));
     }
     if(key.startsWith('custom:')){
       const m = /^custom:(endmill|facemill|drill|tap|chamfer|threadmill):(.+)$/.exec(key);
       if(!m || !T.KIND_META[m[1]]) return null;
       const kind = m[1], dd = parseFloat(m[2]);
       if(!(dd > 0.05)) return null;
-      const def = T.defaultsForKind(kind);
-      return {
-        key, id: 'custom', kind, subtype: T.defaultSubtypeForKind(kind), d: dd,
+      const sub = T.defaultSubtypeForKind(kind);
+      const def = T.defaultsForKind(kind, sub);
+      return Object.assign({
+        key, id: 'custom', kind, subtype: sub, d: dd,
         name: `Свой инструмент Ø${fmt(dd)}`, code: '',
-        flutes: def.flutes || (kind === 'drill' ? 2 : 4), pitch: null,
-        rc: def.rc != null ? def.rc : null, stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
+        flutes: def.flutes || (kind === 'drill' ? 2 : 4),
+        stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
         custom: true, library: false, tno: null, manualTno: false, count: 0, ops: []
-      };
+      }, shapeFields(null, kind, sub, dd, true));
     }
     return null;
   }

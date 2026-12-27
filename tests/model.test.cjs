@@ -656,4 +656,71 @@ t('снятие торцеванием: верх для проверок и ис
   assert(v.opIssues[1].some(m => m.includes('больше высоты заготовки 1') && m.includes('снятого слоя')), JSON.stringify(v.opIssues[1]));
 });
 
+t('реальные параметры формы инструмента: R скругления/пластины, угол фаски, угол и радиус вершины', () => {
+  const T = window.ZagTools;
+  /* значения по умолчанию по виду и подтипу */
+  assert.strictEqual(T.defaultsForKind('chamfer', 'mill-chamfer-90').angle, 90);
+  assert.strictEqual(T.defaultsForKind('endmill', 'mill-end-solid').rc, 0.5);
+  assert.strictEqual(T.defaultsForKind('endmill', 'mill-end-index').rc, 0.8);
+  assert.strictEqual(T.defaultsForKind('facemill', 'mill-face-index').rc, 0.8);
+  const dc = T.getToolType('drill-center');
+  assert.strictEqual(T.defaultsForKind('drill', 'drill-center').tipAngle, 60);
+  assert.strictEqual(T.defaultsForKind('drill', 'drill-center').tipR, 0.2);
+  assert.strictEqual(T.defaultsForKind('drill', 'drill-solid').tipAngle, 118);
+  assert.strictEqual(T.defaultsForKind('drill', 'drill-solid').tipR, 0);
+  assert.strictEqual(T.defaultsForKind('drill', 'drill-index').tipAngle, 140);
+  assert.strictEqual(T.defaultsForKind('drill', 'drill-index').tipR, 0.4);
+  assert(dc.fields.includes('tipAngle') && dc.fields.includes('tipR'));
+  assert.strictEqual(T.fieldLabel(dc, 'tipR'), 'Радиус на кончике, мм');
+  assert(T.getToolType('mill-chamfer-90').fields.includes('angle'));
+  assert.strictEqual(T.fieldLabel(T.getToolType('mill-end-index'), 'rc'), 'R пластины при вершине, мм');
+  /* каталог: фасочные 90°, свёрла 118°/140°, пластины корпусных фрез */
+  assert.strictEqual(T.byId['chamfer-10-90'].angle, 90);
+  assert.strictEqual(T.byId['drill-8.5'].tipAngle, 118);
+  assert.strictEqual(T.byId['drill-8.5'].tipR, 0);
+  assert.strictEqual(T.byId['drill-13'].tipAngle, 140);
+  assert.strictEqual(T.byId['drill-13'].tipR, 0.4);
+  assert.strictEqual(T.byId['eap300r-16'].rc, 0.8);
+  assert.strictEqual(T.byId['eap300r-16'].subtype, 'mill-end-index');
+
+  /* нормализация своих инструментов: значения сохраняются и ограничиваются */
+  const tools = M.normalizeTools([
+    { id:'u1', kind:'drill', subtype:'drill-center', d:5, tipAngle:90, tipR:0.35 },
+    { id:'u2', kind:'chamfer', subtype:'mill-chamfer-90', d:12, angle:60 },
+    { id:'u3', kind:'drill', subtype:'drill-solid', d:6, tipAngle:400, tipR:9 },
+    { id:'u4', kind:'chamfer', subtype:'mill-chamfer-90', d:10, angle:5 }
+  ]);
+  assert.strictEqual(tools[0].tipAngle, 90);
+  assert.strictEqual(tools[0].tipR, 0.35);
+  assert.strictEqual(tools[1].angle, 60);
+  assert.strictEqual(tools[2].tipAngle, 180, 'угол при вершине ограничен 180°');
+  assert.strictEqual(tools[2].tipR, 3, 'радиус при вершине ограничен Ø/2');
+  assert.strictEqual(tools[3].angle, 20, 'угол фаски ограничен 20°');
+  assert.strictEqual(tools[0].rc, undefined);
+  assert.strictEqual(tools[0].angle, undefined);
+  /* инструмент из операции и каталога несёт реальные параметры формы */
+  const op = { type:'hole', toolId:'u1' };
+  const own = M.toolFor(op, tools);
+  assert.strictEqual(own.tipAngle, 90);
+  assert.strictEqual(own.tipR, 0.35);
+  assert.strictEqual(M.toolFor({ type:'face', toolId:'face-63-eap' }, []).rc, 0.8);
+  assert.strictEqual(M.toolFor({ type:'slot', toolId:'mill-8' }, []).rc, 0.5, 'у концевой монолитной R по умолчанию 0.5');
+  assert.strictEqual(M.toolFor({ type:'hole', toolId:'custom', toolD:8.5 }, []).tipAngle, 118);
+  assert.strictEqual(M.toolFor({ type:'hole', toolId:'custom', toolD:8.5 }, []).tipR, 0);
+  const ownChamfer = M.toolFor({ type:'chamfer_outer', toolId:'u2' }, tools);
+  assert.strictEqual(ownChamfer.kind, 'chamfer');
+  assert.strictEqual(ownChamfer.angle, 60);
+  /* описание и вид (SVG) отражают параметры */
+  assert(T.describeTool(tools[0]).includes('∠90°') && T.describeTool(tools[0]).includes('R при вершине 0.35'), T.describeTool(tools[0]));
+  assert(T.describeTool(tools[1]).includes('∠60°'), T.describeTool(tools[1]));
+  assert(T.describeTool(M.toolFor({ type:'face', toolId:'face-63-eap' }, [])).includes('R0.8'));
+  assert.strictEqual(T.toolSvg(null), '');
+  const icon = T.toolSvg(tools[0], { size: 40 });
+  assert(icon.startsWith('<svg') && icon.includes('viewBox="50 16 116 186"'), icon.slice(0, 120));
+  const detail = T.toolSvg(tools[1], { size: 120, labels: true });
+  assert(detail.includes('viewBox="0 0 250 210"') && detail.includes('∠60°') && detail.includes('Ø12'), 'подробный вид с подписями');
+  const radiusView = T.toolSvg(tools[0], { size: 140, labels: true });
+  assert(radiusView.includes('R0.35') && radiusView.includes('∠90°'), radiusView.slice(0, 400));
+});
+
 console.log(ok + ' tests passed');

@@ -37,14 +37,21 @@
       <div class="subhead"><span>Подтип</span></div>
       <div class="nt-subtypes" id="ntSubtypes" role="group" aria-label="Подтип инструмента"></div>
       <div class="nt-info" id="ntInfo"></div>
+      <div class="nt-view">
+        <div class="nt-view-img" id="ntPreview"></div>
+        <div class="nt-view-info" id="ntPreviewInfo"></div>
+      </div>
       <div class="nt-form">
         <div class="subhead"><span>Параметры инструмента</span><span class="note" style="margin:0">значения по типу можно менять</span></div>
         <div class="grid2">
           <div class="fld"><label>Название</label><input id="ntName" type="text" maxlength="60" aria-label="Название нового инструмента"></div>
           <div class="fld"><label>Ø, мм</label><input id="ntD" type="number" min="0.1" step="0.5" aria-label="Диаметр нового инструмента"></div>
-          <div class="fld" data-nt="rc"><label>R угла, мм</label><input id="ntRc" type="number" min="0" step="0.5" aria-label="Радиус угла"></div>
+          <div class="fld" data-nt="rc"><label data-ntl="rc">R угла, мм</label><input id="ntRc" type="number" min="0" step="0.05" aria-label="Радиус скругления"></div>
           <div class="fld" data-nt="flutes"><label>Зубьев / пластин</label><input id="ntFlutes" type="number" min="1" max="12" step="1" aria-label="Число зубьев или пластин"></div>
           <div class="fld" data-nt="pitch"><label>Шаг резьбы, мм</label><input id="ntPitch" type="number" min="0.05" step="0.05" aria-label="Шаг резьбы"></div>
+          <div class="fld" data-nt="angle"><label data-ntl="angle">Угол фаски, °</label><input id="ntAngle" type="number" min="20" max="160" step="1" aria-label="Угол фаски"></div>
+          <div class="fld" data-nt="tipAngle"><label data-ntl="tipAngle">Угол при вершине, °</label><input id="ntTipAngle" type="number" min="20" max="180" step="1" aria-label="Угол при вершине"></div>
+          <div class="fld" data-nt="tipR"><label data-ntl="tipR">Радиус при вершине, мм</label><input id="ntTipR" type="number" min="0" step="0.05" aria-label="Радиус при вершине"></div>
           <div class="fld"><label>Вылет, мм</label><input id="ntStick" type="number" min="1" step="5" aria-label="Вылет из державки"></div>
           <div class="fld"><label>Ø державки, мм</label><input id="ntHd" type="number" min="0.1" step="1" aria-label="Диаметр державки"></div>
           <div class="fld"><label>Длина державки, мм</label><input id="ntHl" type="number" min="0" step="5" aria-label="Длина державки"></div>
@@ -77,9 +84,12 @@
           </select></div>
           <div class="fld"><label>Название</label><input id="tfName" type="text" maxlength="60" placeholder="Например, Фреза Ø10 R1" aria-label="Название инструмента"></div>
           <div class="fld"><label>Ø, мм</label><input id="tfD" type="number" min="0.1" step="0.5" value="10" aria-label="Диаметр инструмента"></div>
-          <div class="fld" data-tf="rc"><label>R угла, мм</label><input id="tfRc" type="number" min="0" step="0.5" value="0" aria-label="Радиус угла фрезы"></div>
+          <div class="fld" data-tf="rc"><label data-tfl="rc">R угла, мм</label><input id="tfRc" type="number" min="0" step="0.05" value="0" aria-label="Радиус скругления фрезы"></div>
           <div class="fld" data-tf="flutes"><label>Зубьев</label><input id="tfFlutes" type="number" min="1" max="12" step="1" value="4" aria-label="Число зубьев"></div>
           <div class="fld" data-tf="pitch"><label>Шаг резьбы, мм</label><input id="tfPitch" type="number" min="0.05" step="0.05" value="1" aria-label="Шаг резьбы"></div>
+          <div class="fld" data-tf="angle"><label>Угол фаски, °</label><input id="tfAngle" type="number" min="20" max="160" step="1" value="90" aria-label="Угол фаски"></div>
+          <div class="fld" data-tf="tipAngle"><label>Угол при вершине, °</label><input id="tfTipAngle" type="number" min="20" max="180" step="1" value="118" aria-label="Угол при вершине"></div>
+          <div class="fld" data-tf="tipR"><label>Радиус при вершине, мм</label><input id="tfTipR" type="number" min="0" step="0.05" value="0" aria-label="Радиус при вершине"></div>
           <div class="fld"><label>Вылет, мм</label><input id="tfStick" type="number" min="1" step="5" value="60" aria-label="Вылет из державки"></div>
           <div class="fld"><label>Ø державки, мм</label><input id="tfHd" type="number" min="0.1" step="1" value="42" aria-label="Диаметр державки"></div>
           <div class="fld"><label>Длина державки, мм</label><input id="tfHl" type="number" min="0" step="5" value="50" aria-label="Длина державки"></div>
@@ -116,7 +126,7 @@
           <button class="mag-rotate" id="magPrev" type="button" title="Повернуть магазин влево (стрелка ←)" aria-label="Повернуть магазин влево">◀</button>
           <div class="mag-viewport" id="magViewport">
             <div class="mag-halo" aria-hidden="true"></div>
-            <div class="mag-station" aria-hidden="true">▼ станция смены инструмента</div>
+            <div class="mag-station" aria-hidden="true">▲ станция смены · передняя ячейка</div>
             <div class="mag-drum" id="magDrum" role="group" aria-label="Магазин станка, 24 ячейки"></div>
           </div>
           <button class="mag-rotate" id="magNext" type="button" title="Повернуть магазин вправо (стрелка →)" aria-label="Повернуть магазин вправо">▶</button>
@@ -130,6 +140,7 @@
         <div class="mag-bottom">
           <div class="mag-panel">
             <div class="subhead" style="margin-top:0;padding-top:0;border-top:0"><span id="magPanelTitle">Ячейка 1</span></div>
+            <div id="magPreview" class="mag-preview"></div>
             <div class="fld"><label>Инструмент в выбранной ячейке</label><select id="magToolSelect" aria-label="Инструмент для выбранной ячейки"></select></div>
             <div class="cam-actions">
               <button class="mini" id="magClear" type="button">Освободить ячейку</button>

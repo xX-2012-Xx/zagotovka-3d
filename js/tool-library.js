@@ -11,6 +11,9 @@
     if(k === 'rc') return v >= 0 && v <= u.d / 2 ? v : null;
     if(k === 'flutes') return v >= 1 && v <= 12 ? Math.round(v) : null;
     if(k === 'pitch') return v >= 0.05 && v <= 20 ? v : null;
+    if(k === 'angle') return v >= 20 && v <= 160 ? v : null;
+    if(k === 'tipAngle') return v >= 20 && v <= 180 ? v : null;
+    if(k === 'tipR') return v >= 0 && v <= u.d / 2 ? v : null;
     if(k === 'stickout') return v >= 1 && v <= M.MAX_COORD ? v : null;
     if(k === 'holderD') return v >= 0.1 && v <= M.MAX_COORD ? v : null;
     if(k === 'holderLen') return v >= 0 && v <= M.MAX_COORD ? v : null;
@@ -40,12 +43,19 @@
   function changeUserToolKind(state, u, nk){
     const meta = T.KIND_META[nk];
     if(!meta) return;
-    const def = T.defaultsForKind(nk);
+    const sub = T.defaultSubtypeForKind(nk);
+    const def = T.defaultsForKind(nk, sub);
     u.kind = nk;
-    u.subtype = T.defaultSubtypeForKind(nk);
+    u.subtype = sub;
     u.flutes = def.flutes || 1;
     if(meta.rc) u.rc = def.rc != null ? def.rc : 0;
     else delete u.rc;
+    if(meta.angle) u.angle = def.angle != null ? def.angle : 90;
+    else delete u.angle;
+    if(meta.tip){
+      u.tipAngle = def.tipAngle != null ? def.tipAngle : 118;
+      u.tipR = Math.min(u.d / 2, def.tipR != null ? def.tipR : 0);
+    } else { delete u.tipAngle; delete u.tipR; }
     if(meta.pitch) u.pitch = def.pitch != null ? def.pitch : 1;
     else delete u.pitch;
     (state.ops || []).forEach(op => {
@@ -77,10 +87,11 @@
      Возвращает id нового инструмента. */
   function copyToolToLibrary(state, t){
     const meta = T.KIND_META[t.kind] || T.KIND_META.endmill;
-    const def = T.defaultsForKind(t.kind);
+    const sub = t.subtype || T.defaultSubtypeForKind(t.kind);
+    const def = T.defaultsForKind(t.kind, sub);
     const id = nextOwnToolId(state);
     const nt = {
-      id, kind: t.kind, subtype: t.subtype || T.defaultSubtypeForKind(t.kind),
+      id, kind: t.kind, subtype: sub,
       name: (t.name || `${meta.label} Ø${t.d}`).slice(0, 60),
       d: t.d,
       flutes: t.flutes || def.flutes || 4,
@@ -89,6 +100,11 @@
       holderLen: t.holderLen != null ? t.holderLen : def.holderLen
     };
     if(meta.rc) nt.rc = t.rc != null ? Math.min(t.rc, t.d / 2) : (def.rc != null ? def.rc : 0);
+    if(meta.angle) nt.angle = t.angle != null ? t.angle : (def.angle != null ? def.angle : 90);
+    if(meta.tip){
+      nt.tipAngle = t.tipAngle != null ? t.tipAngle : (def.tipAngle != null ? def.tipAngle : 118);
+      nt.tipR = t.tipR != null ? Math.min(t.tipR, t.d / 2) : (def.tipR != null ? def.tipR : 0);
+    }
     if(meta.pitch) nt.pitch = t.pitch != null ? t.pitch : (def.pitch != null ? def.pitch : 1);
     if(t.code) nt.code = t.code;
     (state.tools = state.tools || []).push(nt);

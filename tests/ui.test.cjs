@@ -972,6 +972,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await tfHidden('rc'), false);
     assert.strictEqual(await tfHidden('pitch'), true);
     assert.strictEqual(await tfHidden('flutes'), false);
+    /* сверло: угол и радиус при вершине; фасонная — угол фаски */
+    await setVal('tfKind', 'drill', 'change');
+    assert.strictEqual(await tfHidden('tipAngle'), false);
+    assert.strictEqual(await tfHidden('tipR'), false);
+    assert.strictEqual(await tfHidden('angle'), true);
+    assert.strictEqual(await tfHidden('rc'), true);
+    assert.strictEqual(await evaluate('document.getElementById("tfTipAngle").value'), '118');
+    await setVal('tfKind', 'chamfer', 'change');
+    assert.strictEqual(await tfHidden('angle'), false);
+    assert.strictEqual(await tfHidden('tipAngle'), true);
+    assert.strictEqual(await tfHidden('rc'), true);
+    assert.strictEqual(await evaluate('document.getElementById("tfAngle").value'), '90');
+    await setVal('tfKind', 'endmill', 'change');
     /* невалидный диаметр — не добавляется */
     await setVal('tfName', 'Фреза Ø12 R1 черновая', 'input');
     await setVal('tfD', '0', 'input');
@@ -1743,14 +1756,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.getElementById("ntD").value'), '10');
     assert.strictEqual(await evaluate('document.getElementById("ntFlutes").value'), '4');
     assert.strictEqual(await evaluate('document.getElementById("ntRc").value'), '0.5');
-    /* фреза: торцевая корпусная — свои Ø, пластины, R */
+    /* вид инструмента в каталоге: SVG-силуэт и реальные параметры по подтипу */
+    assert((await evaluate('document.getElementById("ntPreview").innerHTML')).includes('tool-svg'), 'предпросмотр инструмента в каталоге');
+    assert((await text('#ntPreviewInfo')).includes('R0.5') && (await text('#ntPreviewInfo')).includes('Ø10'), await text('#ntPreviewInfo'));
+    /* фреза: торцевая корпусная — свои Ø, пластины, R (подпись «R пластины при вершине») */
     await evaluate('document.querySelector("#ntSubtypes [data-ntsub=\\"mill-face-index\\"]").click()'); await sleep(80);
     assert((await text('#ntInfo')).includes('Торцевая корпусная'));
+    assert.strictEqual(await evaluate('document.querySelector("#cardCatalog [data-ntl=rc]").textContent'), 'R пластины при вершине, мм');
     assert.strictEqual(await evaluate('document.getElementById("ntD").value'), '63');
     await setVal('ntName', 'Фреза торцевая Ø50 своя', 'input');
     await setVal('ntD', '50', 'input');
     await setVal('ntFlutes', '5', 'input');
     await setVal('ntRc', '0.8', 'input');
+    assert((await text('#ntPreviewInfo')).includes('R0.8') && (await text('#ntPreviewInfo')).includes('Ø50'), await text('#ntPreviewInfo'));
     await click('#ntAdd'); await sleep(180);
     let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
     assert.strictEqual(st.tools.length, 1);
@@ -1767,6 +1785,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert(drillSubs.includes('Монолитное') && drillSubs.includes('Корпусное со сменными пластинами') && drillSubs.includes('Центровочное'), drillSubs.join(','));
     await evaluate('document.querySelector("#ntSubtypes [data-ntsub=\\"drill-center\\"]").click()'); await sleep(80);
     assert((await text('#ntInfo')).includes('Только засверливание'));
+    /* у центровочного сверла — угол при вершине и небольшой радиус на кончике */
+    assert.strictEqual(await evaluate('document.getElementById("ntTipAngle").value'), '60');
+    assert.strictEqual(await evaluate('document.getElementById("ntTipR").value'), '0.2');
+    assert.strictEqual(await evaluate('document.querySelector("#cardCatalog [data-ntl=tipR]").textContent'), 'Радиус на кончике, мм');
+    assert.strictEqual(await hidden('#cardCatalog [data-nt=tipAngle]'), false);
+    assert.strictEqual(await hidden('#cardCatalog [data-nt=rc]'), true);
+    await setVal('ntTipR', '0.35', 'input'); await sleep(60);
+    assert((await text('#ntPreviewInfo')).includes('∠60°') && (await text('#ntPreviewInfo')).includes('R при вершине 0.35'), await text('#ntPreviewInfo'));
+    assert((await evaluate('document.getElementById("ntPreview").innerHTML')).includes('R0.35'), 'на виде инструмента подписан радиус кончика');
     await setVal('ntName', 'Центровочное Ø5', 'input');
     await click('#ntAdd'); await sleep(180);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
@@ -1774,13 +1801,32 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(st.tools[1].kind, 'drill');
     assert.strictEqual(st.tools[1].subtype, 'drill-center');
     assert.strictEqual(st.tools[1].d, 5);
+    assert.strictEqual(st.tools[1].tipAngle, 60);
+    assert.strictEqual(st.tools[1].tipR, 0.35);
+    /* фасочная фреза: реальный угол фаски (60°) и вид конуса */
+    await evaluate('document.querySelector("#ntGroups [data-ntgroup=\\"mill\\"]").click()'); await sleep(80);
+    await evaluate('document.querySelector("#ntSubtypes [data-ntsub=\\"mill-chamfer-90\\"]").click()'); await sleep(80);
+    assert.strictEqual(await evaluate('document.getElementById("ntAngle").value'), '90');
+    assert.strictEqual(await evaluate('document.querySelector("#cardCatalog [data-ntl=angle]").textContent'), 'Угол фаски (включённый), °');
+    assert.strictEqual(await hidden('#cardCatalog [data-nt=angle]'), false);
+    await setVal('ntAngle', '60', 'input'); await sleep(60);
+    assert((await text('#ntPreviewInfo')).includes('∠60°'), await text('#ntPreviewInfo'));
+    await setVal('ntName', 'Фаска 60° Ø12', 'input'); await setVal('ntD', '12', 'input');
+    await click('#ntAdd'); await sleep(180);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.tools.length, 3);
+    assert.strictEqual(st.tools[2].kind, 'chamfer');
+    assert.strictEqual(st.tools[2].angle, 60);
     /* метчик: подтипы «Машинный» и «спиральная канавка», только шаг */
     await evaluate('document.querySelector("#ntGroups [data-ntgroup=\\"tap\\"]").click()'); await sleep(80);
     const tapSubs = await evaluate('[...document.querySelectorAll("#ntSubtypes .nt-chip")].map(b => b.textContent)');
     assert(tapSubs.includes('Машинный') && tapSubs.some(x => x.includes('спиральная канавка')), tapSubs.join(','));
-    /* «Мои инструменты» — на этой же странице, без вкладок и модальных окон */
-    assert((await text('#toolsOwn')).includes('Фреза торцевая Ø50 своя') && (await text('#toolsOwn')).includes('Центровочное Ø5'));
-    assert((await text('#toolsSummary')).includes('своих: 2'));
+    /* «Мои инструменты» — на этой же странице, без вкладок и модальных окон; у каждого своя картинка и параметры */
+    const ownText = await text('#toolsOwn');
+    assert(ownText.includes('Фреза торцевая Ø50 своя') && ownText.includes('Центровочное Ø5') && ownText.includes('Фаска 60° Ø12'), ownText);
+    assert((await evaluate('document.querySelectorAll("#toolsOwn .tool-edit .tool-svg").length')) >= 3, 'у своих инструментов есть вид');
+    assert(ownText.includes('∠60°') && ownText.includes('R при вершине 0.35'), 'реальные параметры видны в карточках');
+    assert((await text('#toolsSummary')).includes('своих: 3'));
     const tfKinds = await evaluate('[...document.querySelectorAll("#tfKind option")].map(o => o.value)');
     assert(tfKinds.includes('chamfer') && !tfKinds.includes('threadmill'), tfKinds.join(','));
 
@@ -1803,7 +1849,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#magNext'); await sleep(600);
     assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 2');
     let drumT = await evaluate('document.getElementById("magDrum").style.transform');
-    assert(drumT !== drumT0 && /rotateY\(/.test(drumT), 'барабан должен повернуться: ' + drumT0 + ' -> ' + drumT);
+    assert(drumT !== drumT0 && /rotateZ\(/.test(drumT), 'барабан должен повернуться: ' + drumT0 + ' -> ' + drumT);
     assert.strictEqual(await evaluate('document.querySelector("#magDrum .mag-slot.selected").dataset.slot'), '1');
     await click('#magPrev'); await sleep(600);
     assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 1');
