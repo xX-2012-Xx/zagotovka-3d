@@ -41,7 +41,9 @@
     magInfo: $('magInfo'), magUnplaced: $('magUnplaced'), magUnplacedCount: null,
     progNo: $('progNo'), progName: $('progName'),
     cardCam: $('cardCam'), camSum: $('camSum'), material: $('material'), post: $('post'),
-    onParallels: $('onParallels'), parallelH: $('parallelH'), clamps: $('clamps'), addClamp: $('addClamp'), rigidTap: $('rigidTap'),
+    onParallels: $('onParallels'), parallelH: $('parallelH'), parallels: $('parallels'), addParallel: $('addParallel'),
+    clamps: $('clamps'), addClamp: $('addClamp'), rigidTap: $('rigidTap'),
+    showResult: $('showResult'), resultNote: $('resultNote'),
     camGenerate: $('camGenerate'), camDownload: $('camDownload'), camMsg: $('camMsg'), gcodePreview: $('gcodePreview'),
     camStats: $('camStats'), camLegend: $('camLegend'), replayBox: $('replayBox'),
     replayPlay: $('replayPlay'), replayPrev: $('replayPrev'), replayNext: $('replayNext'),
@@ -251,6 +253,7 @@
       els.parallelH.value = state.fixture.parallelH;
       els.parallelH.disabled = !state.fixture.onParallels;
       if(els.rigidTap) els.rigidTap.checked = !!(state.machine && state.machine.tapRigid === true);
+      renderParallels();
       renderClamps();
       renderMachineLimits();
       const mat = window.ZagCam.getMaterial(state.material);
@@ -1435,6 +1438,52 @@
     });
   }
 
+  /* Подкладки под заготовкой: важны только зоны в плане (X, Y, ширина, глубина), не высота. */
+  function renderParallels(){
+    if(!els.parallels) return;
+    els.parallels.innerHTML = '';
+    if(!Array.isArray(state.fixture.parallels)) state.fixture.parallels = [];
+    const disabled = !(state.fixture && state.fixture.onParallels !== false);
+    if(els.addParallel) els.addParallel.disabled = disabled;
+    const parallels = state.fixture.parallels;
+    if(!parallels.length){
+      const d = document.createElement('div');
+      d.className = 'clamp-empty';
+      d.textContent = disabled ? 'Подкладки отключены.' : 'Подкладки не заданы — проверка по зонам не выполняется.';
+      els.parallels.appendChild(d);
+      return;
+    }
+    const labels = { x: 'X', y: 'Y', w: 'Шир.', d: 'Глуб.' };
+    parallels.forEach((p, i) => {
+      const row = document.createElement('div');
+      row.className = 'clamp-row';
+      row.dataset.i = i;
+      row.innerHTML = ['x', 'y', 'w', 'd'].map(k =>
+        `<div class="fld"><label>${labels[k]}</label><input data-pk="${k}" type="number" step="1" value="${p[k]}" aria-label="${labels[k]} подкладки ${i + 1}"${disabled ? ' disabled' : ''}></div>`
+      ).join('') + `<button class="icon-btn" data-pdel title="Удалить подкладку" aria-label="Удалить подкладку ${i + 1}"${disabled ? ' disabled' : ''}>✕</button>`;
+      row.querySelector('[data-pdel]').addEventListener('click', () => {
+        state.fixture.parallels.splice(i, 1);
+        renderParallels();
+        refresh();
+      });
+      row.querySelectorAll('input').forEach(inp => {
+        const k = inp.dataset.pk;
+        inp.addEventListener('input', () => {
+          const v = parseFloat(inp.value.replace(',', '.'));
+          const ok = isFinite(v) && Math.abs(v) <= M.MAX_COORD && ((k === 'w' || k === 'd') ? v > 0.1 : true);
+          if(ok) p[k] = v;
+          refresh();
+        });
+        inp.addEventListener('blur', () => {
+          const v = parseFloat(inp.value.replace(',', '.'));
+          const ok = isFinite(v) && Math.abs(v) <= M.MAX_COORD && ((k === 'w' || k === 'd') ? v > 0.1 : true);
+          if(!ok) inp.value = p[k];
+        });
+      });
+      els.parallels.appendChild(row);
+    });
+  }
+
   function renderClamps(){
     els.clamps.innerHTML = '';
     const clamps = state.fixture.clamps;
@@ -1598,7 +1647,25 @@
     ctx.clearRect(0, 0, W, H);
   }
 
+  function resultModeOn(){
+    return !!(els.showResult && els.showResult.checked);
+  }
+
+  function updateResultNote(){
+    if(!els.resultNote) return;
+    if(!state.stock){ els.resultNote.textContent = ''; return; }
+    const ZC = window.ZagCam;
+    const tops = M.opTopOffsets(state);
+    const g = M.geom(state);
+    if(tops.removed > 1e-6){
+      els.resultNote.textContent = `Торцевание снимает ${ZC.fmt(tops.removed, 2)} мм: верх заготовки станет Z ${ZC.fmt(tops.topAfter, 2)} (было Z ${ZC.fmt(g.z1, 2)}). В режиме результата верх опускается, а полностью срезанные элементы скрываются.`;
+    } else {
+      els.resultNote.textContent = 'Торцевания нет — снятого сверху слоя нет; отверстия, карманы, пазы и фаски уже показаны на видах.';
+    }
+  }
+
   function drawAll(){
+    updateResultNote();
     const has = !!state.stock;
 
     if(sketch.active){
@@ -1648,18 +1715,20 @@
     topT = null;
     sketchT = null;
     updateViewButton();
-    view3dInfo = V.draw3D(els.c3d, state, view, validation, replayCtl.camView());
+    const rm = resultModeOn();
+    view3dInfo = V.draw3D(els.c3d, state, view, validation, replayCtl.camView(), rm);
     if(viewMode === 'top'){
-      topT = V.drawTop(els.ctop, state, hover, validation, replayCtl.camView());
+      topT = V.drawTop(els.ctop, state, hover, validation, replayCtl.camView(), rm);
     } else {
-      V.drawSide(els.ctop, state, validation, viewMode);
+      V.drawSide(els.ctop, state, validation, viewMode, rm);
     }
   }
 
   function redraw2d(){
     if(!state.stock || sketch.active) return;
-    if(viewMode === 'top') topT = V.drawTop(els.ctop, state, hover, validation, replayCtl.camView());
-    else V.drawSide(els.ctop, state, validation, viewMode);
+    const rm = resultModeOn();
+    if(viewMode === 'top') topT = V.drawTop(els.ctop, state, hover, validation, replayCtl.camView(), rm);
+    else V.drawSide(els.ctop, state, validation, viewMode, rm);
   }
 
   function updateViewButton(){
@@ -2966,7 +3035,7 @@
     if(raf3d) return;
     raf3d = window.requestAnimationFrame(() => {
       raf3d = 0;
-      if(state.stock && !sketch.active) view3dInfo = V.draw3D(els.c3d, state, view, validation, replayCtl.camView());
+      if(state.stock && !sketch.active) view3dInfo = V.draw3D(els.c3d, state, view, validation, replayCtl.camView(), resultModeOn());
     });
   }
   function resetView3D(){
@@ -3273,9 +3342,10 @@
     }
     topT = null;
     closeFaceMenu();
-    view3dInfo = V.draw3D(els.c3d, state, view, validation, replayCtl.camView());
-    if(viewMode === 'top') topT = V.drawTop(els.ctop, state, hover, validation, replayCtl.camView());
-    else V.drawSide(els.ctop, state, validation, viewMode);
+    const rmR = resultModeOn();
+    view3dInfo = V.draw3D(els.c3d, state, view, validation, replayCtl.camView(), rmR);
+    if(viewMode === 'top') topT = V.drawTop(els.ctop, state, hover, validation, replayCtl.camView(), rmR);
+    else V.drawSide(els.ctop, state, validation, viewMode, rmR);
   }
 
   if(window.ResizeObserver){
@@ -3322,7 +3392,7 @@
 
   document.querySelectorAll('[data-ml]').forEach(inp => {
     const k = inp.dataset.ml;
-    const limitOk = v => isFinite(v) && ((k === 'sMax' || k === 'fMax') ? (v > 0 && v <= 1000000) : Math.abs(v) <= M.MAX_COORD);
+    const limitOk = v => isFinite(v) && ((k === 'sMax' || k === 'fMax') ? (v > 0 && v <= 1000000) : (k === 'powerKw' ? (v > 0 && v <= 1000) : Math.abs(v) <= M.MAX_COORD));
     inp.addEventListener('input', () => {
       state.machine = state.machine || {};
       const raw = inp.value.trim();
@@ -3357,6 +3427,7 @@
   els.onParallels.addEventListener('change', () => {
     state.fixture.onParallels = els.onParallels.checked;
     els.parallelH.disabled = !state.fixture.onParallels;
+    renderParallels();
     refresh();
   });
   els.parallelH.addEventListener('input', () => {
@@ -3376,6 +3447,27 @@
     });
     renderClamps();
     refresh();
+  });
+
+  if(els.addParallel) els.addParallel.addEventListener('click', () => {
+    if(!state.stock || state.fixture.onParallels === false) return;
+    const g = M.geom(state);
+    if(!Array.isArray(state.fixture.parallels)) state.fixture.parallels = [];
+    const d = 12;
+    const idx = state.fixture.parallels.length;
+    const span = Math.max(20, Math.round(Math.min(g.x1 - g.x0, 200)));
+    /* первые две — полосы вдоль X у краёв заготовки, дальше по кругу */
+    const y = idx % 2 === 0
+      ? Math.round(g.y0 + d / 2 + 4)
+      : Math.round(g.y1 - d / 2 - 4);
+    state.fixture.parallels.push({ x: Math.round((g.x0 + g.x1) / 2), y, w: span, d });
+    renderParallels();
+    refresh();
+  });
+
+  if(els.showResult) els.showResult.addEventListener('change', () => {
+    updateResultNote();
+    drawAll();
   });
 
   els.camGenerate.addEventListener('click', () => {

@@ -275,11 +275,40 @@
     });
   }
 
+  /* ---------- результат обработки: снятый торцеванием слой ---------- */
+
+  /* Сводка по снятому слою: null, если торцевания нет (тогда вид результата совпадает с обычным). */
+  function resultInfo(state, g){
+    if(!state || !state.stock || !g) return null;
+    const tops = M.opTopOffsets(state);
+    if(!(tops.removed > 1e-6)) return null;
+    return { topZ: tops.topAfter, topBefore: tops.topBefore, removed: tops.removed };
+  }
+
+  /* Верх и дно операции с учётом снятого слоя: top — видимый верх заготовки,
+     bot — фактическое дно от верха на момент операции; exists — полость ещё осталась. */
+  function opGeomAt(op, i, g, ri){
+    if(!ri) return { top: g.z1, bot: Math.max(g.z0, g.z1 - Math.max(0, Number(op.depth) || 0)), exists: true };
+    const opTop = ri.topBefore[i] != null ? ri.topBefore[i] : g.z1;
+    const top = Math.min(opTop, ri.topZ);
+    const through = (op.type === 'hole' || op.type === 'thread') ? !!op.through : false;
+    const bot = through ? g.z0 : Math.max(g.z0, opTop - Math.max(0, Number(op.depth) || 0));
+    return { top, bot, opTop, exists: bot < top - 1e-6 };
+  }
+
+  function resultBadge(ctx, ri, W){
+    /* по центру верхнего поля ниже строки бейджей: не перекрывает бейдж вида слева и кнопку смены вида справа */
+    haloText(ctx, `РЕЗУЛЬТАТ ОБРАБОТКИ · снято торцеванием ${M.fmt(ri.removed)} мм · верх Z ${M.fmt(ri.topZ)}`,
+      W / 2, 40, '#86efac', 'bold 11px ' + UI_FONT, 'center');
+  }
+
   /* ---------- 3D ---------- */
 
-  /* Цилиндрические участки отверстия сверху вниз: верхние ступени (если есть) и основное отверстие. */
-  function holeSections(hole, g){
+  /* Цилиндрические участки отверстия сверху вниз: верхние ступени (если есть) и основное отверстие.
+     topZ — если верх заготовки уже срезан торцеванием, секции обрезаются по нему. */
+  function holeSections(hole, g, topZ){
     const z1 = g.z1;
+    const zLim = topZ != null ? Math.min(g.z1, topZ) : g.z1;
     const baseBot = hole.through ? g.z0 : Math.max(g.z0, z1 - Math.max(0, Number(hole.depth) || 0));
     const steps = (Array.isArray(hole.steps) ? hole.steps : [])
       .filter(st => st && st.d > 0.1 && st.depth > 0)
@@ -296,11 +325,20 @@
     });
     if(top > baseBot + 1e-6) out.push({ d: hole.d, zTop: top, zBot: baseBot });
     if(!out.length) out.push({ d: hole.d, zTop: z1, zBot: Math.min(z1, baseBot) });
-    return out;
+    if(topZ == null) return out;
+    const clipped = [];
+    out.forEach(sec => {
+      if(sec.zBot >= zLim - 1e-6) return;
+      const zt = Math.min(sec.zTop, zLim);
+      if(zt > sec.zBot + 1e-6) clipped.push({ d: sec.d, zTop: zt, zBot: sec.zBot });
+    });
+    return clipped;
   }
 
-  function drawHole3D(ctx, P, g, hole, color, fill, label){
-    const secs = holeSections(hole, g);
+  function drawHole3D(ctx, P, g, hole, color, fill, label, topZ){
+    const secs = holeSections(hole, g, topZ);
+    if(!secs.length) return;
+    const zLabel = topZ != null ? Math.min(g.z1, topZ) : g.z1;
     secs.forEach((sec, si) => {
       const r = Math.max(0.01, sec.d / 2);
       const top = M.circlePoints(hole.x, hole.y, r, 36).map(p => P({ x: p.x, y: p.y, z: sec.zTop }));
@@ -340,19 +378,20 @@
         ctx.restore();
       }
     });
-    const c = P({ x: hole.x, y: hole.y, z: g.z1 });
+    const c = P({ x: hole.x, y: hole.y, z: zLabel });
     haloText(ctx, label, c.x, c.y + 3.5, color, BOLD, 'center');
   }
 
   /* ---------- элементы заготовки: 3D, сверху, наложение ---------- */
 
-  function drawElement3D(ctx, P, g, el, label, bad){
+  function drawElement3D(ctx, P, g, el, label, bad, topZ){
     const per = M.elementFootprint(el, 36);
     const isBoss = el.kind === 'boss';
     const col = bad ? COL.bad : (isBoss ? COL.boss : COL.cut);
     const fill = bad ? COL.badFill : (isBoss ? COL.bossFill : COL.cutFill);
+    const zTop = topZ != null ? Math.min(g.z1, topZ) : g.z1;
     if(isBoss){
-      const zLo = g.z1, zHi = g.z1 + el.depth;
+      const zLo = zTop, zHi = zTop + el.depth;
       const top = per.map(p => P({ x: p.x, y: p.y, z: zHi }));
       const bot = per.map(p => P({ x: p.x, y: p.y, z: zLo }));
       const faces = [];
@@ -380,7 +419,8 @@
       haloText(ctx, label, c.x, c.y + 3.5, col, BOLD, 'center');
     } else {
       const zBot = el.through ? g.z0 : Math.max(g.z0, g.z1 - el.depth);
-      const top = per.map(p => P({ x: p.x, y: p.y, z: g.z1 }));
+      if(zTop <= zBot + 1e-6) return; /* вырез полностью срезан торцеванием */
+      const top = per.map(p => P({ x: p.x, y: p.y, z: zTop }));
       const bot = per.map(p => P({ x: p.x, y: p.y, z: zBot }));
       polygonPath(ctx, top);
       ctx.fillStyle = `rgba(${fill},.10)`;
@@ -403,7 +443,7 @@
         ctx.stroke();
       }
       ctx.restore();
-      const c = P({ x: el.x, y: el.y, z: g.z1 });
+      const c = P({ x: el.x, y: el.y, z: zTop });
       haloText(ctx, label, c.x, c.y + 3.5, col, BOLD, 'center');
     }
   }
@@ -484,12 +524,14 @@
     return true;
   }
 
-  function draw3D(canvas, state, view, validation, cam){
+  function draw3D(canvas, state, view, validation, cam, resultMode){
     const { ctx, W, H } = fitCanvas(canvas);
     ctx.clearRect(0, 0, W, H);
     if(!state.stock) return;
 
     const g = M.geom(state);
+    const ri = resultMode ? resultInfo(state, g) : null;
+    const gD = ri ? Object.assign({}, g, { z1: ri.topZ, zMax: Math.max(ri.topZ, g.zMax) }) : g;
     const issues = (validation && validation.opIssues) || [];
     const holeIssues = (validation && validation.holeIssues) || [];
     const elementIssues = (validation && validation.elementIssues) || [];
@@ -529,7 +571,16 @@
 
     const fx = state.fixture || {};
     const clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
-    const clampBaseZ = fx.onParallels ? g.z0 - Math.max(0, fx.parallelH || 0) : g.z0;
+    const parallels = fx.onParallels !== false && Array.isArray(fx.parallels) ? fx.parallels : [];
+    const clampBaseZ = fx.onParallels !== false ? g.z0 - Math.max(0, fx.parallelH || 0) : g.z0;
+    parallels.forEach(pr => {
+      [
+        { x: pr.x - pr.w / 2, y: pr.y - pr.d / 2, z: clampBaseZ }, { x: pr.x + pr.w / 2, y: pr.y - pr.d / 2, z: clampBaseZ },
+        { x: pr.x + pr.w / 2, y: pr.y + pr.d / 2, z: clampBaseZ }, { x: pr.x - pr.w / 2, y: pr.y + pr.d / 2, z: clampBaseZ },
+        { x: pr.x - pr.w / 2, y: pr.y - pr.d / 2, z: g.z0 }, { x: pr.x + pr.w / 2, y: pr.y - pr.d / 2, z: g.z0 },
+        { x: pr.x + pr.w / 2, y: pr.y + pr.d / 2, z: g.z0 }, { x: pr.x - pr.w / 2, y: pr.y + pr.d / 2, z: g.z0 }
+      ].forEach(p => fitPts.push(p));
+    });
     clamps.forEach(c => {
       const z = Math.max(c.zTop, clampBaseZ + 1);
       [
@@ -574,14 +625,14 @@
       return { x: ox + l.u * scale, y: oy - l.v * scale, d: l.d };
     };
 
-    /* ---- заготовка ---- */
+    /* ---- заготовка (в режиме результата — с опущенным торцеванием верхом) ---- */
     if(g.shape === 'box'){
       const per = M.roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, 5);
-      drawStockFaces(ctx, per, g, P);
+      drawStockFaces(ctx, per, gD, P);
     } else if(g.shape === 'hex'){
-      drawStockFaces(ctx, M.hexPoints(g.cx, g.cy, g.S), g, P);
+      drawStockFaces(ctx, M.hexPoints(g.cx, g.cy, g.S), gD, P);
     } else if(g.shape === 'prism'){
-      drawStockFaces(ctx, g.points, g, P);
+      drawStockFaces(ctx, g.points, gD, P);
     } else if(g.shape === 'revolve'){
       const prof = g.profile;
       const n = 30;
@@ -609,7 +660,7 @@
       });
     } else {
       /* цилиндр */
-      const top = M.circlePoints(g.cx, g.cy, g.R, 56).map(p => P({ x: p.x, y: p.y, z: g.z1 }));
+      const top = M.circlePoints(g.cx, g.cy, g.R, 56).map(p => P({ x: p.x, y: p.y, z: gD.z1 }));
       const bot = M.circlePoints(g.cx, g.cy, g.R, 56).map(p => P({ x: p.x, y: p.y, z: g.z0 }));
       polygonPath(ctx, bot);
       ctx.fillStyle = `rgba(${COL.stockFill},.04)`;
@@ -622,7 +673,7 @@
       for(let k = 0; k < 24; k++){
         const a = Math.PI * 2 * k / 24;
         const x = g.cx + g.R * Math.cos(a), y = g.cy + g.R * Math.sin(a);
-        const a1 = P({ x, y, z: g.z1 });
+        const a1 = P({ x, y, z: gD.z1 });
         const b1 = P({ x, y, z: g.z0 });
         ctx.beginPath(); ctx.moveTo(a1.x, a1.y); ctx.lineTo(b1.x, b1.y); ctx.stroke();
       }
@@ -634,10 +685,54 @@
       ctx.stroke();
     }
 
+    /* исходный верх заготовки до торцевания — пунктиром, чтобы видеть снятый слой */
+    if(ri){
+      const perOld = g.shape === 'cyl' ? M.circlePoints(g.cx, g.cy, g.R, 56)
+        : g.shape === 'hex' ? M.hexPoints(g.cx, g.cy, g.S)
+        : g.shape === 'prism' ? g.points
+        : g.shape === 'box' ? M.roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, 5) : null;
+      if(perOld){
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        polygonPath(ctx, perOld.map(p => P({ x: p.x, y: p.y, z: g.z1 })));
+        ctx.strokeStyle = 'rgba(148,163,184,.42)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    /* ---- подкладки под заготовкой (зоны в плане, высота — только для показа) ---- */
+    parallels.forEach((pr, pi) => {
+      const zLo = clampBaseZ, zHi = g.z0;
+      const xa = pr.x - pr.w / 2, xb = pr.x + pr.w / 2, ya = pr.y - pr.d / 2, yb = pr.y + pr.d / 2;
+      const q = (x, y, z) => P({ x, y, z });
+      const bot = [q(xa, ya, zLo), q(xb, ya, zLo), q(xb, yb, zLo), q(xa, yb, zLo)];
+      const top = [q(xa, ya, zHi), q(xb, ya, zHi), q(xb, yb, zHi), q(xa, yb, zHi)];
+      ctx.save();
+      ctx.strokeStyle = 'rgba(192,132,252,.75)';
+      ctx.lineWidth = 1.1;
+      for(let k = 0; k < 4; k++){
+        ctx.beginPath(); ctx.moveTo(bot[k].x, bot[k].y); ctx.lineTo(top[k].x, top[k].y); ctx.stroke();
+      }
+      polygonPath(ctx, bot);
+      ctx.strokeStyle = 'rgba(192,132,252,.32)';
+      ctx.stroke();
+      polygonPath(ctx, top);
+      ctx.fillStyle = 'rgba(192,132,252,.12)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(192,132,252,.85)';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      const cc = top.reduce((a, p) => ({ x: a.x + p.x / 4, y: a.y + p.y / 4 }), { x: 0, y: 0 });
+      haloText(ctx, 'Под.' + (pi + 1), cc.x, cc.y + 3.5, '#d8b4fe', BOLD, 'center');
+      ctx.restore();
+    });
+
     /* ---- элементы заготовки: выступы и вырезы ---- */
     stockEls.forEach((be, i) => {
       const bad = !!(elementIssues[i] && elementIssues[i].length);
-      drawElement3D(ctx, P, g, be, M.elementLabel(stockEls, i), bad);
+      drawElement3D(ctx, P, g, be, M.elementLabel(stockEls, i), bad, ri ? ri.topZ : undefined);
     });
 
     /* ---- готовые отверстия заготовки ---- */
@@ -646,7 +741,7 @@
       drawHole3D(ctx, P, g, h,
         bad ? COL.bad : COL.stockHole,
         bad ? COL.badFill : COL.stockHoleFill,
-        'Г' + (j + 1));
+        'Г' + (j + 1), ri ? ri.topZ : undefined);
     });
 
     /* ---- операции обработки ---- */
@@ -655,12 +750,17 @@
       const isThread = op.type === 'thread';
       const col = bad ? COL.bad : (isThread ? COL.thread : COL.op);
       const fill = bad ? COL.badFill : (isThread ? COL.threadFill : COL.opFill);
+      /* в режиме результата операция могла быть полностью срезана последующим торцеванием */
+      const rg = opGeomAt(op, i, g, ri);
+      if(ri && !rg.exists) return;
+      const zTop = rg.top, zBotOp = rg.bot;
+      const gOp = ri ? Object.assign({}, g, { z1: zTop }) : g;
 
       if(op.type === 'pocket'){
         const rr = M.effectivePocketRadius(op);
         const per = M.roundedRectPoints(op.x, op.y, op.w, op.h, rr, 3);
-        const zBot = Math.max(g.z0, g.z1 - Math.max(0, op.depth));
-        const top = per.map(p => P({ x: p.x, y: p.y, z: g.z1 }));
+        const zBot = zBotOp;
+        const top = per.map(p => P({ x: p.x, y: p.y, z: zTop }));
         const bot = per.map(p => P({ x: p.x, y: p.y, z: zBot }));
 
         ctx.strokeStyle = `rgba(${fill},.38)`;
@@ -693,7 +793,7 @@
           : g.shape === 'box' ? M.roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, 5)
           : null;
         if(per2){
-          const z = op.type === 'face' ? g.z1 : g.z1 - op.depth;
+          const z = op.type === 'face' ? zTop : zBotOp;
           ctx.save();
           ctx.setLineDash([7, 5]);
           polygonPath(ctx, per2.map(p => P({ x: p.x, y: p.y, z })));
@@ -705,8 +805,8 @@
           haloText(ctx, String(i + 1), c.x, c.y + 3.5, col, BOLD, 'center');
         }
       } else if(op.type === 'slot'){
-        const z = g.z1 - op.depth;
-        const a1 = P({ x: g.x0, y: op.y, z: g.z1 }), b1 = P({ x: g.x1, y: op.y, z: g.z1 });
+        const z = zBotOp;
+        const a1 = P({ x: g.x0, y: op.y, z: zTop }), b1 = P({ x: g.x1, y: op.y, z: zTop });
         const a2 = P({ x: g.x0, y: op.y, z }), b2 = P({ x: g.x1, y: op.y, z });
         ctx.strokeStyle = col;
         ctx.lineWidth = 1.8;
@@ -726,19 +826,19 @@
         ctx.moveTo(a1.x, a1.y); ctx.lineTo(a2.x, a2.y);
         ctx.moveTo(b1.x, b1.y); ctx.lineTo(b2.x, b2.y);
         ctx.stroke();
-        const c = P({ x: (g.x0 + g.x1) / 2, y: op.y, z: g.z1 });
+        const c = P({ x: (g.x0 + g.x1) / 2, y: op.y, z: zTop });
         haloText(ctx, String(i + 1), c.x, c.y - 6, col, BOLD, 'center');
       } else if(op.type === 'step'){
-        const zBot = Math.max(g.z0, g.z1 - Math.max(0, op.depth));
+        const zBot = zBotOp;
         const Rs = Math.max(0.1, op.stepD / 2);
-        const top = M.circlePoints(op.x, op.y, Rs, 32).map(p => P({ x: p.x, y: p.y, z: g.z1 }));
+        const top = M.circlePoints(op.x, op.y, Rs, 32).map(p => P({ x: p.x, y: p.y, z: zTop }));
         const bot = M.circlePoints(op.x, op.y, Rs, 32).map(p => P({ x: p.x, y: p.y, z: zBot }));
-        const inner = M.circlePoints(op.x, op.y, Math.max(0.05, op.pilotD / 2), 28).map(p => P({ x: p.x, y: p.y, z: g.z1 }));
+        const inner = M.circlePoints(op.x, op.y, Math.max(0.05, op.pilotD / 2), 28).map(p => P({ x: p.x, y: p.y, z: zTop }));
         ctx.strokeStyle = `rgba(${fill},.42)`;
         ctx.lineWidth = 1;
         for(let k = 0; k < 4; k++){
           const a = Math.PI / 2 * k, ax = op.x + Rs * Math.cos(a), ay = op.y + Rs * Math.sin(a);
-          const p1 = P({ x: ax, y: ay, z: g.z1 }), p2 = P({ x: ax, y: ay, z: zBot });
+          const p1 = P({ x: ax, y: ay, z: zTop }), p2 = P({ x: ax, y: ay, z: zBot });
           ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
         }
         ctx.save(); ctx.setLineDash([4, 3]); polygonPath(ctx, bot);
@@ -751,9 +851,9 @@
         const c = P({ x: op.x, y: op.y, z: zBot });
         haloText(ctx, String(i + 1), c.x, c.y + 3.5, col, BOLD, 'center');
       } else if(op.type === 'chamfer_hole'){
-        drawHole3D(ctx, P, g, { x: op.x, y: op.y, d: op.edgeD, depth: op.depth, through: false }, col, fill, String(i + 1));
+        drawHole3D(ctx, P, gOp, { x: op.x, y: op.y, d: op.edgeD, depth: Math.max(0.001, zTop - zBotOp), through: false }, col, fill, String(i + 1));
       } else {
-        drawHole3D(ctx, P, g, op, col, fill, String(i + 1));
+        drawHole3D(ctx, P, gOp, op.through ? op : Object.assign({}, op, { depth: Math.max(0.001, zTop - zBotOp) }), col, fill, String(i + 1));
       }
     });
 
@@ -823,6 +923,7 @@
     ctx.stroke();
     haloText(ctx, state.wcs, O.x + 9, O.y - 8, COL.white, 'bold 11px ' + UI_FONT);
 
+    if(ri) resultBadge(ctx, ri, W);
     /* инструмент в точке прогона — поверх всего */
     drawTool3D(ctx, P, cam && cam.anim);
 
@@ -890,12 +991,13 @@
 
   /* ---------- вид сверху ---------- */
 
-  function drawTop(canvas, state, hover, validation, cam){
+  function drawTop(canvas, state, hover, validation, cam, resultMode){
     const { ctx, W, H } = fitCanvas(canvas);
     ctx.clearRect(0, 0, W, H);
     if(!state.stock) return null;
 
     const g = M.geom(state);
+    const ri = resultMode ? resultInfo(state, g) : null;
     const issues = (validation && validation.opIssues) || [];
     const holeIssues = (validation && validation.holeIssues) || [];
     const stock = state.stock;
@@ -904,6 +1006,7 @@
     const elementIssues = (validation && validation.elementIssues) || [];
     const fx = state.fixture || {};
     const clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
+    const parallels = fx.onParallels !== false && Array.isArray(fx.parallels) ? fx.parallels : [];
     let bx0 = g.x0, bx1 = g.x1, by0 = g.y0, by1 = g.y1;
     const grow = (x, y) => {
       if(x < bx0) bx0 = x;
@@ -911,6 +1014,10 @@
       if(y < by0) by0 = y;
       if(y > by1) by1 = y;
     };
+    parallels.forEach(pr => {
+      grow(pr.x - pr.w / 2, pr.y - pr.d / 2);
+      grow(pr.x + pr.w / 2, pr.y + pr.d / 2);
+    });
     clamps.forEach(c => {
       grow(c.x - c.w / 2, c.y - c.d / 2);
       grow(c.x + c.w / 2, c.y + c.d / 2);
@@ -1043,6 +1150,22 @@
       ctx.restore();
     }
 
+    /* подкладки под заготовкой: зоны в плане (пунктир, под деталью) */
+    parallels.forEach((pr, pi) => {
+      const a = T(pr.x - pr.w / 2, pr.y + pr.d / 2), b = T(pr.x + pr.w / 2, pr.y - pr.d / 2);
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.fillStyle = 'rgba(192,132,252,.10)';
+      ctx.strokeStyle = 'rgba(192,132,252,.85)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      haloText(ctx, 'Под.' + (pi + 1), (a.x + b.x) / 2, (a.y + b.y) / 2 + 3.5, '#d8b4fe', BOLD, 'center');
+    });
+
     /* элементы заготовки: выступы и вырезы */
     stockEls.forEach((be, i) => {
       const bad = !!(elementIssues[i] && elementIssues[i].length);
@@ -1056,7 +1179,8 @@
       const col = bad ? COL.bad : COL.stockHole;
       const fill = bad ? COL.badFill : COL.stockHoleFill;
       const p = T(h.x, h.y);
-      const secs = holeSections(h, g);
+      const secs = holeSections(h, g, ri ? ri.topZ : undefined);
+      if(!secs.length) return; /* отверстие полностью срезано торцеванием */
       const outerD = secs[0] ? secs[0].d : h.d;
       const rp = Math.max(3, outerD / 2 * scale);
       const hov = hover && hover.kind === 'sh' && hover.index === j;
@@ -1086,6 +1210,7 @@
 
     /* операции обработки */
     state.ops.forEach((op, i) => {
+      if(ri && !opGeomAt(op, i, g, ri).exists) return; /* срезано последующим торцеванием */
       const bad = !!(issues[i] && issues[i].length);
       const isThread = op.type === 'thread';
       const col = bad ? COL.bad : (isThread ? COL.thread : COL.op);
@@ -1273,6 +1398,7 @@
       haloText(ctx, `Ø = ${M.fmt(stock.dia)} мм`, midX.x, br.y + 26, COL.muted, '12px ' + UI_FONT, 'center');
     }
 
+    if(ri) resultBadge(ctx, ri, W);
     /* инструмент в точке прогона — поверх всего */
     drawToolTop(ctx, T, cam && cam.anim, scale);
 
@@ -1389,12 +1515,14 @@
     }
   }
 
-  function drawSide(canvas, state, validation, side){
+  function drawSide(canvas, state, validation, side, resultMode){
     const { ctx, W, H } = fitCanvas(canvas);
     ctx.clearRect(0, 0, W, H);
     if(!state.stock) return;
 
     const g = M.geom(state);
+    const ri = resultMode ? resultInfo(state, g) : null;
+    const gD = ri ? Object.assign({}, g, { z1: ri.topZ }) : g;
     const stock = state.stock;
     const issues = (validation && validation.opIssues) || [];
     const holeIssues = (validation && validation.holeIssues) || [];
@@ -1403,9 +1531,9 @@
     const elementIssues = (validation && validation.elementIssues) || [];
     const front = side !== 'left';
 
-    const b = sideBounds(g, front);
+    const b = sideBounds(gD, front);
     let zFitMax = b.zMax;
-    elements.forEach(el => { if(el.kind === 'boss') zFitMax = Math.max(zFitMax, g.z1 + el.depth); });
+    elements.forEach(el => { if(el.kind === 'boss') zFitMax = Math.max(zFitMax, gD.z1 + el.depth); });
     const spanU = Math.max(1e-6, b.uMax - b.uMin);
     const spanV = Math.max(1e-6, zFitMax - b.zMin);
 
@@ -1501,8 +1629,8 @@
       const fill = bad ? COL.badFill : (isBoss ? COL.bossFill : COL.cutFill);
       const uC = front ? el.x : -el.y;
       const halfW = el.shape === 'cyl' ? el.d / 2 : (front ? el.w : el.h) / 2;
-      const zTop = g.z1;
-      const zBot = isBoss ? g.z1 + el.depth : (el.through ? g.z0 : Math.max(g.z0, g.z1 - el.depth));
+      const zTop = gD.z1;
+      const zBot = isBoss ? zTop + el.depth : (el.through ? g.z0 : Math.max(g.z0, g.z1 - el.depth));
       const xa = U(uC - halfW), xb = U(uC + halfW);
       const yA = V(Math.max(zTop, zBot)), yB = V(Math.min(zTop, zBot));
       ctx.fillStyle = `rgba(${fill},${isBoss ? '.20' : '.08'})`;
@@ -1535,8 +1663,8 @@
     };
 
     /* ступенчатое отверстие в проекции: стенки и полки каждой цилиндрической секции */
-    const drawHiddenHole = (uC, hole, color, fill) => {
-      holeSections(hole, g).forEach(sec => {
+    const drawHiddenHole = (uC, hole, color, fill, topZ) => {
+      holeSections(hole, g, topZ).forEach(sec => {
         const xa = U(uC - sec.d / 2), xb = U(uC + sec.d / 2);
         const yt = V(sec.zTop), yb = V(sec.zBot);
         ctx.fillStyle = `rgba(${fill},.08)`;
@@ -1557,40 +1685,39 @@
     stockHoles.forEach((h, j) => {
       const bad = !!(holeIssues[j] && holeIssues[j].length);
       const uC = front ? h.x : -h.y;
-      drawHiddenHole(uC, h, bad ? COL.bad : COL.stockHole, bad ? COL.badFill : COL.stockHoleFill);
+      drawHiddenHole(uC, h, bad ? COL.bad : COL.stockHole, bad ? COL.badFill : COL.stockHoleFill, ri ? ri.topZ : undefined);
     });
 
     state.ops.forEach((op, i) => {
+      if(ri && op.type === 'face') return; /* торцевание уже отражено в силуэте */
+      const rg = opGeomAt(op, i, g, ri);
+      if(ri && !rg.exists) return;
       const bad = !!(issues[i] && issues[i].length);
       const isThread = op.type === 'thread';
       const color = bad ? COL.bad : (isThread ? COL.thread : COL.op);
       const fill = bad ? COL.badFill : (isThread ? COL.threadFill : COL.opFill);
+      const zBot = rg.bot;
       if(op.type === 'pocket'){
         const uC = front ? op.x : -op.y;
         const halfW = (front ? op.w : op.h) / 2;
-        const zBot = Math.max(g.z0, g.z1 - Math.max(0, op.depth));
         drawHidden(uC, halfW, zBot, color, fill);
-      } else if(op.type === 'face'){
-        const uC = (b.uMin + b.uMax) / 2, halfW = (b.uMax - b.uMin) / 2;
-        drawHidden(uC, halfW, Math.max(g.z0, g.z1 - Math.max(0, op.depth)), color, fill);
       } else if(op.type === 'slot'){
         if(front){
-          drawHidden((g.x0 + g.x1) / 2, (g.x1 - g.x0) / 2, Math.max(g.z0, g.z1 - Math.max(0, op.depth)), color, fill);
+          drawHidden((g.x0 + g.x1) / 2, (g.x1 - g.x0) / 2, zBot, color, fill);
         } else {
-          drawHidden(-op.y, M.toolFor(op, state.tools).d / 2, Math.max(g.z0, g.z1 - Math.max(0, op.depth)), color, fill);
+          drawHidden(-op.y, M.toolFor(op, state.tools).d / 2, zBot, color, fill);
         }
       } else if(op.type === 'chamfer_hole'){
         const uC = front ? op.x : -op.y;
-        drawHidden(uC, op.edgeD / 2, Math.max(g.z0, g.z1 - Math.max(0, op.depth)), color, fill);
+        drawHidden(uC, op.edgeD / 2, zBot, color, fill);
       } else if(op.type === 'step'){
         const uC = front ? op.x : -op.y;
-        drawHidden(uC, op.stepD / 2, Math.max(g.z0, g.z1 - Math.max(0, op.depth)), color, fill);
+        drawHidden(uC, op.stepD / 2, zBot, color, fill);
         drawHidden(uC, op.pilotD / 2, g.z0, color, fill);
       } else if(op.type === 'chamfer_outer'){
         /* наружная фаска в проекции почти не видна — показываем только в 3D и сверху */
       } else {
         const uC = front ? op.x : -op.y;
-        const zBot = op.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, op.depth));
         drawHidden(uC, op.d / 2, zBot, color, fill);
       }
     });
@@ -1633,9 +1760,10 @@
     ctx.rotate(-Math.PI / 2);
     const zLabel = g.shape === 'revolve'
       ? `Z = ±${M.fmt(g.Rmax)} мм`
-      : `Z = ${M.fmt(g.z1 - g.z0)} мм`;
+      : `Z = ${M.fmt(gD.z1 - gD.z0)} мм`;
     haloText(ctx, zLabel, 0, 4, COL.muted, '12px ' + UI_FONT, 'center');
     ctx.restore();
+    if(ri) resultBadge(ctx, ri, W);
   }
 
   /* ---------- режим рисования эскиза ---------- */

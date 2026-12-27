@@ -63,7 +63,7 @@
       version: 4, stock: null, origin: null, wcs: null, ops: [],
       material: 'steel3', post: 'fanuc-0i-mf',
       programNo: 1, programName: 'ZAGOTOVKA 3D',
-      fixture: { onParallels: true, parallelH: 10, clamps: [] },
+      fixture: { onParallels: true, parallelH: 10, parallels: [], clamps: [] },
       machine: {},
       tools: [],
       toolTno: {},
@@ -97,7 +97,7 @@
       material: 'steel3',
       post: 'fanuc-0i-mf',
       programNo: 1, programName: 'ZAGOTOVKA 3D',
-      fixture: { onParallels: true, parallelH: 10, clamps: [] },
+      fixture: { onParallels: true, parallelH: 10, parallels: [], clamps: [] },
       machine: {},
       tools: [],
       toolTno: {},
@@ -137,16 +137,27 @@
     };
   }
 
+  function normalizeParallel(z){
+    if(!z || typeof z !== 'object') return null;
+    return {
+      x: lim(z.x, 0, -MAX_COORD, MAX_COORD),
+      y: lim(z.y, 0, -MAX_COORD, MAX_COORD),
+      w: lim(z.w, 40, 0.1, MAX_COORD),
+      d: lim(z.d, 12, 0.1, MAX_COORD)
+    };
+  }
+
   function normalizeFixture(f){
     const src = f && typeof f === 'object' ? f : {};
     return {
       onParallels: src.onParallels !== false,
       parallelH: lim(src.parallelH, 10, 0, MAX_COORD),
+      parallels: Array.isArray(src.parallels) ? src.parallels.map(normalizeParallel).filter(Boolean) : [],
       clamps: Array.isArray(src.clamps) ? src.clamps.map(normalizeClamp).filter(Boolean) : []
     };
   }
 
-  const MACHINE_LIMIT_KEYS = ['xMin', 'xMax', 'yMin', 'yMax', 'zMin', 'zMax', 'sMax', 'fMax'];
+  const MACHINE_LIMIT_KEYS = ['xMin', 'xMax', 'yMin', 'yMax', 'zMin', 'zMax', 'sMax', 'fMax', 'powerKw'];
   function normalizeMachine(m){
     const out = {};
     if(!m || typeof m !== 'object') return out;
@@ -155,6 +166,8 @@
       if(v === null) return;
       if(k === 'sMax' || k === 'fMax'){
         if(v > 0 && v <= 1000000) out[k] = v;
+      } else if(k === 'powerKw'){
+        if(v > 0 && v <= 1000) out[k] = v;
       } else if(Math.abs(v) <= MAX_COORD){
         out[k] = v;
       }
@@ -301,35 +314,95 @@
     return m;
   }
 
-  /* Источник-отверстие по ссылке holeRef ({kind:'stock'|'op', index}). */
-  function holeSourceInfo(state, ref, g){
+  /* Сечения готового отверстия с учётом снятого сверху слоя (topZ): верхняя ступень могла быть срезана. */
+  function stockHoleSectionsAt(h, g, topZ){
+    const origTop = g.z1;
+    const zLim = topZ != null ? Math.min(origTop, Math.max(g.z0, topZ)) : origTop;
+    const baseBot = h.through ? g.z0 : Math.max(g.z0, origTop - Math.max(0, Number(h.depth) || 0));
+    const steps = (Array.isArray(h.steps) ? h.steps : [])
+      .filter(st => st && st.d > 0.1 && st.depth > 0).slice().sort((a, b) => a.depth - b.depth);
+    const raw = [];
+    let top = origTop;
+    steps.forEach(st => {
+      const bot = Math.max(g.z0, origTop - st.depth);
+      if(bot < top - 1e-6 && bot >= baseBot - 1e-6){ raw.push({ d: st.d, zTop: top, zBot: bot }); top = bot; }
+    });
+    if(top > baseBot + 1e-6) raw.push({ d: h.d, zTop: top, zBot: baseBot });
+    if(!raw.length) raw.push({ d: h.d, zTop: origTop, zBot: Math.min(origTop, baseBot) });
+    const out = [];
+    raw.forEach(sec => {
+      if(sec.zBot >= zLim - 1e-6) return;
+      const zt = Math.min(sec.zTop, zLim);
+      if(zt > sec.zBot + 1e-6) out.push({ d: sec.d, zTop: zt, zBot: sec.zBot });
+    });
+    const bottomMost = raw.reduce((m, sec) => Math.min(m, sec.zBot), origTop);
+    return { sections: out, bottomMost };
+  }
+
+  function stockHoleInfoAt(h, g, topZ){
+    const zLim = topZ != null ? Math.min(g.z1, Math.max(g.z0, topZ)) : g.z1;
+    const { sections, bottomMost } = stockHoleSectionsAt(h, g, zLim);
+    if(!sections.length){
+      return { found:false, topD: stockHoleTopD(h), baseD: h.d, topAvail:0, avail:0, zBot: bottomMost };
+    }
+    return {
+      found:true, topD: sections[0].d, baseD: h.d,
+      topAvail: sections[0].zTop - sections[0].zBot,
+      avail: Math.max(0, zLim - bottomMost), zBot: bottomMost
+    };
+  }
+
+  /* Последовательный учёт снятого материала: каждая операция торцевания (face) опускает
+     верхнюю поверхность заготовки на свою глубину для всех следующих операций. */
+  function opTopOffsets(s){
+    const g = geom(s);
+    if(!g) return { topBefore: [], topAfter: 0, removed: 0 };
+    let top = g.z1;
+    const topBefore = [];
+    (Array.isArray(s && s.ops) ? s.ops : []).forEach(op => {
+      topBefore.push(top);
+      if(op && op.type === 'face'){
+        const d = Math.max(0, num(op.depth, 0));
+        top = Math.max(g.z0, top - d);
+      }
+    });
+    return { topBefore, topAfter: top, removed: g.z1 - top };
+  }
+
+  /* Источник-отверстие по ссылке holeRef ({kind:'stock'|'op', index}).
+     opIndex — позиция операции-потребителя (для учёта ранее снятого торцеванием слоя);
+     без opIndex глубина считается от исходного верха заготовки. */
+  function holeSourceInfo(state, ref, g, opIndex){
     if(!ref || typeof ref !== 'object' || !state || !state.stock) return null;
     g = g || geom(state);
     const idx = Math.round(num(ref.index, -1));
     if(idx < 0) return null;
+    const tops = opTopOffsets(state);
+    let topZ = g.z1;
+    if(opIndex != null){
+      const oi = Math.round(Number(opIndex));
+      topZ = isFinite(oi) ? (oi >= tops.topBefore.length ? tops.topAfter : tops.topBefore[Math.max(0, oi)]) : g.z1;
+    }
     if(ref.kind === 'stock'){
       const h = (state.stock.holes || [])[idx];
       if(!h) return null;
-      const zBot = h.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, h.depth));
-      const avail = Math.max(0, g.z1 - zBot);
-      /* глубина цилиндрического участка верхнего Ø: у ступенчатого отверстия — только до первой ступени */
-      const steps = Array.isArray(h.steps) ? h.steps : [];
-      const firstStep = steps.filter(st => st && st.d > 0.1 && st.depth > 0).slice().sort((a, b) => a.depth - b.depth)[0];
-      const topAvail = firstStep ? Math.max(0, Math.min(avail, Number(firstStep.depth) || 0)) : avail;
+      const info = stockHoleInfoAt(h, g, topZ);
       return {
         kind: 'stock', index: idx, x: h.x, y: h.y,
-        topD: stockHoleTopD(h), baseD: h.d, zBot, avail, topAvail,
-        through: !!h.through, label: 'Г' + (idx + 1)
+        topD: info.topD, baseD: h.d, zBot: info.zBot, avail: info.avail, topAvail: info.topAvail,
+        through: !!h.through, found: info.found, label: 'Г' + (idx + 1)
       };
     }
     if(ref.kind === 'op'){
       const o = state.ops && state.ops[idx];
       if(!o || (o.type !== 'hole' && o.type !== 'thread')) return null;
-      const zBot = o.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, o.depth));
+      const srcTop = tops.topBefore[idx] != null ? tops.topBefore[idx] : g.z1;
+      const zBot = o.through ? g.z0 : Math.max(g.z0, srcTop - Math.max(0, num(o.depth, 0)));
+      const avail = Math.max(0, topZ - zBot);
       return {
         kind: 'op', index: idx, x: o.x, y: o.y,
-        topD: o.d, baseD: o.d, zBot, avail: Math.max(0, g.z1 - zBot), topAvail: Math.max(0, g.z1 - zBot),
-        through: !!o.through, opType: o.type,
+        topD: o.d, baseD: o.d, zBot, avail, topAvail: avail,
+        through: !!o.through, opType: o.type, found: avail > 1e-6 || o.through,
         label: `Оп ${idx + 1} · ${o.type === 'thread' ? 'резьба' : 'сверление'} Ø${fmt(o.d)}`
       };
     }
@@ -341,10 +414,10 @@
   function syncHoleRefs(state){
     if(!state || !state.stock || !Array.isArray(state.ops)) return;
     const g = geom(state);
-    state.ops.forEach(op => {
+    state.ops.forEach((op, idx) => {
       if(!op || (op.type !== 'chamfer_hole' && op.type !== 'step')) return;
       if(!op.holeRef) return;
-      const src = holeSourceInfo(state, op.holeRef, g);
+      const src = holeSourceInfo(state, op.holeRef, g, idx);
       if(!src){ op.holeRef = null; return; }
       if(op.type === 'step' && src.kind === 'op' && src.opType !== 'hole'){
         op.holeRef = null;
@@ -1131,6 +1204,7 @@
     const g = geom(s);
     const st = s.stock;
     const zH = g.z1 - g.z0;
+    const tops = opTopOffsets(s);
     const warnings = [];
     const opIssues = s.ops.map(() => []);
     const stockHoles = Array.isArray(st.holes) ? st.holes : [];
@@ -1223,10 +1297,27 @@
       });
     };
 
+    /* подкладки под заготовкой: важны зоны в плане (x, y, w, d), а не высота.
+       Подсказываем заранее, если сквозная/на всю глубину операция идёт над подкладкой. */
+    const fxP = s.fixture && s.fixture.onParallels !== false && Array.isArray(s.fixture.parallels) ? s.fixture.parallels : [];
+    const parallelUnder = (x, y, r) => {
+      for(let pi = 0; pi < fxP.length; pi++){
+        const pz = fxP[pi];
+        if(!pz) continue;
+        const dx = Math.max(Math.abs(x - pz.x) - pz.w / 2, 0);
+        const dy = Math.max(Math.abs(y - pz.y) - pz.d / 2, 0);
+        if(Math.hypot(dx, dy) < r + 0.05 - 1e-6) return pi + 1;
+      }
+      return 0;
+    };
+
     /* --- операции обработки --- */
     s.ops.forEach((op, i) => {
       const add = msg => { opIssues[i].push(msg); };
       const t = toolFor(op, s.tools);
+      /* верх заготовки на момент этой операции с учётом ранее снятого торцеванием слоя */
+      const topZ = tops.topBefore[i] != null ? tops.topBefore[i] : g.z1;
+      const zHcur = Math.max(0, topZ - g.z0);
       if(op.s !== null && op.s !== undefined && !(op.s > 0)) add('Обороты S должны быть больше 0');
       if(op.f !== null && op.f !== undefined && !(op.f > 0)) add('Подача F должна быть больше 0');
       if(op.ap !== null && op.ap !== undefined && !(op.ap > 0)) add('Глубина за проход должна быть больше 0');
@@ -1247,12 +1338,16 @@
         }
         if(!op.through){
           if(op.depth <= 0) add('Глубина должна быть больше 0');
-          else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+          else if(op.depth > zHcur + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zHcur)} мм (с учётом снятого слоя)`);
         }
         if(stockInsideDist(g, op.x, op.y) + EPS < op.d / 2){
           add(`${Noun} выходит за габарит заготовки`);
         }
-        const opBot = op.through ? g.z0 : Math.max(g.z0, g.z1 - Math.max(0, op.depth));
+        const opBot = op.through ? g.z0 : Math.max(g.z0, topZ - Math.max(0, op.depth));
+        if(zHcur > EPS && (op.through || opBot <= g.z0 + 0.05)){
+          const hitP = parallelUnder(op.x, op.y, Math.max(op.d, t.d) / 2);
+          if(hitP) warnings.push(`Операция ${i + 1}: ${noun} на всю глубину над подкладкой №${hitP} — инструмент заденет подкладку, перенесите отверстие или подкладку`);
+        }
         stockHoles.forEach((sh, j) => {
           const dist = Math.hypot(op.x - sh.x, op.y - sh.y);
           if(dist >= op.d / 2 + sh.d / 2 - EPS) return;
@@ -1265,7 +1360,7 @@
             const pilot = dist < 0.6 && sh.d < op.d - EPS && sh.d >= pilotMin - EPS;
             if(pilot){
               if(shBot > opBot + EPS){
-                add(`глубина готового отверстия Г${j + 1} недостаточна для резьбы глубиной ${fmt(op.through ? zH : op.depth)} мм`);
+                add(`глубина готового отверстия Г${j + 1} недостаточна для резьбы глубиной ${fmt(op.through ? zHcur : op.depth)} мм`);
               }
               return;
             }
@@ -1293,7 +1388,7 @@
           add(`Скругление R${fmt(op.r)}${extra} меньше радиуса фрезы Ø${fmt(t.d)} — нужно R ≥ ${fmt(t.d / 2)}`);
         }
         if(op.depth <= 0) add('Глубина должна быть больше 0');
-        else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        else if(op.depth > zHcur + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zHcur)} мм (с учётом снятого слоя)`);
         const pts = roundedRectPoints(op.x, op.y, op.w, op.h, rr, 64);
         if(pts.some(p => stockInsideDist(g, p.x, p.y) < -EPS)){
           add('Карман выходит за габарит заготовки');
@@ -1308,7 +1403,7 @@
       } else if(op.type === 'face'){
         if(g.shape === 'revolve') add('Торцевание недоступно для тела вращения (верх не плоский)');
         if(!(op.depth > 0)) add('Глубина торцевания должна быть больше 0');
-        else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        else if(op.depth > zHcur + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zHcur)} мм (с учётом снятого слоя)`);
         if(op.finish && op.finishAllowance >= op.depth - EPS){
           add('Припуск на чистовой проход должен быть меньше общей глубины');
         }
@@ -1317,14 +1412,14 @@
       } else if(op.type === 'slot'){
         if(g.shape === 'revolve') add('Паз недоступен для тела вращения (верх не плоский)');
         if(!(op.depth > 0)) add('Глубина паза должна быть больше 0');
-        else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        else if(op.depth > zHcur + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zHcur)} мм (с учётом снятого слоя)`);
         if(op.y < g.y0 - EPS || op.y > g.y1 + EPS) add('Линия паза вне габарита заготовки по Y');
         if(stockInsideDist(g, g.cx, op.y) + EPS < t.d / 2) add('Паз выходит за габарит заготовки по ширине');
         addBossIssues(add, roundedRectPoints((g.x0 + g.x1) / 2, op.y, (g.x1 - g.x0) + 2 * t.d, t.d, 0, 1));
       } else if(op.type === 'chamfer_outer'){
         if(g.shape === 'revolve') add('Фаска наружного контура недоступна для тела вращения');
         if(!(op.depth > 0)) add('Глубина фаски должна быть больше 0');
-        else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        else if(op.depth > zHcur + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zHcur)} мм (с учётом снятого слоя)`);
         elements.forEach((el, ei) => {
           if(el.kind !== 'boss') return;
           if(elementFootprint(el, 24).some(p => stockInsideDist(g, p.x, p.y) < t.d / 2 - EPS)){
@@ -1334,26 +1429,26 @@
       } else if(op.type === 'chamfer_hole'){
         if(!(op.edgeD > 0.1)) add('Диаметр отверстия под фаску должен быть больше 0');
         if(!(op.depth > 0)) add('Глубина фаски должна быть больше 0');
-        else if(op.depth > zH + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        else if(op.depth > zHcur + EPS) add(`Глубина ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zHcur)} мм (с учётом снятого слоя)`);
         if(stockInsideDist(g, op.x, op.y) + EPS < op.edgeD / 2) add('Отверстие под фаску выходит за габарит заготовки');
         if(op.edgeD - t.d < 1 - EPS) add(`Фреза Ø${fmt(t.d)} не помещается в отверстие Ø${fmt(op.edgeD)} для захода`);
-        const chSrc = op.holeRef ? holeSourceInfo(s, op.holeRef, g) : null;
+        const chSrc = op.holeRef ? holeSourceInfo(s, op.holeRef, g, i) : null;
         if(op.holeRef && !chSrc) add('Источник отверстия не найден — выберите отверстие заново');
         else if(chSrc && chSrc.topAvail + EPS < op.depth){
           add(`Отверстие-источник глубиной ${fmt(chSrc.topAvail)} мм (верхний Ø${fmt(chSrc.topD)}) недостаточно для фаски ${fmt(op.depth)} мм`);
         }
         addBossIssues(add, circlePoints(op.x, op.y, op.edgeD / 2 + t.d / 2, 24));
       } else if(op.type === 'step'){
-        if(op.holeRef && !holeSourceInfo(s, op.holeRef, g)) add('Источник отверстия не найден — выберите отверстие заново');
+        if(op.holeRef && !holeSourceInfo(s, op.holeRef, g, i)) add('Источник отверстия не найден — выберите отверстие заново');
         if(!(op.pilotD > 0.1)) add('Диаметр исходного отверстия должен быть больше 0');
         if(!(op.stepD > 0.1)) add('Диаметр ступени должен быть больше 0');
         if(op.stepD <= op.pilotD + 0.1) add(`Ø ступени ${fmt(op.stepD)} должен быть больше Ø исходного отверстия ${fmt(op.pilotD)}`);
         if(!(op.depth > 0)) add('Глубина ступени должна быть больше 0');
-        else if(op.depth > zH + EPS) add(`Глубина ступени ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
+        else if(op.depth > zHcur + EPS) add(`Глубина ступени ${fmt(op.depth)} мм больше высоты заготовки ${fmt(zHcur)} мм (с учётом снятого слоя)`);
         if(stockInsideDist(g, op.x, op.y) + EPS < op.stepD / 2) add('Ступень выходит за габарит заготовки');
         if(op.pilotD - t.d < 1 - EPS) add(`Фреза Ø${fmt(t.d)} не проходит в исходное отверстие Ø${fmt(op.pilotD)} — нужен зазор не меньше 1 мм`);
         if(t.d + 0.1 >= op.stepD) add(`Фреза Ø${fmt(t.d)} должна быть меньше Ø ступени ${fmt(op.stepD)}`);
-        const src = holeSourceInfo(s, op.holeRef, g);
+        const src = holeSourceInfo(s, op.holeRef, g, i);
         if(src){
           if(src.kind === 'op' && src.opType !== 'hole') add('Ступень делается только по отверстию (не по резьбе)');
           else if(src.avail + EPS < op.depth) add(`Отверстие-источник глубиной ${fmt(src.avail)} мм недостаточно для ступени ${fmt(op.depth)} мм`);
@@ -1501,7 +1596,8 @@
     roundedRectPoints, circlePoints, hexPoints, stockInsideDist,
     elementFootprint, elementInsideDist, elementBounds, elementLabel, elementsOverlap, polygonsOverlap,
     revolveProfile, revolveEnvelope, signedArea,
-    stockHoleTopD, stockHoleMaxD, holeSourceInfo, syncHoleRefs, normalizeHoleRef,
+    stockHoleTopD, stockHoleMaxD, stockHoleInfoAt, stockHoleSectionsAt, opTopOffsets,
+    holeSourceInfo, syncHoleRefs, normalizeHoleRef,
     validate, summary
   };
 })();

@@ -802,6 +802,73 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await setCheck('onParallels', true);
   });
 
+  await test('CAM: подкладки-зоны, мощность шпинделя и показ результата обработки', async () => {
+    await click('#preset');
+    await click('#clear');
+    await click('#addHole');
+    await opSet(0, 'y', '10');
+    /* подкладка по умолчанию — полоса у края; сквозное отверстие над ней блокируется */
+    assert.strictEqual(await evaluate('document.querySelectorAll("#parallels .clamp-row").length'), 0);
+    assert((await evaluate('document.getElementById("parallels").textContent')).includes('не заданы'));
+    await click('#addParallel');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#parallels .clamp-row").length'), 1);
+    const parVals = await evaluate('(() => { const r = document.querySelector("#parallels .clamp-row"); return { x: r.querySelector("[data-pk=x]").value, y: r.querySelector("[data-pk=y]").value, w: r.querySelector("[data-pk=w]").value, d: r.querySelector("[data-pk=d]").value }; })()');
+    assert(parVals.w === '100' && parVals.y === '10' && parVals.d === '12', JSON.stringify(parVals));
+    await click('#camGenerate');
+    let msg = await text('#camMsg');
+    assert(msg.includes('подкладку №1'), 'сквозное отверстие над подкладкой должно блокироваться: ' + msg);
+    assert(msg.includes('Операция 1') && msg.includes('подкладкой №1'), 'подсказка модели: ' + msg);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true);
+    /* высота подкладки не важна: даже при нулевой высоте зазор считается ≥1.5 мм и зона всё равно ловится */
+    await setVal('parallelH', '0');
+    await click('#camGenerate');
+    msg = await text('#camMsg');
+    assert(msg.includes('подкладку №1'), 'высота подкладки не должна влиять: ' + msg);
+    /* зона переносится в сторону от отверстия — ошибка уходит */
+    const setPar = (k, v) => evaluate(`(() => { const el = document.querySelector('#parallels .clamp-row input[data-pk="${k}"]'); el.value = ${JSON.stringify(String(v))}; el.dispatchEvent(new Event('input', { bubbles: true })); return el.value; })()`);
+    await setPar('y', 45);
+    await click('#camGenerate');
+    msg = await text('#camMsg');
+    assert(!msg.includes('подкладк'), 'подкладка в стороне не мешает: ' + msg);
+    assert.strictEqual(await hidden('#gcodePreview'), false);
+    /* удаление подкладки */
+    await evaluate('document.querySelector("#parallels [data-pdel]").click()');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#parallels .clamp-row").length'), 0);
+    await setVal('parallelH', '10');
+    /* режим результата: торцевание опускает верх, подсказка и виды обновляются */
+    await click('#addFace');
+    await click('#camGenerate');
+    msg = await text('#camMsg');
+    assert(!msg.includes('✖'), msg);
+    const note = await text('#resultNote');
+    assert(note.includes('снимает 1.00 мм') && note.includes('Z -1.00'), 'подсказка результата: ' + note);
+    await setCheck('showResult', true);
+    await sleep(100);
+    assert((await canvasInk('c3d')) > 10, '3D-вид результата должен рисоваться');
+    await click('#viewBtn'); await sleep(150);
+    assert((await canvasInk('ctop')) > 10, 'вид спереди в режиме результата');
+    await click('#viewBtn'); await sleep(150);
+    assert((await canvasInk('ctop')) > 10, 'вид слева в режиме результата');
+    await click('#viewBtn'); await sleep(150);
+    assert((await canvasInk('ctop')) > 10, 'вид сверху в режиме результата');
+    await setCheck('showResult', false);
+    /* мощность шпинделя: поле в лимитах, превышение блокирует УП */
+    const ml = (k, v) => evaluate(`(() => { const el = document.querySelector('#machineLimits [data-ml="${k}"]'); el.value = ${JSON.stringify(String(v))}; el.dispatchEvent(new Event('input', { bubbles: true })); return el.value; })()`);
+    await click('#preset');
+    assert.strictEqual(await evaluate('document.querySelector("#machineLimits [data-ml=powerKw]").placeholder'), '11');
+    await ml('powerKw', '0.1');
+    await click('#camGenerate');
+    msg = await text('#camMsg');
+    assert(msg.includes('выше мощности шпинделя 0.10'), 'должна ловиться нехватка мощности: ' + msg);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true);
+    await ml('powerKw', '');
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true, 'правка лимита сбрасывает УП');
+    await click('#camGenerate');
+    msg = await text('#camMsg');
+    assert(!msg.includes('мощности шпинделя') && !msg.includes('✖'), msg);
+    await click('#preset');
+  });
+
   await test('CAM: ручные S/F, глубина и число проходов; лимит F', async () => {
     await click('#preset');
     await click('#clear');
@@ -1596,12 +1663,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(st.ops[2].d, 8.5);
     assert(st.ops[2].x > 60 && st.ops[2].y < 30, 'сверление справа: ' + st.ops[2].x + ',' + st.ops[2].y);
 
-    /* 5) УП считается: безопасная высота поднята выступом (Z10), ошибок нет */
+    /* 5) УП считается: безопасная высота поднята выступом (Z25), ошибок нет */
     await click('#camGenerate'); await sleep(350);
     const msg = await text('#camMsg');
     assert(!msg.includes('✖'), msg);
     const code = await text('#gcodePreview');
-    assert(code.includes('G0 Z10.000') && code.includes('G43 H'), 'безопасная высота с выступом: ' + code.split('\n').filter(l => /Z10|G43/.test(l)).join(' | '));
+    assert(code.includes('G0 Z25.000') && code.includes('G43 H'), 'безопасная высота с выступом: ' + code.split('\n').filter(l => /Z25|G43/.test(l)).join(' | '));
 
     /* 6) Escape закрывает меню */
     await dblAt('ctop', 0, 0); await sleep(150);

@@ -11,27 +11,30 @@
     zMin: -700, zMax: 700,
     sMax: 12000,
     fMax: 6000,
-    clearance: 5,      /* Z выше верха прижимов/заготовки */
+    clearance: 20,     /* Z выше верха прижимов/заготовки (безопасная высота) */
     xyMargin: 5,       /* запас входа/выхода в XY */
     rClearance: 2,     /* R-плоскость выше верха заготовки */
     breakthrough: 1,   /* перебег сквозного отверстия */
     rapidRate: 10000,  /* скорость быстрых ходов для оценки времени, мм/мин */
-    tapRigid: false    /* жёсткое нарезание: M29 S… перед G84 (по умолчанию выкл. — патрон с компенсацией) */
+    tapRigid: false,   /* жёсткое нарезание: M29 S… перед G84 (по умолчанию выкл. — патрон с компенсацией) */
+    powerKw: 11,       /* мощность шпинделя VMC1160 (11/15 кВт; проверка по 11 кВт) */
+    powerEff: 0.8      /* КПД привода для оценки потребной мощности */
   };
 
-  /* Марки материалов: стартовые ориентиры, проверять на станке. */
+  /* Марки материалов: стартовые ориентиры, проверять на станке.
+     kc — удельная сила резания (Н/мм²) для оценки мощности. */
   const MATERIALS = [
-    { id:'steel3',    name:'Ст3',                    vc:70,  fz:0.06, apFactor:0.35, drillVc:22, drillFeedRev:0.10, tapVc:8 },
-    { id:'steel45',   name:'Ст45',                   vc:90,  fz:0.05, apFactor:0.30, drillVc:22, drillFeedRev:0.09, tapVc:7 },
-    { id:'steel09g2s',name:'09Г2С',                  vc:75,  fz:0.055,apFactor:0.32, drillVc:20, drillFeedRev:0.09, tapVc:7 },
-    { id:'steel40x',  name:'40Х',                    vc:85,  fz:0.05, apFactor:0.30, drillVc:20, drillFeedRev:0.09, tapVc:7 },
-    { id:'steel20x',  name:'20Х',                    vc:95,  fz:0.055,apFactor:0.32, drillVc:22, drillFeedRev:0.10, tapVc:8 },
-    { id:'ss304',     name:'12Х18Н10Т (AISI 304)',   vc:45,  fz:0.035,apFactor:0.22, drillVc:12, drillFeedRev:0.06, tapVc:4 },
-    { id:'al6061',    name:'Алюминий 6061',          vc:250, fz:0.12, apFactor:0.60, drillVc:70, drillFeedRev:0.15, tapVc:20 },
-    { id:'alad31',    name:'Алюминий АД31',          vc:300, fz:0.14, apFactor:0.65, drillVc:80, drillFeedRev:0.16, tapVc:22 },
-    { id:'al7075',    name:'Алюминий 7075',          vc:200, fz:0.10, apFactor:0.50, drillVc:60, drillFeedRev:0.14, tapVc:16 },
-    { id:'brassls59', name:'Латунь ЛС59',            vc:150, fz:0.09, apFactor:0.45, drillVc:50, drillFeedRev:0.12, tapVc:12 },
-    { id:'plastic',   name:'Пластик',                vc:400, fz:0.15, apFactor:0.80, drillVc:90, drillFeedRev:0.18, tapVc:30 }
+    { id:'steel3',    name:'Ст3',                    vc:70,  fz:0.06, apFactor:0.35, drillVc:22, drillFeedRev:0.10, tapVc:8,  kc:2000 },
+    { id:'steel45',   name:'Ст45',                   vc:90,  fz:0.05, apFactor:0.30, drillVc:22, drillFeedRev:0.09, tapVc:7,  kc:2200 },
+    { id:'steel09g2s',name:'09Г2С',                  vc:75,  fz:0.055,apFactor:0.32, drillVc:20, drillFeedRev:0.09, tapVc:7,  kc:2100 },
+    { id:'steel40x',  name:'40Х',                    vc:85,  fz:0.05, apFactor:0.30, drillVc:20, drillFeedRev:0.09, tapVc:7,  kc:2250 },
+    { id:'steel20x',  name:'20Х',                    vc:95,  fz:0.055,apFactor:0.32, drillVc:22, drillFeedRev:0.10, tapVc:8,  kc:2100 },
+    { id:'ss304',     name:'12Х18Н10Т (AISI 304)',   vc:45,  fz:0.035,apFactor:0.22, drillVc:12, drillFeedRev:0.06, tapVc:4,  kc:2700 },
+    { id:'al6061',    name:'Алюминий 6061',          vc:250, fz:0.12, apFactor:0.60, drillVc:70, drillFeedRev:0.15, tapVc:20, kc:800 },
+    { id:'alad31',    name:'Алюминий АД31',          vc:300, fz:0.14, apFactor:0.65, drillVc:80, drillFeedRev:0.16, tapVc:22, kc:700 },
+    { id:'al7075',    name:'Алюминий 7075',          vc:200, fz:0.10, apFactor:0.50, drillVc:60, drillFeedRev:0.14, tapVc:16, kc:800 },
+    { id:'brassls59', name:'Латунь ЛС59',            vc:150, fz:0.09, apFactor:0.45, drillVc:50, drillFeedRev:0.12, tapVc:12, kc:900 },
+    { id:'plastic',   name:'Пластик',                vc:400, fz:0.15, apFactor:0.80, drillVc:90, drillFeedRev:0.18, tapVc:30, kc:120 }
   ];
   const materialById = Object.fromEntries(MATERIALS.map(m => [m.id, m]));
   function getMaterial(id){ return materialById[id] || MATERIALS[0]; }
@@ -73,6 +76,8 @@
         if(!isFinite(v)) return;
         if(k === 'sMax' || k === 'fMax'){
           if(v > 0 && v <= 1000000) out[k] = v;
+        } else if(k === 'powerKw'){
+          if(v > 0 && v <= 1000) out[k] = v;
         } else if(Math.abs(v) <= M.MAX_COORD){
           out[k] = v;
         }
@@ -160,15 +165,19 @@
   }
 
   function fixtureInfo(state, g){
-    const fx = state.fixture || { onParallels: true, parallelH: 10, clamps: [] };
-    const tableZ = fx.onParallels ? g.z0 - Math.max(0, fx.parallelH) : g.z0;
+    const fx = state.fixture || { onParallels: true, parallelH: 10, parallels: [], clamps: [] };
+    const onPar = fx.onParallels !== false;
+    /* высота подкладок не важна для проверки зон; для стола/перебега достаточно ≥1.5 мм при наличии подкладок */
+    const parallelH = onPar ? Math.max(Math.max(0, Number(fx.parallelH) || 0), 1.5) : 0;
+    const tableZ = g.z0 - parallelH;
     const clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
+    const parallels = onPar && Array.isArray(fx.parallels) ? fx.parallels : [];
     let top = Math.max(g.z1, g.zMax != null ? g.zMax : g.z1);
     clamps.forEach(c => { if(c.zTop > top) top = c.zTop; });
     const safeZ = r3(top + MACHINE.clearance);
-    const available = fx.onParallels ? Math.max(0, g.z0 - tableZ - 0.5) : 0;
+    const available = onPar ? Math.max(0, g.z0 - tableZ - 0.5) : 0;
     const breakthrough = Math.min(MACHINE.breakthrough, available);
-    return { tableZ, clamps, safeZ, breakthrough, onParallels: !!fx.onParallels, parallelH: fx.parallelH };
+    return { tableZ, clamps, parallels, safeZ, breakthrough, onParallels: onPar, parallelH };
   }
 
   /* ---------- построение траекторий ---------- */
@@ -490,37 +499,38 @@
 
   /* Поиск отверстия-источника в готовых отверстиях заготовки и предыдущих операциях.
      opts.useTop — сравнивать с верхним диаметром (для фаски), иначе с основным Ø отверстия (для ступени).
-     Возвращает кандидатов с доступной глубиной от верха. */
-  function findSourceHole(state, priorOps, x, y, d, g, opts){
+     topZ — текущий верх заготовки (после ранее снятого торцеванием слоя), priorTops — верх до предыдущих операций.
+     Возвращает кандидатов с доступной глубиной от текущего верха. */
+  function findSourceHole(state, priorOps, x, y, d, g, opts, topZ, priorTops){
     const useTop = !!(opts && opts.useTop);
     const kinds = (opts && opts.opTypes) || ['hole', 'thread'];
-    const zH = g.z1 - g.z0;
+    /* глубины готовых отверстий считаются от исходного верха заготовки, а не от уже срезанного торцеванием */
+    const gOrig = M.geom(state);
+    const zTop = topZ != null ? topZ : gOrig.z1;
     const stockHoles = Array.isArray(state.stock.holes) ? state.stock.holes : [];
     const cands = [];
     stockHoles.forEach((h, j) => {
       if(!h) return;
-      const hd = useTop ? M.stockHoleTopD(h) : h.d;
+      const info = M.stockHoleInfoAt(h, gOrig, zTop);
+      const hd = useTop ? info.topD : h.d;
       if(Math.hypot(h.x - x, h.y - y) < 0.6 && Math.abs(hd - d) < 0.6){
-        let avail = h.through ? zH : Math.max(0, Math.min(zH, h.depth));
-        if(useTop){
-          /* у ступенчатого отверстия фаска по верхнему Ø идёт только в пределах верхней ступени */
-          const steps = Array.isArray(h.steps) ? h.steps : [];
-          const firstStep = steps.filter(st => st && st.d > 0.1 && st.depth > 0).slice().sort((a, b) => a.depth - b.depth)[0];
-          if(firstStep) avail = Math.min(avail, Math.max(0, Number(firstStep.depth) || 0));
-        }
-        cands.push({ kind: 'stock', index: j, avail });
+        const avail = useTop ? info.topAvail : info.avail;
+        if(avail > 1e-6) cands.push({ kind: 'stock', index: j, avail });
       }
     });
     priorOps.forEach((o, i) => {
       if(!o || !kinds.includes(o.type)) return;
       if(Math.hypot(o.x - x, o.y - y) < 0.6 && Math.abs(o.d - d) < 0.6){
-        cands.push({ kind: 'op', index: i, avail: o.through ? zH : Math.max(0, Math.min(zH, o.depth)) });
+        const srcTop = priorTops && priorTops[i] != null ? priorTops[i] : gOrig.z1;
+        const bottom = o.through ? gOrig.z0 : Math.max(gOrig.z0, srcTop - Math.max(0, Number(o.depth) || 0));
+        const avail = Math.max(0, zTop - bottom);
+        if(avail > 1e-6) cands.push({ kind: 'op', index: i, avail });
       }
     });
     return cands;
   }
 
-  function genChamferHole(res, state, g, fi, priorOps){
+  function genChamferHole(res, state, g, fi, priorOps, topZ, priorTops){
     const op = res.op, R = res.toolR, f = res.f;
     const eR = op.edgeD / 2;
     const z = r3(g.z1 - op.depth);
@@ -529,7 +539,7 @@
       return;
     }
     /* проверка существования отверстия: готовое (по верхнему Ø, с учётом ступеней) или предыдущая операция */
-    const cands = findSourceHole(state, priorOps, op.x, op.y, op.edgeD, g, { useTop: true, opTypes: ['hole', 'thread'] });
+    const cands = findSourceHole(state, priorOps, op.x, op.y, op.edgeD, g, { useTop: true, opTypes: ['hole', 'thread'] }, topZ, priorTops);
     if(!cands.length){
       res.errors.push(`отверстие Ø${M.fmt(op.edgeD)} в (${M.fmt(op.x)}; ${M.fmt(op.y)}) не найдено среди готовых или предыдущих операций — заход фрезы врезался бы в материал`);
       return;
@@ -559,7 +569,7 @@
   /* Внутренняя цилиндрическая ступень (расточка/цековка) в существующем отверстии:
      концевая фреза входит в исходное отверстие (в воздухе), затем концентрическими
      окружностями по часовой стрелке (попутно) расширяет отверстие до stepD на глубину depth. */
-  function genStep(res, state, g, fi, priorOps){
+  function genStep(res, state, g, fi, priorOps, topZ, priorTops){
     const op = res.op, R = res.toolR, f = res.f, t = res.tool;
     const fPlunge = Math.max(5, Math.round(f * 0.3));
     if(op.stepD <= op.pilotD + 0.1){
@@ -570,7 +580,7 @@
       res.errors.push(`фреза Ø${M.fmt(t.d)} не проходит в исходное отверстие Ø${M.fmt(op.pilotD)}`);
       return;
     }
-    const cands = findSourceHole(state, priorOps, op.x, op.y, op.pilotD, g, { useTop: false, opTypes: ['hole'] });
+    const cands = findSourceHole(state, priorOps, op.x, op.y, op.pilotD, g, { useTop: false, opTypes: ['hole'] }, topZ, priorTops);
     if(!cands.length){
       res.errors.push(`исходное отверстие Ø${M.fmt(op.pilotD)} в (${M.fmt(op.x)}; ${M.fmt(op.y)}) не найдено среди готовых или предыдущих операций — ступень не из чего делать`);
       return;
@@ -620,11 +630,56 @@
 
   /* ---------- проверка траекторий и пост ---------- */
 
+  /* Оценка потребной мощности резания (кВт) по материалу и режимам: консервативно, для проверки. */
+  function estimatePowerKw(res, state){
+    const mat = getMaterial(state.material);
+    const kc = mat.kc || 2000;
+    const eff = MACHINE.powerEff || 0.8;
+    const op = res.op;
+    let pc = 0, label = '';
+    if(res.type === 'hole' || res.type === 'thread'){
+      const d = Math.max(0.1, op.d || res.tool.d);
+      const n = Math.max(1, res.s || 1);
+      const frev = Math.max(0, res.f || 0) / n;
+      let torque = kc * d * d * frev / 8000; /* Н·м, оценка по объёму стружки */
+      if(res.type === 'thread') torque *= 1.5;
+      pc = torque * n / 9550;
+      label = res.type === 'thread' ? 'резьба' : 'сверление';
+    } else {
+      const d = Math.max(0.1, res.tool.d);
+      const depth = Math.max(0.01, Number(op.depth) || 0.01);
+      let ap = Math.max(0.01, res.ap || 1);
+      const layers = Math.max(1, res.passesUsed || Math.ceil(depth / Math.max(0.05, ap)));
+      if(res.type === 'face'){
+        const rough = op.finish ? Math.max(0, depth - (op.finishAllowance || 0)) : depth;
+        if(op.finish){
+          const rl = Math.max(1, layers - 1);
+          ap = rl > 0 ? Math.max(0.01, rough / rl) : 0.01;
+        } else {
+          ap = Math.max(0.01, rough / layers);
+        }
+      } else if(res.type === 'pocket' || res.type === 'slot' || res.type === 'step'){
+        ap = Math.max(0.01, Math.min(depth, depth / layers));
+      } else {
+        ap = depth;
+      }
+      const ae = d; /* консервативно: полная ширина фрезы */
+      pc = kc * ap * ae * Math.max(0, res.f || 0) / 60e6;
+      label = 'фрезеровка';
+    }
+    return { powerKw: pc / eff, cutKw: pc, label, kc };
+  }
+
   function checkResults(state, g, fi, results, errors, warnings){
     const seen = new Set();
     const addErr = msg => { if(!seen.has(msg)){ seen.add(msg); errors.push(msg); } };
     const addWarn = msg => { if(!seen.has(msg)){ seen.add(msg); warnings.push(msg); } };
     const mac = machineOf(state);
+    const hitsRect = (p, c, R) => {
+      const dx = Math.max(Math.abs(p.x - c.x) - c.w / 2, 0);
+      const dy = Math.max(Math.abs(p.y - c.y) - c.d / 2, 0);
+      return Math.hypot(dx, dy) < R + 0.05 - 1e-6;
+    };
 
     results.forEach(res => {
       const n = res.index + 1;
@@ -643,6 +698,18 @@
       if(res.s > mac.sMax + 1e-6) pushErr(`S ${Math.round(res.s)} выше максимума ${mac.sMax}`);
       if(res.f > mac.fMax + 1e-6) pushErr(`F ${Math.round(res.f)} выше максимума ${mac.fMax}`);
 
+      /* проверка мощности шпинделя */
+      if(res.segments.length){
+        const est = estimatePowerKw(res, state);
+        res.powerKw = Math.round(est.powerKw * 100) / 100;
+        const pLimit = mac.powerKw > 0 ? mac.powerKw : MACHINE.powerKw;
+        if(est.powerKw > pLimit + 1e-6){
+          pushErr(`расчётная мощность резания ${fmt(est.powerKw, 2)} кВт (${est.label}) выше мощности шпинделя ${fmt(pLimit, 2)} кВт — уменьшите глубину/подачу или выберите меньшую фрезу`);
+        } else if(est.powerKw > pLimit * 0.85){
+          pushWarn(`расчётная мощность резания ${fmt(est.powerKw, 2)} кВт (${est.label}) близка к мощности шпинделя ${fmt(pLimit, 2)} кВт — проверьте нагрузку и при необходимости уменьшите режим`);
+        }
+      }
+
       const testLimits = p => {
         if(p.x < mac.xMin - 1e-6 || p.x > mac.xMax + 1e-6 ||
            p.y < mac.yMin - 1e-6 || p.y > mac.yMax + 1e-6 ||
@@ -653,11 +720,6 @@
           pushErr(`инструмент ниже стола/подкладок (Z ${fmt(p.z, 2)} < ${fmt(fi.tableZ, 2)})`);
         }
       };
-      const hitsClamp = (p, c) => {
-        const dx = Math.max(Math.abs(p.x - c.x) - c.w / 2, 0);
-        const dy = Math.max(Math.abs(p.y - c.y) - c.d / 2, 0);
-        return Math.hypot(dx, dy) < res.toolR + 0.05 - 1e-6;
-      };
       const testClamps = (a, b) => {
         fi.clamps.forEach((c, ci) => {
           if(Math.min(a.z, b.z) >= c.zTop - 0.01) return; /* весь отрезок выше верха прижима */
@@ -666,12 +728,76 @@
           for(let k = 0; k <= steps; k++){
             const t = k / steps;
             const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
-            if(p.z < c.zTop - 0.01 && hitsClamp(p, c)){
+            if(p.z < c.zTop - 0.01 && hitsRect(p, c, res.toolR)){
               pushErr(`инструмент задевает прижим/оснастку №${ci + 1}`);
               break;
             }
           }
         });
+      };
+
+      /* державка/цанга/шпиндель: цилиндр радиуса holderD/2 от верха фрезы (z + вылет) и выше */
+      const stick = Math.max(0.5, Number(res.tool.stickout) || 50);
+      const holderR = Math.max(0.1, (Number(res.tool.holderD) || res.tool.d * 2) / 2);
+      const holderLen = Math.max(0, Number(res.tool.holderLen) || 0);
+      const hasHolder = holderLen > 0.01;
+      const stockTop = res.topZ != null ? res.topZ : g.z1;
+      const bosses = (g.bosses || []).map((be, bi) => ({ be, bi, top: g.z1 + be.depth }));
+      let holderMaxTop = stockTop;
+      fi.clamps.forEach(c => { if(c.zTop > holderMaxTop) holderMaxTop = c.zTop; });
+      bosses.forEach(o => { if(o.top > holderMaxTop) holderMaxTop = o.top; });
+      const reportedHolderClamp = new Set(), reportedHolderBoss = new Set();
+      let reportedHolderStock = false;
+      const testHolder = (a, b) => {
+        if(!hasHolder) return;
+        if(Math.min(a.z, b.z) + stick >= holderMaxTop - 0.01) return;
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const steps = Math.max(1, Math.min(200, Math.ceil(len / 0.75)));
+        for(let k = 0; k <= steps; k++){
+          const t = k / steps;
+          const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+          const hb = p.z + stick; /* низ державки/цанги */
+          if(hb < stockTop - 0.01 && !reportedHolderStock &&
+             M.stockInsideDist(g, p.x, p.y) > -holderR + 0.05){
+            reportedHolderStock = true;
+            pushErr(`державка/шпиндель Ø${fmt(holderR * 2)} задевает заготовку (верх Z ${fmt(stockTop, 2)}) — не хватает вылета инструмента (${fmt(stick)} мм); увеличьте вылет или смените державку`);
+          }
+          fi.clamps.forEach((c, ci) => {
+            if(reportedHolderClamp.has(ci)) return;
+            if(hb < c.zTop - 0.01 && hitsRect(p, c, holderR)){
+              reportedHolderClamp.add(ci);
+              pushErr(`державка/шпиндель Ø${fmt(holderR * 2)} задевает прижим/оснастку №${ci + 1} — увеличьте вылет инструмента (${fmt(stick)} мм) или отодвиньте прижим`);
+            }
+          });
+          bosses.forEach(o => {
+            if(reportedHolderBoss.has(o.bi)) return;
+            if(hb < o.top - 0.01 && M.elementInsideDist(o.be, p.x, p.y) > -holderR + 0.05){
+              reportedHolderBoss.add(o.bi);
+              pushErr(`державка/шпиндель Ø${fmt(holderR * 2)} задевает выступ заготовки ${M.elementLabel(g.elements, o.bi)} — увеличьте вылет инструмента (${fmt(stick)} мм) или уберите выступ`);
+            }
+          });
+        }
+      };
+
+      /* подкладки под деталью: прямоугольные зоны в плане; резание на дне/ниже дна заготовки по ним запрещено */
+      const reportedParallel = new Set();
+      const testParallels = (a, b) => {
+        if(!fi.parallels.length) return;
+        if(Math.min(a.z, b.z) > g.z0 + 0.05) return;
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const steps = Math.max(1, Math.min(400, Math.ceil(len / 0.5)));
+        for(let k = 0; k <= steps; k++){
+          const t = k / steps;
+          const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+          if(p.z > g.z0 + 0.05) continue;
+          for(let pi = 0; pi < fi.parallels.length; pi++){
+            if(reportedParallel.has(pi)) continue;
+            if(hitsRect(p, fi.parallels[pi], res.toolR)){
+              reportedParallel.add(pi);
+              pushErr(`инструмент задевает подкладку №${pi + 1} под заготовкой (Z ${fmt(p.z, 2)} ≤ дна ${fmt(g.z0, 2)}) — перенесите отверстие/операцию или уберите подкладку из этой зоны`);
+            }
+          }
+        }
       };
 
       res.segments.forEach(seg => {
@@ -683,6 +809,8 @@
           }
         }
         testClamps(seg.a, seg.b);
+        testHolder(seg.a, seg.b);
+        testParallels(seg.a, seg.b);
       });
     });
   }
@@ -904,6 +1032,7 @@
     if(typeof M.syncHoleRefs === 'function') M.syncHoleRefs(state);
     const g = M.geom(state);
     const fi = fixtureInfo(state, g);
+    const tops = M.opTopOffsets(state);
     const plan = M.toolPlan(state);
     const results = [];
     const val = M.validate(state);
@@ -930,17 +1059,23 @@
         warnings.push(`Операция ${idx + 1}: тип ${op.type} пока не поддерживается CAM — пропущена`);
         return;
       }
-      const res = newOpResult(op, idx, state, g, fi, plan);
-      if(op.type === 'hole') genHole(res, state, g, fi);
-      else if(op.type === 'thread') genThread(res, state, g, fi);
-      else if(op.type === 'pocket') genPocket(res, state, g, fi);
-      else if(op.type === 'face') genFace(res, state, g, fi);
-      else if(op.type === 'slot') genSlot(res, state, g, fi);
-      else if(op.type === 'chamfer_outer') genChamferOuter(res, state, g, fi);
-      else if(op.type === 'chamfer_hole') genChamferHole(res, state, g, fi, state.ops.slice(0, idx));
-      else if(op.type === 'step') genStep(res, state, g, fi, state.ops.slice(0, idx));
+      /* текущий верх заготовки: торцевание в предыдущих операциях уже сняло слой */
+      const topZ = tops.topBefore[idx] != null ? tops.topBefore[idx] : g.z1;
+      const gOp = topZ === g.z1 ? g : Object.assign({}, g, { z1: topZ });
+      const res = newOpResult(op, idx, state, gOp, fi, plan);
+      res.topZ = topZ;
+      const priorOps = state.ops.slice(0, idx);
+      const priorTops = tops.topBefore.slice(0, idx);
+      if(op.type === 'hole') genHole(res, state, gOp, fi);
+      else if(op.type === 'thread') genThread(res, state, gOp, fi);
+      else if(op.type === 'pocket') genPocket(res, state, gOp, fi);
+      else if(op.type === 'face') genFace(res, state, gOp, fi);
+      else if(op.type === 'slot') genSlot(res, state, gOp, fi);
+      else if(op.type === 'chamfer_outer') genChamferOuter(res, state, gOp, fi);
+      else if(op.type === 'chamfer_hole') genChamferHole(res, state, gOp, fi, priorOps, topZ, priorTops);
+      else if(op.type === 'step') genStep(res, state, gOp, fi, priorOps, topZ, priorTops);
 
-      if(res.moves.length) runMoves(res, state, g, fi);
+      if(res.moves.length) runMoves(res, state, gOp, fi);
       results.push(res);
     });
 
@@ -958,23 +1093,33 @@
       if(!res || !res.cycle) return;
       const pitch = res.tool.pitch || 0;
       if(!(pitch > 0)) return; /* уже отмечено в genThread */
-      const zH = g.z1 - g.z0;
+      const topZ = tops.topBefore[i] != null ? tops.topBefore[i] : g.z1;
+      const zHcur = Math.max(0, topZ - g.z0);
       const dMin = op.d - 1.25 * pitch - 0.05;
       const dMax = op.d + 0.1;
       const holeOk = d => d >= dMin && d <= dMax;
       const candHoles = [];
-      state.ops.slice(0, i).forEach(o => {
-        if(o.type === 'hole' && Math.hypot(o.x - op.x, o.y - op.y) < 0.6 && holeOk(o.d)) candHoles.push({ through: !!o.through, depth: o.depth });
+      state.ops.slice(0, i).forEach((o, j) => {
+        if(o.type === 'hole' && Math.hypot(o.x - op.x, o.y - op.y) < 0.6 && holeOk(o.d)){
+          const srcTop = tops.topBefore[j] != null ? tops.topBefore[j] : g.z1;
+          const bottom = o.through ? g.z0 : Math.max(g.z0, srcTop - Math.max(0, Number(o.depth) || 0));
+          candHoles.push({ through: !!o.through, bottom });
+        }
       });
       (state.stock.holes || []).forEach(h => {
-        if(Math.hypot(h.x - op.x, h.y - op.y) < 0.6 && holeOk(h.d)) candHoles.push({ through: !!h.through, depth: h.depth });
+        if(Math.hypot(h.x - op.x, h.y - op.y) < 0.6 && holeOk(h.d)){
+          const info = M.stockHoleInfoAt(h, g, topZ);
+          if(info.avail > 1e-6) candHoles.push({ through: !!h.through, bottom: info.zBot });
+        }
       });
-      const deepEnough = c => op.through ? (c.through || c.depth >= zH - 1e-6) : (c.through || c.depth + 1e-6 >= op.depth);
+      const deepEnough = c => op.through
+        ? (c.through || c.bottom <= g.z0 + 1e-6)
+        : (c.through || (topZ - c.bottom) + 1e-6 >= op.depth);
       let msg = null;
       if(!candHoles.length){
         msg = `отверстие под резьбу Ø${M.fmt(op.d)} (сверло Ø${M.fmt(op.d - pitch)} или готовое отверстие) не найдено среди предыдущих операций`;
       } else if(!candHoles.some(deepEnough)){
-        msg = `отверстие под резьбу Ø${M.fmt(op.d)} недостаточной глубины для резьбы на ${M.fmt(op.through ? zH : op.depth)} мм`;
+        msg = `отверстие под резьбу Ø${M.fmt(op.d)} недостаточной глубины для резьбы на ${M.fmt(op.through ? zHcur : op.depth)} мм`;
       }
       if(msg){
         errors.push(`Операция ${i + 1}: ${msg}`);
@@ -1033,7 +1178,7 @@
   }
 
   window.ZagCam = {
-    MACHINE, MATERIALS, POSTS, OP_LABELS, MOVE_KIND_LABELS,
+    MACHINE, MATERIALS, POSTS, OP_LABELS, MOVE_KIND_LABELS, fmt,
     getMaterial, machineOf, autoParams, effectiveParams, generate
   };
 })();

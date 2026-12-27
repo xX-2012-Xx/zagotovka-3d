@@ -37,7 +37,8 @@ t('emptyState: материал, пост, оснастка по умолчан�
   const s = M.emptyState();
   assert.strictEqual(s.material, 'steel3');
   assert.strictEqual(s.post, 'fanuc-0i-mf');
-  assert.deepStrictEqual(s.fixture, { onParallels: true, parallelH: 10, clamps: [] });
+  assert.strictEqual(C.MACHINE.clearance, 20, 'безопасная высота по умолчанию — 20 мм');
+  assert.deepStrictEqual(s.fixture, { onParallels: true, parallelH: 10, parallels: [], clamps: [] });
   const r = C.generate(s, 'fanuc-0i-mf');
   assert.strictEqual(r.ok, false);
   assert(r.errors[0].includes('Заготовка не создана'));
@@ -131,7 +132,7 @@ t('default: валидная УП, старт/конец по post-spec, инс�
   assert(lines.includes('G90'));
   assert(lines.includes('T1 M6') && lines.includes('T2 M6'));
   assert(lines.includes('G54 G0 X0.000 Y0.000'));
-  assert(lines.includes('G43 H1 Z5.000 M8') && lines.includes('G43 H2 Z5.000 M8'));
+  assert(lines.includes('G43 H1 Z20.000 M8') && lines.includes('G43 H2 Z20.000 M8'));
   assert(lines.some(l => l.startsWith('G98 G81 X18.000 Y18.000 Z-13.000 R2.000 F')));
   assert(lines.some(l => l.startsWith('G98 G81 X82.000 Y42.000')));
   assert(lines.includes('M30'));
@@ -388,7 +389,7 @@ t('прижимы: касание ловится на отрезке (не то�
   s.fixture.clamps = [{ x: 50, y: 100, w: 10, d: 10, zTop: 40 }];
   const r4 = C.generate(s);
   assert.strictEqual(r4.ok, true, JSON.stringify(r4.errors));
-  assert.strictEqual(r4.safeZ, 45);
+  assert.strictEqual(r4.safeZ, 60);
 });
 
 t('лимиты ходов и максимумы S/F: ручной ввод вне лимитов — ошибка', () => {
@@ -672,7 +673,7 @@ t('карман: изнутри наружу, по часовой, отвод в
   const dNext = Math.hypot(next.x - 50, next.y - 30);
   assert(dNext > maxInner, 'контуры должны идти изнутри наружу: ' + dNext + ' vs ' + maxInner);
   /* отвод после слоя — строго вертикальный из точки последнего (внешнего) контура: (34, 19) */
-  const ri = mv.findIndex((m, i) => i > 0 && m.m === 'rapid' && m.z === 5 && Math.abs(m.x - 34) < 1e-6 && Math.abs(m.y - 19) < 1e-6);
+  const ri = mv.findIndex((m, i) => i > 0 && m.m === 'rapid' && m.z === 20 && Math.abs(m.x - 34) < 1e-6 && Math.abs(m.y - 19) < 1e-6);
   assert(ri > 0, 'нет отвода из внешнего контура');
   const prev = mv[ri - 1];
   assert(Math.abs(prev.x - mv[ri].x) < 1e-6 && Math.abs(prev.y - mv[ri].y) < 1e-6, 'отвод должен быть вертикальным');
@@ -893,7 +894,7 @@ t('элементы заготовки: выступ поднимает безо
   });
   const r = C.generate(s);
   assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
-  assert(r.code.includes('G0 Z10.000') && r.code.includes('G43 H1 Z10.000'), 'безопасная высота Z10 с выступом 5');
+  assert(r.code.includes('G0 Z25.000') && r.code.includes('G43 H1 Z25.000'), 'безопасная высота Z25 с выступом 5');
   const bad = M.normalize({
     stock: { x:100, y:60, z:12, elements: [{ kind:'boss', shape:'cyl', x:30, y:30, d:12, depth:5 }] },
     origin: { xy:'bl', z:'top' }, wcs: 'G54',
@@ -1048,12 +1049,142 @@ t('шапка УП: имя программы, переходы и инстру�
   const s3 = M.defaultState(); s3.ops = [];
   const r3 = C.generate(s3);
   const head3 = r3.code.split('\n').slice(0, 9);
-  assert(head3.includes('(OPS NONE)') && head3.includes('(TOOLS NONE)') && head3.includes('(MIN Z 5.000)'), head3.join(' | '));
+  assert(head3.includes('(OPS NONE)') && head3.includes('(TOOLS NONE)') && head3.includes('(MIN Z 20.000)'), head3.join(' | '));
 
   /* имя программы: кириллица транслитерируется, скобки/спецсимволы вычищаются, номер O — 4 цифры */
   const s4 = M.defaultState(); s4.programName = 'Деталь (тест) №1'; s4.programNo = 120;
   const r4 = C.generate(s4);
   assert.strictEqual(r4.code.split('\n')[1], 'O0120 (DETAL TEST 1)');
+});
+
+t('державка/цанга/шпиндель: короткий вылет ловит столкновение с заготовкой, длинный — нет', () => {
+  const mk = stick => {
+    const s = boxState(100, 60, 12);
+    s.tools = M.normalizeTools([{ id: 'u1', kind: 'drill', name: 'Сверло Ø8.5', d: 8.5, flutes: 2, stickout: stick, holderD: 40, holderLen: 55 }]);
+    s.ops = [M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 8.5, through: true, toolId: 'u1', toolD: 8.5 }, s.tools)];
+    return s;
+  };
+  const bad = C.generate(mk(5));
+  assert.strictEqual(bad.ok, false);
+  assert(bad.errors.some(e => e.includes('державка/шпиндель') && e.includes('увеличьте вылет')), JSON.stringify(bad.errors));
+  const good = C.generate(mk(50));
+  assert.strictEqual(good.ok, true, JSON.stringify(good.errors));
+  assert(!good.errors.some(e => e.includes('державка')));
+});
+
+t('подкладки: зона в плане блокирует сквозное сверление над ней независимо от высоты; в стороне — можно', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [M.normalizeOp({ type: 'hole', x: 20, y: 8, d: 8.5, through: true, toolId: 'drill-8.5' })];
+  s.fixture.parallels = [{ x: 50, y: 8, w: 100, d: 12 }];
+  s.fixture.parallelH = 0.2; /* высота подкладок не важна: зазор под деталью считается не меньше 1.5 мм */
+  assert(M.validate(s).warnings.some(w => w.includes('подкладк')), JSON.stringify(M.validate(s).warnings));
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('подкладку №1')), JSON.stringify(r.errors));
+  assert.strictEqual(r.breakthrough, 1);
+  /* отверстие в стороне от подкладки — можно */
+  s.ops = [M.normalizeOp({ type: 'hole', x: 20, y: 40, d: 8.5, through: true, toolId: 'drill-8.5' })];
+  const r2 = C.generate(s);
+  assert.strictEqual(r2.ok, true, JSON.stringify(r2.errors));
+  /* без заданных зон проверка по подкладкам не мешает */
+  s.fixture.parallels = [];
+  s.ops = [M.normalizeOp({ type: 'hole', x: 20, y: 8, d: 8.5, through: true, toolId: 'drill-8.5' })];
+  assert.strictEqual(C.generate(s).ok, true);
+  /* глухое отверстие не доходит до подкладки — не мешает, даже если зона под ним */
+  s.fixture.parallels = [{ x: 50, y: 8, w: 100, d: 12 }];
+  s.ops = [M.normalizeOp({ type: 'hole', x: 20, y: 8, d: 8.5, depth: 6, through: false, toolId: 'drill-8.5' })];
+  const r4 = C.generate(s);
+  assert.strictEqual(r4.ok, true, JSON.stringify(r4.errors));
+});
+
+t('мощность шпинделя: тяжёлый режим блокируется, около предела — предупреждение, лимит из state.machine', () => {
+  const s = boxState(100, 60, 40);
+  s.material = 'ss304';
+  const op = () => M.normalizeOp({ type: 'face', depth: 5, toolId: 'face-63-eap' });
+  s.ops = [Object.assign(op(), { s: 3000, f: 3000, ap: 5, passes: 1 })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('расчётная мощность резания') && e.includes('выше мощности шпинделя') && e.includes('11.00')), JSON.stringify(r.errors));
+  assert(r.results[0].powerKw > C.MACHINE.powerKw);
+  /* около предела (85…100 %) — предупреждение, не ошибка */
+  s.ops = [Object.assign(op(), { s: 300, f: 550, ap: 5, passes: 1 })];
+  const rw = C.generate(s);
+  assert.strictEqual(rw.ok, true, JSON.stringify(rw.errors));
+  assert(rw.warnings.some(w => w.includes('близка к мощности шпинделя')), JSON.stringify(rw.warnings));
+  /* свой лимит мощности снимает ошибку */
+  s.ops = [Object.assign(op(), { s: 3000, f: 3000, ap: 5, passes: 1 })];
+  s.machine = { powerKw: 80 };
+  const r2 = C.generate(s);
+  assert.strictEqual(r2.ok, true, JSON.stringify(r2.errors));
+  assert.strictEqual(C.machineOf(s).powerKw, 80);
+  /* нормализация machine: powerKw сохраняется, мусор отбрасывается */
+  const n = M.normalize({ stock: { x: 100, y: 60, z: 12 }, machine: { powerKw: 15, junk: 1 } });
+  assert.strictEqual(n.machine.powerKw, 15);
+  const n2 = M.normalize({ stock: { x: 100, y: 60, z: 12 }, machine: { powerKw: -3 } });
+  assert.strictEqual(n2.machine.powerKw, undefined);
+});
+
+t('снятие материала: торцевание опускает верх для следующих операций (УП, проверки, фаски, отверстия)', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [
+    M.normalizeOp({ type: 'face', depth: 2, toolId: 'face-63-eap' }),
+    M.normalizeOp({ type: 'hole', x: 20, y: 30, d: 8.5, depth: 5, through: false, toolId: 'drill-8.5' }),
+    M.normalizeOp({ type: 'chamfer_outer', depth: 1, toolId: 'mill-10' }),
+    M.normalizeOp({ type: 'slot', y: 10, depth: 4, toolId: 'mill-10' })
+  ];
+  const tops = M.opTopOffsets(s);
+  assert.strictEqual(tops.topAfter, -2);
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert.strictEqual(r.results[1].topZ, -2);
+  /* отверстие после торцевания: R-плоскость и дно отсчитываются от нового верха Z-2 */
+  assert(Math.abs(r.results[1].cycle.r - 0) < 1e-9, 'R-плоскость: ' + r.results[1].cycle.r);
+  assert(Math.abs(r.results[1].cycle.z - (-7)) < 1e-9, 'дно: ' + r.results[1].cycle.z);
+  /* фаска наружного контура — на новом верхе: Z = -2 - 1 = -3 */
+  assert(r.results[2].segments.some(sg => Math.abs(sg.b.z - (-3)) < 1e-9), 'фаска должна быть на Z-3');
+  /* паз после торцевания: слои от Z-2 вниз, последний Z-6 */
+  const slotZs = r.results[3].moves.filter(m => m.m === 'cut' || m.m === 'plunge').map(m => m.z);
+  assert.strictEqual(Math.min(...slotZs), -6, 'дно паза: ' + Math.min(...slotZs));
+  /* проверка модели: глубина больше оставшейся высоты после торцевания */
+  s.ops = [
+    M.normalizeOp({ type: 'face', depth: 10, toolId: 'face-63-eap' }),
+    M.normalizeOp({ type: 'hole', x: 20, y: 30, d: 8.5, depth: 5, through: false, toolId: 'drill-8.5' })
+  ];
+  const v = M.validate(s);
+  assert(v.opIssues[1].some(x => x.includes('больше высоты заготовки 2') && x.includes('снятого слоя')), JSON.stringify(v.opIssues));
+  assert.strictEqual(C.generate(s).ok, false);
+  /* источник-отверстие: верхняя ступень Ø16 срезана торцеванием на 2 мм — фаска переходит на Ø12 */
+  const raw = M.emptyState();
+  raw.stock = M.newStock('box');
+  raw.stock.holes = [{ x: 30, y: 30, d: 8, depth: 10, through: false, steps: [{ d: 16, depth: 2 }, { d: 12, depth: 5 }] }];
+  raw.origin = { xy: 'bl', z: 'top' }; raw.wcs = 'G54';
+  raw.ops = [
+    { type: 'face', depth: 2, toolId: 'face-63-eap' },
+    { type: 'chamfer_hole', x: 30, y: 30, edgeD: 16, depth: 1, toolId: 'mill-10', holeRef: { kind: 'stock', index: 0 } }
+  ];
+  const sn = M.normalize(raw);
+  M.syncHoleRefs(sn);
+  assert.strictEqual(sn.ops[1].edgeD, 12, 'фаска должна перейти на Ø12 после снятия верхней ступени Ø16');
+  const info = M.holeSourceInfo(sn, { kind: 'stock', index: 0 }, M.geom(sn), 1);
+  assert.strictEqual(info.topD, 12);
+  assert.strictEqual(info.topAvail, 3);
+  const rn = C.generate(sn);
+  assert.strictEqual(rn.ok, true, JSON.stringify(rn.errors));
+  assert(rn.results[1].segments.some(sg => Math.abs(sg.b.z - (-3)) < 1e-9), 'фаска отверстия на Z-3');
+  /* отверстие, полностью срезанное торцеванием, считается отсутствующим */
+  raw.stock.holes = [{ x: 70, y: 30, d: 8, depth: 2, through: false, steps: [] }];
+  raw.ops = [
+    { type: 'face', depth: 2, toolId: 'face-63-eap' },
+    { type: 'chamfer_hole', x: 70, y: 30, edgeD: 8, depth: 1, toolId: 'mill-10', holeRef: { kind: 'stock', index: 0 } }
+  ];
+  const sn2 = M.normalize(raw);
+  M.syncHoleRefs(sn2);
+  const info2 = M.holeSourceInfo(sn2, { kind: 'stock', index: 0 }, M.geom(sn2), 1);
+  assert.strictEqual(info2.found, false);
+  assert.strictEqual(info2.topAvail, 0);
+  const rn2 = C.generate(sn2);
+  assert.strictEqual(rn2.ok, false);
+  assert(rn2.errors.some(e => e.includes('недостаточно') || e.includes('не найдено')), JSON.stringify(rn2.errors));
 });
 
 console.log(ok + ' tests passed');

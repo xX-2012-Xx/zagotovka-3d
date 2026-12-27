@@ -607,4 +607,53 @@ t('справочник типов инструмента, магазин 24 я�
   assert(v2.opIssues[0].some(m => m.includes('Центровочное сверло не для сквозных отверстий')), JSON.stringify(v2.opIssues[0]));
 });
 
+t('fixture: подкладки — зоны в плане (x, y, w, d), высота и мусор не влияют', () => {
+  /* по умолчанию подкладок нет, но флаг «на подкладках» и зазор есть */
+  const e = M.emptyState();
+  assert.deepStrictEqual(e.fixture.parallels, []);
+  assert.strictEqual(e.fixture.onParallels, true);
+  /* нормализация и сохранение только нужных полей */
+  const raw = { stock: { x: 100, y: 60, z: 12 }, origin: { xy: 'bl', z: 'top' }, wcs: 'G54',
+    fixture: { onParallels: true, parallelH: 8, parallels: [
+      { x: 10, y: '5', w: 40, d: 12, h: 99, zTop: 3 },
+      { x: 50, y: 50, w: -5, d: 0.01 }
+    ], clamps: [] } };
+  const n = M.normalize(raw);
+  assert.strictEqual(n.fixture.parallels.length, 2);
+  assert.deepStrictEqual(n.fixture.parallels[0], { x: 10, y: 5, w: 40, d: 12 });
+  assert(n.fixture.parallels[1].w > 0.05 && n.fixture.parallels[1].d > 0.05, 'некорректные размеры ограничиваются снизу');
+  /* старый JSON без parallels загружается */
+  const old = M.normalize({ stock: { x: 100, y: 60, z: 12 }, fixture: { onParallels: true, parallelH: 10, clamps: [] } });
+  assert.deepStrictEqual(old.fixture.parallels, []);
+});
+
+t('снятие торцеванием: верх для проверок и источников отверстий зависит от порядка операций', () => {
+  const s = M.emptyState();
+  s.stock = M.newStock('box');
+  s.origin = { xy: 'bl', z: 'top' }; s.wcs = 'G54';
+  s.stock.holes = [{ x: 30, y: 30, d: 8, depth: 10, through: false, steps: [{ d: 16, depth: 2 }, { d: 12, depth: 5 }] }];
+  s.ops = [M.normalizeOp({ type: 'face', depth: 2, toolId: 'face-63-eap' })];
+  const raw = M.normalize(s);
+  const g = M.geom(raw);
+  /* до торцевания верхний Ø16 доступен на 2 мм */
+  const before = M.holeSourceInfo(raw, { kind: 'stock', index: 0 }, g, 0);
+  assert.strictEqual(before.topD, 16);
+  assert.strictEqual(before.topAvail, 2);
+  /* верхняя ступень срезана: остаётся Ø12 на 3 мм */
+  const after = M.holeSourceInfo(raw, { kind: 'stock', index: 0 }, g, 1);
+  assert.strictEqual(after.topD, 12);
+  assert.strictEqual(after.topAvail, 3);
+  assert.strictEqual(after.avail, 8);
+  /* торцевание глубже верха отверстия: отверстие исчезает, а операция сверления уже не помещается */
+  raw.ops = [
+    M.normalizeOp({ type: 'face', depth: 11, toolId: 'face-63-eap' }),
+    M.normalizeOp({ type: 'hole', x: 70, y: 30, d: 8.5, depth: 5, through: false, toolId: 'drill-8.5' })
+  ];
+  const gone = M.holeSourceInfo(raw, { kind: 'stock', index: 0 }, g, 1);
+  assert.strictEqual(gone.found, false);
+  assert.strictEqual(gone.topAvail, 0);
+  const v = M.validate(raw);
+  assert(v.opIssues[1].some(m => m.includes('больше высоты заготовки 1') && m.includes('снятого слоя')), JSON.stringify(v.opIssues[1]));
+});
+
 console.log(ok + ' tests passed');
