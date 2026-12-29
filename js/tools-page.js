@@ -411,8 +411,8 @@
      тела вращения параллельно оси цилиндра, режущей частью наружу. */
 
   let magSel = 0;
-  let magRot = 0;    /* целевой угол поворота кольца пазов (накапливается) */
-  let magShown = 0;  /* показанный угол при анимации */
+  let magRot = 180;    /* целевой угол поворота кольца пазов (накапливается); 180° — выбранный паз внизу */
+  let magShown = 180;  /* показанный угол при анимации */
   let magRaf = 0;
   let magDialog = null;   /* null | 'add' | 'edit' */
   let magMoveFrom = null; /* ячейка-источник в режиме «Переставить» */
@@ -641,9 +641,9 @@
     els.magBody.dataset.angle = magShown.toFixed(1);
   }
 
-  /* 0-й паз — вверху; при повороте кольца на -slot·15° выбранный паз встаёт на станцию смены. */
+  /* выбранный паз стоит на станции смены внизу: при повороте кольца на 180° − slot·15° его угол = 180°. */
   function targetAngle(slot){
-    const base = -slot * MAG_STEP;
+    const base = 180 - slot * MAG_STEP;
     return base + Math.round((magRot - base) / 360) * 360;
   }
 

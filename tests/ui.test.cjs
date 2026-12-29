@@ -1848,11 +1848,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const magAngle = () => evaluate('document.getElementById("magBody").dataset.angle');
     const magPocketT = k => evaluate(`document.querySelector("#magBody .mag-pockets [data-mg=\\"${k}\\"]").getAttribute("transform")`);
     const magT0 = await magPocketT(0);
-    assert.strictEqual(await magAngle(), '0.0');
+    assert.strictEqual(await magAngle(), '180.0');
     await click('#magNext'); await sleep(600);
     assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 2');
     const magT1 = await magPocketT(0);
-    assert(magT1 !== magT0 && (await magAngle()) === '-15.0', 'кольцо пазов должно повернуться вокруг оси цилиндра: ' + magT0 + ' -> ' + magT1 + ', угол ' + await magAngle());
+    assert(magT1 !== magT0 && (await magAngle()) === '165.0', 'кольцо пазов должно повернуться вокруг оси цилиндра: ' + magT0 + ' -> ' + magT1 + ', угол ' + await magAngle());
     assert.strictEqual(await evaluate('document.querySelector("#magDrum .mag-slot.selected").dataset.slot'), '1');
     assert.strictEqual(await evaluate('document.querySelector("#magBody .mag-sel").getAttribute("data-mgsel")'), '1', 'подсветка выбранного паза');
     await click('#magPrev'); await sleep(600);
@@ -1868,8 +1868,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.querySelectorAll("#magBody .mag-cyl").length'), 1, 'корпус цилиндра');
     assert.strictEqual(await evaluate('document.querySelectorAll("#magBody .mag-pockets [data-mg]").length'), 24, '24 паза на торце');
     assert.strictEqual(await evaluate('document.querySelectorAll("#magBody .mag-tools [data-mg]").length'), 0, 'на пустом магазине инструментов нет');
-    const magPos = await evaluate('(() => { const s = k => { const b = document.querySelector("#magDrum .mag-slot[data-slot=\\"" + k + "\\"]"); return { l: parseFloat(b.style.left), t: parseFloat(b.style.top) }; }; return { s0: s(0), s6: s(6), s12: s(12) }; })()');
-    assert(magPos.s0.t < 30 && magPos.s12.t > magPos.s0.t && magPos.s6.t < magPos.s12.t, 'паз 1 — сверху на станции смены, 7 справа, 13 снизу: ' + JSON.stringify(magPos));
+    const magPos = await evaluate('(() => { const s = k => { const b = document.querySelector("#magDrum .mag-slot[data-slot=\\"" + k + "\\"]"); return { l: parseFloat(b.style.left), t: parseFloat(b.style.top) }; }; return { s0: s(0), s6: s(6), s12: s(12), s18: s(18) }; })()');
+    assert(magPos.s0.t > 70 && magPos.s12.t < 30 && magPos.s6.l < 40 && magPos.s18.l > 60, 'паз 1 — снизу на станции смены, 7 слева, 13 сверху, 19 справа: ' + JSON.stringify(magPos));
 
     const magSelect = async slot => {
       await evaluate(`document.querySelector('#magDrum .mag-slot[data-slot="${slot}"]').click()`);
