@@ -405,7 +405,7 @@
     });
   }
 
-  /* ---------- магазин станка: цилиндр Ø300 × 120 в прямоугольной диметрии, 24 паза ----------
+  /* ---------- магазин станка: цилиндр Ø300 × 100 в прямоугольной диметрии, 24 паза ----------
      Торец цилиндра обращён к зрителю; ось X — 7°10′ к горизонту, вертикаль без искажения,
      глубина (ось цилиндра) — 41°25′ с коэффициентом 0.5 (ГОСТ 2.317). Инструменты —
      тела вращения параллельно оси цилиндра, режущей частью наружу. */
@@ -419,10 +419,12 @@
 
   const MG = {
     VBX: 150, VBY: 60, VBW: 600, VBH: 600,    /* видимая рамка viewBox (квадрат) */
-    R: 150, D: 120, FZ: 60,                   /* Ø300 × 120 */
+    R: 150, D: 100, FZ: 50,                   /* Ø300 × 100 (3:1) */
     AXX: 7.1667 * Math.PI / 180, AXY: 41.25 * Math.PI / 180,
     KD: 0.5, S: 1.35,
-    SLOT_R: 125, SLOT_A: 11, SLOT_RR: 3, SLOT_D: 15  /* 24 паза 22×22, R3, глубина 15, окружность Ø250 */
+    SLOT_R: 125, SLOT_A: 11, SLOT_RR: 3, SLOT_D: 15, /* 24 паза 22×22, R3, глубина 15, окружность Ø250 */
+    HOLE_R: 50,                               /* центральное отверстие Ø100 */
+    TOOL_SEAT: 2                              /* инструмент утоплен в паз на 2 мм */
   };
 
   function mgRaw(x, y, z){
@@ -526,7 +528,8 @@
     const d = dReal * MG_TOOL_K;
     const r = d / 2;
     const stick = Math.max(1, Number(info.stickout) || 50) * MG_TOOL_K;
-    const zb = -2, zt = stick;
+    const zb = -2 - MG.TOOL_SEAT;
+    const zt = Math.max(zb + 2, stick - MG.TOOL_SEAT);
     let s = '';
     if(kind === 'facemill'){
       /* хвостовик + чашка-цилиндр, в центре торца вырезан цилиндр (пластин в центре нет) */
@@ -597,8 +600,8 @@
     let s = `<g class="mag-cyl" transform="translate(${mgNum(c0[0])} ${mgNum(c0[1])})">` +
       `<path d="${mgPath(mgHull(front.concat(back)))}" fill="#4b0082" fill-opacity=".22" stroke="#5b21b6" stroke-width="3" stroke-linejoin="round"/>` +
       `<path d="${mgPath(front)}" fill="#4b0082" fill-opacity=".12" stroke="#6d28d9" stroke-width="3.2"/></g>`;
-    /* центральное отверстие Ø80 (радиус 40) в середине торца: видна внутренняя стенка и дальний проём */
-    const holeR = 40;
+    /* центральное отверстие Ø100 в середине торца: видна внутренняя стенка и дальний проём */
+    const holeR = MG.HOLE_R;
     const hFront = mgRing(holeR, 0, 96), hBack = mgRing(holeR, -MG.D, 96);
     const holeD = mgPath(hFront);
     s += `<g class="mag-hole" transform="translate(${mgNum(c0[0])} ${mgNum(c0[1])})">` +

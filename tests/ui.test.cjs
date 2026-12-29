@@ -1863,10 +1863,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }))'); await sleep(600);
     assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 1');
 
-    /* геометрия: цилиндр Ø300 × 120 в прямоугольной диметрии, торец к зрителю, 24 паза 22×22 */
+    /* геометрия: цилиндр Ø300 × 100 в прямоугольной диметрии, торец к зрителю, отверстие Ø100, 24 паза 22×22 */
     assert.strictEqual(await evaluate('document.querySelector("#magBody svg").getAttribute("viewBox")'), '150 60 600 600');
     assert.strictEqual(await evaluate('document.querySelectorAll("#magBody .mag-cyl").length'), 1, 'корпус цилиндра');
-    assert.strictEqual(await evaluate('document.querySelectorAll("#magBody .mag-hole").length'), 1, 'центральное отверстие Ø80 в середине торца');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#magBody .mag-hole").length'), 1, 'центральное отверстие Ø100 в середине торца');
     assert.strictEqual(await evaluate('document.querySelectorAll("#magBody .mag-pockets [data-mg]").length'), 24, '24 паза на торце');
     assert.strictEqual(await evaluate('document.querySelectorAll("#magBody .mag-tools [data-mg]").length'), 0, 'на пустом магазине инструментов нет');
     const magPos = await evaluate('(() => { const s = k => { const b = document.querySelector("#magDrum .mag-slot[data-slot=\\"" + k + "\\"]"); return { l: parseFloat(b.style.left), t: parseFloat(b.style.top) }; }; return { s0: s(0), s6: s(6), s12: s(12), s18: s(18) }; })()');
