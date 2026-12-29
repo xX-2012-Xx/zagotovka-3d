@@ -1746,10 +1746,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await hidden('#cardLibrary'), false);
     assert.strictEqual(await hidden('#cardMagazine'), false);
     const groups = await evaluate('[...document.querySelectorAll("#ntGroups .nt-chip")].map(b => b.textContent)');
-    assert.deepStrictEqual(groups, ['Фреза', 'Сверло', 'Метчик', 'Резьбофреза']);
+    assert.deepStrictEqual(groups, ['Метчик', 'Сверло', 'Фреза', 'Резьбофреза']);
+    /* по умолчанию открыт первый тип — метчик; подтипы: машинный, спиральная канавка */
+    const tapSubs0 = await evaluate('[...document.querySelectorAll("#ntSubtypes .nt-chip")].map(b => b.textContent)');
+    assert.deepStrictEqual(tapSubs0, ['Машинный', 'Машинный, спиральная канавка']);
+    assert((await text('#ntInfo')).includes('Метчик · Машинный'), await text('#ntInfo'));
+    assert.strictEqual(await evaluate('document.getElementById("ntD").value'), '6');
+    assert.strictEqual(await evaluate('document.getElementById("ntPitch").value'), '1');
+    /* фреза: порядок подтипов — концевая (монолитная, корпусная), фасочная, торцевая */
+    await evaluate('document.querySelector("#ntGroups [data-ntgroup=\\"mill\\"]").click()'); await sleep(80);
     const subs = await evaluate('[...document.querySelectorAll("#ntSubtypes .nt-chip")].map(b => b.textContent)');
-    assert(subs.includes('Концевая монолитная') && subs.includes('Концевая корпусная') &&
-      subs.includes('Торцевая корпусная') && subs.includes('Фасочная 90°'), subs.join(','));
+    assert.deepStrictEqual(subs, ['Концевая монолитная', 'Концевая корпусная', 'Фасочная 90°', 'Торцевая корпусная']);
     let info = await text('#ntInfo');
     assert(info.includes('Концевая монолитная') && info.includes('Твёрдый сплав') && info.includes('Совместимые операции'), info);
     /* общие характеристики подставлены в поля */

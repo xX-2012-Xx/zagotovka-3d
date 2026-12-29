@@ -34,8 +34,9 @@
   const MAG_STEP = 360 / MAG_SLOTS;
 
   let state = null;
-  let catalogGroup = 'mill';
-  let catalogSubtype = 'mill-end-solid';
+  /* каталог открывается на первом типе из справочника: 1 Метчик → 2 Сверло → 3 Фреза → 4 Резьбофреза */
+  let catalogGroup = T.TOOL_GROUPS[0] ? T.TOOL_GROUPS[0].id : 'tap';
+  let catalogSubtype = ((T.TOOL_TYPES.find(x => x.group === catalogGroup) || T.TOOL_TYPES[0] || {}).id) || '';
   let catalogInitialized = false;
 
   /* ---------- состояние (общее с app.html через localStorage) ---------- */

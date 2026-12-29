@@ -162,48 +162,28 @@
      Не отдельные позиции склада, а общие типы и подтипы: конкретный диаметр,
      зубья, вылет и державку оператор задаёт при создании инструмента. */
   const TOOL_GROUPS = [
-    { id:'mill',       label:'Фреза' },
-    { id:'drill',      label:'Сверло' },
     { id:'tap',        label:'Метчик' },
+    { id:'drill',      label:'Сверло' },
+    { id:'mill',       label:'Фреза' },
     { id:'threadmill', label:'Резьбофреза' }
   ];
 
   const TOOL_TYPES = [
     {
-      id:'mill-end-solid', group:'mill', label:'Концевая монолитная', kind:'endmill',
-      source:'Склад (приёмка)', material:'Твёрдый сплав (монолитная)',
-      note:'Карманы, пазы, уступы, фаски и внутренние ступени. Малые диаметры от Ø3. Зубья — z фрезы; R угла — скругление режущих кромок (R = D/2 — сферическая).',
-      fields:['d','flutes','rc','stickout','holderD','holderLen'],
-      defaults:{ d:10, flutes:4, rc:0.5, stickout:60, holderD:42, holderLen:50 },
-      fieldLabels:{ rc:'R угла (скругление кромки), мм' },
-      ops:['pocket','slot','face','chamfer_outer','chamfer_hole','step']
+      id:'tap-machine', group:'tap', label:'Машинный', kind:'tap',
+      source:'Склад (приёмка, TOTIME TAJ)', material:'HSS-E',
+      note:'Резьба метчиком в патроне с осевой компенсацией; шаг резьбы задаётся вручную (M4–M14).',
+      fields:['d','pitch','stickout','holderD','holderLen'],
+      defaults:{ d:6, pitch:1.0, stickout:55, holderD:45, holderLen:65 },
+      ops:['thread']
     },
     {
-      id:'mill-end-index', group:'mill', label:'Концевая корпусная', kind:'endmill',
-      source:'Склад (приёмка, EAP300R)', material:'Корпус со сменными пластинами APMT',
-      note:'Концевая фреза со сменными пластинами; «зубья» — число пластин (обычно 2), R угла — радиус при вершине пластины.',
-      fields:['d','flutes','rc','stickout','holderD','holderLen'],
-      defaults:{ d:16, flutes:2, rc:0.8, stickout:63, holderD:42, holderLen:50 },
-      fieldLabels:{ rc:'R пластины при вершине, мм' },
-      ops:['pocket','slot','face','chamfer_outer','chamfer_hole','step']
-    },
-    {
-      id:'mill-face-index', group:'mill', label:'Торцевая корпусная', kind:'facemill',
-      source:'Склад (приёмка, EAP400R/TSE45)', material:'Корпус со сменными пластинами APMT/SEKT',
-      note:'Торцевание верхней грани; «зубья» — число пластин, R угла — радиус при вершине пластины.',
-      fields:['d','flutes','rc','stickout','holderD','holderLen'],
-      defaults:{ d:63, flutes:4, rc:0.8, stickout:40, holderD:50, holderLen:60 },
-      fieldLabels:{ rc:'R пластины при вершине, мм' },
-      ops:['face']
-    },
-    {
-      id:'mill-chamfer-90', group:'mill', label:'Фасочная 90°', kind:'chamfer',
-      source:'Типовая (в актах не закреплена)', material:'Твёрдый сплав',
-      note:'Фаски по верхней кромке отверстий и наружному контуру. Угол — включённый угол конуса (90° — типовая; бывают 60°/82°/100°/120°); Ø — наибольший диаметр фрезы. В комплекте по акту фасочных фрез нет — проверьте наличие.',
-      fields:['d','flutes','angle','stickout','holderD','holderLen'],
-      defaults:{ d:10, flutes:2, angle:90, stickout:55, holderD:42, holderLen:50 },
-      fieldLabels:{ angle:'Угол фаски (включённый), °' },
-      ops:['chamfer_outer','chamfer_hole']
+      id:'tap-spiral', group:'tap', label:'Машинный, спиральная канавка', kind:'tap',
+      source:'Склад (позиция вне актов)', material:'HSS-E / TiN',
+      note:'Для глухих отверстий: стружка отводится вверх по канавкам; проверьте наличие на складе.',
+      fields:['d','pitch','stickout','holderD','holderLen'],
+      defaults:{ d:8, pitch:1.25, stickout:55, holderD:45, holderLen:65 },
+      ops:['thread']
     },
     {
       id:'drill-solid', group:'drill', label:'Монолитное', kind:'drill',
@@ -233,20 +213,40 @@
       ops:['hole'], flags:{ center:true }
     },
     {
-      id:'tap-machine', group:'tap', label:'Машинный', kind:'tap',
-      source:'Склад (приёмка, TOTIME TAJ)', material:'HSS-E',
-      note:'Резьба метчиком в патроне с осевой компенсацией; шаг резьбы задаётся вручную (M4–M14).',
-      fields:['d','pitch','stickout','holderD','holderLen'],
-      defaults:{ d:6, pitch:1.0, stickout:55, holderD:45, holderLen:65 },
-      ops:['thread']
+      id:'mill-end-solid', group:'mill', label:'Концевая монолитная', kind:'endmill',
+      source:'Склад (приёмка)', material:'Твёрдый сплав (монолитная)',
+      note:'Карманы, пазы, уступы, фаски и внутренние ступени. Малые диаметры от Ø3. Зубья — z фрезы; R угла — скругление режущих кромок (R = D/2 — сферическая).',
+      fields:['d','flutes','rc','stickout','holderD','holderLen'],
+      defaults:{ d:10, flutes:4, rc:0.5, stickout:60, holderD:42, holderLen:50 },
+      fieldLabels:{ rc:'R угла (скругление кромки), мм' },
+      ops:['pocket','slot','face','chamfer_outer','chamfer_hole','step']
     },
     {
-      id:'tap-spiral', group:'tap', label:'Машинный, спиральная канавка', kind:'tap',
-      source:'Склад (позиция вне актов)', material:'HSS-E / TiN',
-      note:'Для глухих отверстий: стружка отводится вверх по канавкам; проверьте наличие на складе.',
-      fields:['d','pitch','stickout','holderD','holderLen'],
-      defaults:{ d:8, pitch:1.25, stickout:55, holderD:45, holderLen:65 },
-      ops:['thread']
+      id:'mill-end-index', group:'mill', label:'Концевая корпусная', kind:'endmill',
+      source:'Склад (приёмка, EAP300R)', material:'Корпус со сменными пластинами APMT',
+      note:'Концевая фреза со сменными пластинами; «зубья» — число пластин (обычно 2), R угла — радиус при вершине пластины.',
+      fields:['d','flutes','rc','stickout','holderD','holderLen'],
+      defaults:{ d:16, flutes:2, rc:0.8, stickout:63, holderD:42, holderLen:50 },
+      fieldLabels:{ rc:'R пластины при вершине, мм' },
+      ops:['pocket','slot','face','chamfer_outer','chamfer_hole','step']
+    },
+    {
+      id:'mill-chamfer-90', group:'mill', label:'Фасочная 90°', kind:'chamfer',
+      source:'Типовая (в актах не закреплена)', material:'Твёрдый сплав',
+      note:'Фаски по верхней кромке отверстий и наружному контуру. Угол — включённый угол конуса (90° — типовая; бывают 60°/82°/100°/120°); Ø — наибольший диаметр фрезы. В комплекте по акту фасочных фрез нет — проверьте наличие.',
+      fields:['d','flutes','angle','stickout','holderD','holderLen'],
+      defaults:{ d:10, flutes:2, angle:90, stickout:55, holderD:42, holderLen:50 },
+      fieldLabels:{ angle:'Угол фаски (включённый), °' },
+      ops:['chamfer_outer','chamfer_hole']
+    },
+    {
+      id:'mill-face-index', group:'mill', label:'Торцевая корпусная', kind:'facemill',
+      source:'Склад (приёмка, EAP400R/TSE45)', material:'Корпус со сменными пластинами APMT/SEKT',
+      note:'Торцевание верхней грани; «зубья» — число пластин, R угла — радиус при вершине пластины.',
+      fields:['d','flutes','rc','stickout','holderD','holderLen'],
+      defaults:{ d:63, flutes:4, rc:0.8, stickout:40, holderD:50, holderLen:60 },
+      fieldLabels:{ rc:'R пластины при вершине, мм' },
+      ops:['face']
     },
     {
       id:'threadmill-solid', group:'threadmill', label:'Твердосплавная', kind:'threadmill',
