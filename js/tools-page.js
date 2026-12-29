@@ -597,6 +597,18 @@
     let s = `<g class="mag-cyl" transform="translate(${mgNum(c0[0])} ${mgNum(c0[1])})">` +
       `<path d="${mgPath(mgHull(front.concat(back)))}" fill="#4b0082" fill-opacity=".22" stroke="#5b21b6" stroke-width="3" stroke-linejoin="round"/>` +
       `<path d="${mgPath(front)}" fill="#4b0082" fill-opacity=".12" stroke="#6d28d9" stroke-width="3.2"/></g>`;
+    /* центральное отверстие Ø80 (радиус 40) в середине торца: видна внутренняя стенка и дальний проём */
+    const holeR = 40;
+    const hFront = mgRing(holeR, 0, 96), hBack = mgRing(holeR, -MG.D, 96);
+    const holeD = mgPath(hFront);
+    s += `<g class="mag-hole" transform="translate(${mgNum(c0[0])} ${mgNum(c0[1])})">` +
+      `<defs><clipPath id="mgHoleClip"><path d="${holeD}"/></clipPath></defs>` +
+      `<path d="${holeD}" fill="#03040c"/>` +
+      `<g clip-path="url(#mgHoleClip)">` +
+      `<path d="${mgPath(mgHull(hFront.concat(hBack)))}" fill="#1b1250"/>` +
+      `<path d="${mgPath(hBack)}" fill="#03040c" stroke="#6d28d9" stroke-opacity=".55" stroke-width="1.2"/>` +
+      `</g>` +
+      `<path d="${holeD}" fill="none" stroke="#6d28d9" stroke-width="3"/></g>`;
     s += `<g class="mag-pockets">`;
     for(let k = 0; k < MAG_SLOTS; k++){
       s += `<g data-mg="${k}" transform="translate(${mgNum(centers[k][0])} ${mgNum(centers[k][1])})">${mgPocketSvg(k)}</g>`;
