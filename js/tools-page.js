@@ -519,10 +519,14 @@
   function mgToolSvg(info, uid){
     const kind = info.kind || 'endmill';
     const col = T.kindAccent(kind);
-    const d = Math.max(0.1, Number(info.d) || 10);
+    /* в магазине инструменты рисуются в половину реального размера (Ø63 — как Ø31.5),
+       чтобы помещались в паз и большие фрезы не перекрывали соседние ячейки */
+    const MG_TOOL_K = 0.5;
+    const dReal = Math.max(0.1, Number(info.d) || 10);
+    const d = dReal * MG_TOOL_K;
     const r = d / 2;
-    const stick = Math.max(1, Number(info.stickout) || 50);
-    const zb = -4, zt = stick;
+    const stick = Math.max(1, Number(info.stickout) || 50) * MG_TOOL_K;
+    const zb = -2, zt = stick;
     let s = '';
     if(kind === 'facemill'){
       /* хвостовик + чашка-цилиндр, в центре торца вырезан цилиндр (пластин в центре нет) */
@@ -563,7 +567,7 @@
         const z = zb + (zt - coneH - zb) * (0.35 + i * 0.12);
         s += `<path d="${mgPath(mgRing(r, z))}" fill="none" stroke="${col}" stroke-opacity=".45" stroke-width="1"/>`;
       }
-    } else if(kind === 'endmill' && Number(info.rc) >= r - 1e-6){
+    } else if(kind === 'endmill' && Number(info.rc) >= dReal / 2 - 1e-6){
       /* сферическая концевая: цилиндр + полусфера на кончике */
       s += mgCyl(r, zb, zt - r, col);
       s += mgSolid(mgPath(mgRing(r, zt - r)), col, true, 1.6);

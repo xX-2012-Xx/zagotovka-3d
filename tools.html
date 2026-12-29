@@ -132,14 +132,26 @@
         </div>
 
         <div class="mag-carousel" aria-label="Визуальный магазин станка">
-          <button class="mag-rotate" id="magPrev" type="button" title="Предыдущая ячейка (стрелка ←)" aria-label="Предыдущая ячейка">◀</button>
           <div class="mag-viewport" id="magViewport">
             <div class="mag-scene">
               <div class="mag-canvas" id="magBody" aria-hidden="true"></div>
               <div class="mag-orbit" id="magDrum" role="group" aria-label="Магазин станка, 24 ячейки"></div>
             </div>
           </div>
-          <button class="mag-rotate" id="magNext" type="button" title="Следующая ячейка (стрелка →)" aria-label="Следующая ячейка">▶</button>
+          <div class="mag-nav">
+            <button class="mag-rotate" id="magPrev" type="button" title="Предыдущая ячейка (стрелка ←)" aria-label="Предыдущая ячейка">
+              <svg viewBox="0 0 120 100" aria-hidden="true">
+                <defs><linearGradient id="magAgL" x1="0" y1="0" x2=".2" y2="1"><stop class="ag1" offset="0"/><stop class="ag2" offset=".45"/><stop class="ag3" offset="1"/></linearGradient></defs>
+                <path fill="url(#magAgL)" d="M6 62 L44 32 L37 54 C62 50 86 36 112 8 C86 44 64 62 37 74 L44 92 Z"/>
+              </svg>
+            </button>
+            <button class="mag-rotate" id="magNext" type="button" title="Следующая ячейка (стрелка →)" aria-label="Следующая ячейка">
+              <svg viewBox="0 0 120 100" aria-hidden="true">
+                <defs><linearGradient id="magAgR" x1="0" y1="0" x2=".2" y2="1"><stop class="ag1" offset="0"/><stop class="ag2" offset=".45"/><stop class="ag3" offset="1"/></linearGradient></defs>
+                <path fill="url(#magAgR)" transform="rotate(180 60 50)" d="M6 62 L44 32 L37 54 C62 50 86 36 112 8 C86 44 64 62 37 74 L44 92 Z"/>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div class="mag-under">
@@ -160,7 +172,7 @@
             <div id="magUnplaced"></div>
           </div>
         </div>
-        <div class="tune-hint">Цилиндр Ø300 × 120 в прямоугольной диметрии, 24 паза 22×22 на окружности Ø250. Кликните по пазу или переключайте ячейки кнопками ◀ ▶ и стрелками; выбранная ячейка подсвечена золотым и стоит на станции смены. Инструменты показаны телами вращения параллельно оси цилиндра, в реальных пропорциях по Ø и вылету.</div>
+        <div class="tune-hint">Цилиндр Ø300 × 120 в прямоугольной диметрии, 24 паза 22×22 на окружности Ø250. Кликните по пазу или переключайте ячейки стрелками под цилиндром и клавишами ← →; выбранная ячейка подсвечена золотым и стоит на станции смены. Инструменты показаны телами вращения параллельно оси цилиндра в половинном масштабе к реальным размерам (Ø63 — как Ø31.5), чтобы помещались в паз.</div>
       </section>
 
     </div>
