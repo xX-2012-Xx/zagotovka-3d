@@ -1845,12 +1845,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await gotoTools();
     assert.strictEqual(await evaluate('document.querySelectorAll("#magDrum .mag-slot").length'), 24);
     assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 1');
-    const drumT0 = await evaluate('document.getElementById("magDrum").style.transform');
+    const magAngle = () => evaluate('document.getElementById("magBody").dataset.angle');
+    const magPocketT = k => evaluate(`document.querySelector("#magBody .mag-pockets [data-mg=\\"${k}\\"]").getAttribute("transform")`);
+    const magT0 = await magPocketT(0);
+    assert.strictEqual(await magAngle(), '0.0');
     await click('#magNext'); await sleep(600);
     assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 2');
-    let drumT = await evaluate('document.getElementById("magDrum").style.transform');
-    assert(drumT !== drumT0 && /rotateZ\(/.test(drumT), 'барабан должен повернуться: ' + drumT0 + ' -> ' + drumT);
+    const magT1 = await magPocketT(0);
+    assert(magT1 !== magT0 && (await magAngle()) === '-15.0', 'кольцо пазов должно повернуться вокруг оси цилиндра: ' + magT0 + ' -> ' + magT1 + ', угол ' + await magAngle());
     assert.strictEqual(await evaluate('document.querySelector("#magDrum .mag-slot.selected").dataset.slot'), '1');
+    assert.strictEqual(await evaluate('document.querySelector("#magBody .mag-sel").getAttribute("data-mgsel")'), '1', 'подсветка выбранного паза');
     await click('#magPrev'); await sleep(600);
     assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 1');
     /* стрелки клавиатуры тоже вращают магазин */
@@ -1859,40 +1863,132 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }))'); await sleep(600);
     assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 1');
 
-    /* ячейка 1 → инструмент T10 (mill-8); номер T и ячейка независимы */
-    await evaluate('document.querySelector("#magDrum .mag-slot[data-slot=\\"0\\"]").click()'); await sleep(150);
-    await setVal('magToolSelect', 'cat:mill-8', 'change'); await sleep(150);
+    /* геометрия: цилиндр Ø300 × 120 в прямоугольной диметрии, торец к зрителю, 24 паза 22×22 */
+    assert.strictEqual(await evaluate('document.querySelector("#magBody svg").getAttribute("viewBox")'), '150 60 600 600');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#magBody .mag-cyl").length'), 1, 'корпус цилиндра');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#magBody .mag-pockets [data-mg]").length'), 24, '24 паза на торце');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#magBody .mag-tools [data-mg]").length'), 0, 'на пустом магазине инструментов нет');
+    const magPos = await evaluate('(() => { const s = k => { const b = document.querySelector("#magDrum .mag-slot[data-slot=\\"" + k + "\\"]"); return { l: parseFloat(b.style.left), t: parseFloat(b.style.top) }; }; return { s0: s(0), s6: s(6), s12: s(12) }; })()');
+    assert(magPos.s0.t < 30 && magPos.s12.t > magPos.s0.t && magPos.s6.t < magPos.s12.t, 'паз 1 — сверху на станции смены, 7 справа, 13 снизу: ' + JSON.stringify(magPos));
+
+    const magSelect = async slot => {
+      await evaluate(`document.querySelector('#magDrum .mag-slot[data-slot="${slot}"]').click()`);
+      await sleep(80);
+    };
+    const magPick = async (slot, key) => {
+      await magSelect(slot);
+      assert.strictEqual(await evaluate('document.getElementById("magAddTool") !== null'), true, 'у пустой ячейки должна быть кнопка «Добавить инструмент»');
+      await click('#magAddTool'); await sleep(80);
+      assert.strictEqual(await hidden('#magPicker'), false, 'список инструментов открыт');
+      await evaluate(`document.querySelector('#magPicker [data-magpick="${key}"]').click()`);
+      await sleep(160);
+    };
+
+    /* ячейка 1 → кнопка «Добавить инструмент» → список → T10 (mill-8); номер T и ячейка независимы */
+    await magPick(0, 'cat:mill-8');
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
     assert.strictEqual(st.magazine[0], 'cat:mill-8');
+    assert.strictEqual(await evaluate('document.querySelector("#magBody .mag-tools [data-mg=\\"0\\"]").getAttribute("data-kind")'), 'endmill', 'инструмент нарисован телом вращения в пазу');
+    assert.strictEqual(await evaluate('document.getElementById("magAddTool") === null'), true, 'у занятой ячейки нет кнопки «Добавить»');
+    assert.strictEqual(await evaluate('document.getElementById("magEditTool") !== null && document.getElementById("magMoveTool") !== null'), true, 'у занятой ячейки — «Изменить инструмент» и «Переставить»');
+    assert.strictEqual(await hidden('#magPicker'), true);
     assert((await text('#magDrum .mag-slot[data-slot="0"]')).includes('T10'));
     assert((await text('#magDrum .mag-slot[data-slot="0"]')).includes('Концевая фреза Ø8'));
     /* пока сверло T1 не в магазине — на странице обработки предупреждение */
     await gotoApp();
     assert((await warn()).includes('Инструмент T1') && (await warn()).includes('не назначен в ячейку магазина'), await warn());
-    /* ячейка 5 → сверло T1 */
+    /* ячейка 5 → сверло T1; в списке есть группы «В программе» и «Каталог VMC1160» */
     await gotoTools();
-    await evaluate('document.querySelector("#magDrum .mag-slot[data-slot=\\"4\\"]").click()'); await sleep(150);
-    await setVal('magToolSelect', 'cat:drill-8.5', 'change'); await sleep(150);
+    await magSelect(4);
+    await click('#magAddTool'); await sleep(80);
+    const pickGroups = await evaluate('[...document.querySelectorAll("#magPicker .mag-pick-group")].map(e => e.textContent)');
+    assert(pickGroups.includes('В программе') && pickGroups.includes('Каталог VMC1160'), pickGroups.join(','));
+    await evaluate('document.querySelector("#magPicker [data-magpick=\\"cat:drill-8.5\\"]").click()'); await sleep(160);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
     assert.strictEqual(st.magazine[4], 'cat:drill-8.5');
     assert((await text('#magDrum .mag-slot[data-slot="4"]')).includes('T1'));
     await gotoApp();
     assert(await warnHidden(), 'после размещения обоих инструментов предупреждений нет: ' + await warn());
-    /* перенос инструмента в другую ячейку освобождает старую: ячейка 3 (slot 2) */
+
+    /* «Переставить»: ячейка 5 → свободная ячейка 3, затем обратно */
     await gotoTools();
-    await evaluate('document.querySelector("#magDrum .mag-slot[data-slot=\\"2\\"]").click()'); await sleep(150);
-    await setVal('magToolSelect', 'cat:mill-8', 'change'); await sleep(150);
+    await magSelect(4);
+    await click('#magMoveTool'); await sleep(80);
+    assert.strictEqual(await evaluate('document.getElementById("magMoveCancel") !== null && document.getElementById("magActions").textContent.includes("Переставить")'), true, 'режим перестановки');
+    await evaluate('document.querySelector("#magDrum .mag-slot[data-slot=\\"2\\"]").click()'); await sleep(160);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
-    assert.strictEqual(st.magazine[2], 'cat:mill-8');
-    assert.strictEqual(st.magazine[0], null);
-    /* возвращаем в ячейку 1 — через быстрый переход по номеру ячейки */
-    await setVal('magJump', '0', 'change'); await sleep(600);
-    assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 1');
-    await setVal('magToolSelect', 'cat:mill-8', 'change'); await sleep(150);
+    assert.strictEqual(st.magazine[2], 'cat:drill-8.5');
+    assert.strictEqual(st.magazine[4], null);
+    assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 3');
+    await click('#magMoveTool'); await sleep(60);
+    await evaluate('document.querySelector("#magDrum .mag-slot[data-slot=\\"4\\"]").click()'); await sleep(160);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
-    assert.strictEqual(st.magazine[0], 'cat:mill-8');
+    assert.strictEqual(st.magazine[4], 'cat:drill-8.5');
     assert.strictEqual(st.magazine[2], null);
+
+    /* «Переставить» на занятую ячейку: предупреждение, отмена — без изменений, подтверждение — обмен местами */
+    await magSelect(0); /* mill-8 */
+    await click('#magMoveTool'); await sleep(60);
+    let sw = await evaluate(`(() => {
+      const orig = window.confirm; let msg = null;
+      window.confirm = m => { msg = m; return false; };
+      try { document.querySelector('#magDrum .mag-slot[data-slot="4"]').click(); } finally { window.confirm = orig; }
+      const s = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
+      return { msg, s0: s.magazine[0], s4: s.magazine[4], move: document.getElementById('magMoveCancel') !== null };
+    })()`);
+    assert(sw.msg && sw.msg.includes('Ячейка 5 занята') && sw.msg.includes('Поменять инструменты местами'), JSON.stringify(sw));
+    assert.strictEqual(sw.s0, 'cat:mill-8');
+    assert.strictEqual(sw.s4, 'cat:drill-8.5');
+    assert.strictEqual(sw.move, true, 'после отмены режим перестановки остаётся');
+    sw = await evaluate(`(() => {
+      const orig = window.confirm; window.confirm = () => true;
+      try { document.querySelector('#magDrum .mag-slot[data-slot="4"]').click(); } finally { window.confirm = orig; }
+      const s = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
+      return { s0: s.magazine[0], s4: s.magazine[4], label: document.getElementById('magSlotLabel').textContent };
+    })()`);
+    assert.strictEqual(sw.s0, 'cat:drill-8.5');
+    assert.strictEqual(sw.s4, 'cat:mill-8');
+    assert.strictEqual(sw.label, 'Ячейка 5');
+    /* возвращаем местами: выбранная ячейка 5 (mill-8) → переставить → ячейка 1 → подтвердить */
+    await click('#magMoveTool'); await sleep(60);
+    sw = await evaluate(`(() => {
+      const orig = window.confirm; window.confirm = () => true;
+      try { document.querySelector('#magDrum .mag-slot[data-slot="0"]').click(); } finally { window.confirm = orig; }
+      const s = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
+      return { s0: s.magazine[0], s4: s.magazine[4] };
+    })()`);
+    assert.strictEqual(sw.s0, 'cat:mill-8');
+    assert.strictEqual(sw.s4, 'cat:drill-8.5');
+
+    /* «Изменить инструмент»: ячейка 3 — добавляем метчик, меняем параметры (каталог → своя копия) и удаляем из ячейки */
+    await magPick(2, 'cat:tap-m6');
+    await click('#magEditTool'); await sleep(80);
+    assert.strictEqual(await hidden('#magEditor'), false);
+    assert.strictEqual(await evaluate('document.getElementById("mePitch").value'), '1');
+    await setVal('meName', 'Метчик M6 изменённый', 'input');
+    await setVal('mePitch', '1.25', 'input');
+    await click('#meSave'); await sleep(160);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert(st.magazine[2] && st.magazine[2].startsWith('lib:'), 'каталожный инструмент после правки стал своей копией: ' + st.magazine[2]);
+    const editedId = st.magazine[2].slice(4);
+    const editedTool = (st.tools || []).find(t => t.id === editedId);
+    assert(editedTool && editedTool.kind === 'tap' && editedTool.pitch === 1.25 && editedTool.name === 'Метчик M6 изменённый', JSON.stringify(editedTool));
+    assert((await text('#magPreview')).includes('шаг 1.25'), await text('#magPreview'));
+    assert.strictEqual(await hidden('#magEditor'), true);
+    /* удалить из ячейки: ячейка свободна, инструмент остаётся в библиотеке */
+    await click('#magEditTool'); await sleep(80);
+    await click('#meRemove'); await sleep(160);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.magazine[2], null);
+    assert((st.tools || []).some(t => t.id === editedId), 'инструмент остался в «Моих инструментах»');
+    assert.strictEqual(await evaluate('document.getElementById("magAddTool") !== null'), true);
     assert((await text('#magTopSum')).includes('2 из 24'), await text('#magTopSum'));
+    /* в списке добавления теперь есть группа «Мои инструменты» с отредактированным метчиком */
+    await click('#magAddTool'); await sleep(80);
+    const pickGroups2 = await evaluate('[...document.querySelectorAll("#magPicker .mag-pick-group")].map(e => e.textContent)');
+    assert(pickGroups2.includes('Мои инструменты'), pickGroups2.join(','));
+    assert((await text('#magPicker')).includes('Метчик M6 изменённый'), 'своя копия доступна в списке');
+    await click('#magPickClose'); await sleep(60);
     await gotoApp();
     assert((await text('#toolsMagSum')).includes('2/24'), await text('#toolsMagSum'));
 

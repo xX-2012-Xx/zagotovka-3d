@@ -31,7 +31,7 @@
         <h2><span class="step-no">1</span>Каталог типов</h2>
         <span class="acc-sum" id="catalogSum">4 типа · 10 подтипов</span>
       </div>
-      <div class="note" style="margin-top:0">Выберите тип инструмента, затем подтип из справочника склада. Ниже — общие характеристики типа; диаметр, зубья, вылет и державку задайте под свою задачу и добавьте инструмент в «Мои инструменты».</div>
+      <div class="note" style="margin-top:0">Выберите тип и подтип, проверьте параметры и добавьте инструмент в библиотеку.</div>
       <div class="subhead" style="margin-top:10px"><span>Тип инструмента</span></div>
       <div class="nt-groups" id="ntGroups" role="group" aria-label="Тип инструмента"></div>
       <div class="subhead"><span>Подтип</span></div>
@@ -52,11 +52,16 @@
           <div class="fld" data-nt="angle"><label data-ntl="angle">Угол фаски, °</label><input id="ntAngle" type="number" min="20" max="160" step="1" aria-label="Угол фаски"></div>
           <div class="fld" data-nt="tipAngle"><label data-ntl="tipAngle">Угол при вершине, °</label><input id="ntTipAngle" type="number" min="20" max="180" step="1" aria-label="Угол при вершине"></div>
           <div class="fld" data-nt="tipR"><label data-ntl="tipR">Радиус при вершине, мм</label><input id="ntTipR" type="number" min="0" step="0.05" aria-label="Радиус при вершине"></div>
-          <div class="fld"><label>Вылет, мм</label><input id="ntStick" type="number" min="1" step="5" aria-label="Вылет из державки"></div>
-          <div class="fld"><label>Ø державки, мм</label><input id="ntHd" type="number" min="0.1" step="1" aria-label="Диаметр державки"></div>
-          <div class="fld"><label>Длина державки, мм</label><input id="ntHl" type="number" min="0" step="5" aria-label="Длина державки"></div>
-          <div class="fld"><label>Код / артикул (необязательно)</label><input id="ntCode" type="text" maxlength="60" aria-label="Код или артикул инструмента"></div>
         </div>
+        <details class="adv-params">
+          <summary>Вылет, державка и код <span class="note" style="margin:0">— уже заполнено по умолчанию</span></summary>
+          <div class="grid2">
+            <div class="fld"><label>Вылет, мм</label><input id="ntStick" type="number" min="1" step="5" aria-label="Вылет из державки"></div>
+            <div class="fld"><label>Ø державки, мм</label><input id="ntHd" type="number" min="0.1" step="1" aria-label="Диаметр державки"></div>
+            <div class="fld"><label>Длина державки, мм</label><input id="ntHl" type="number" min="0" step="5" aria-label="Длина державки"></div>
+            <div class="fld"><label>Код / артикул</label><input id="ntCode" type="text" maxlength="60" aria-label="Код или артикул инструмента"></div>
+          </div>
+        </details>
         <div class="cam-actions">
           <button class="mini primary" id="ntAdd" type="button">Добавить в библиотеку</button>
           <button class="mini" id="ntReset" type="button">Значения по типу</button>
@@ -70,7 +75,7 @@
         <h2><span class="step-no">2</span>Мои инструменты</h2>
         <button class="mini" id="addTool" type="button">+ Инструмент</button>
       </div>
-      <div class="note" style="margin-top:0">Свои инструменты общие для всех операций. Создать можно из «Каталога типов» или кнопкой «+ Инструмент»; параметры правятся прямо в карточке. Инструмент, созданный здесь, появится в списках выбора операций на странице обработки.</div>
+      <div class="note" style="margin-top:0">Свои инструменты для всех операций. Правка — в карточке; новые появятся в списках выбора на странице обработки.</div>
       <div class="subhead" style="margin-top:10px"><span>Библиотека</span><span class="note" id="librarySum" style="margin:0"></span></div>
       <div id="toolsOwn"></div>
       <div id="toolForm" class="toolform hidden">
@@ -90,15 +95,19 @@
           <div class="fld" data-tf="angle"><label>Угол фаски, °</label><input id="tfAngle" type="number" min="20" max="160" step="1" value="90" aria-label="Угол фаски"></div>
           <div class="fld" data-tf="tipAngle"><label>Угол при вершине, °</label><input id="tfTipAngle" type="number" min="20" max="180" step="1" value="118" aria-label="Угол при вершине"></div>
           <div class="fld" data-tf="tipR"><label>Радиус при вершине, мм</label><input id="tfTipR" type="number" min="0" step="0.05" value="0" aria-label="Радиус при вершине"></div>
-          <div class="fld"><label>Вылет, мм</label><input id="tfStick" type="number" min="1" step="5" value="60" aria-label="Вылет из державки"></div>
-          <div class="fld"><label>Ø державки, мм</label><input id="tfHd" type="number" min="0.1" step="1" value="42" aria-label="Диаметр державки"></div>
-          <div class="fld"><label>Длина державки, мм</label><input id="tfHl" type="number" min="0" step="5" value="50" aria-label="Длина державки"></div>
         </div>
+        <details class="adv-params">
+          <summary>Вылет и державка <span class="note" style="margin:0">— для проверки столкновений</span></summary>
+          <div class="grid2">
+            <div class="fld"><label>Вылет, мм</label><input id="tfStick" type="number" min="1" step="5" value="60" aria-label="Вылет из державки"></div>
+            <div class="fld"><label>Ø державки, мм</label><input id="tfHd" type="number" min="0.1" step="1" value="42" aria-label="Диаметр державки"></div>
+            <div class="fld"><label>Длина державки, мм</label><input id="tfHl" type="number" min="0" step="5" value="50" aria-label="Длина державки"></div>
+          </div>
+        </details>
         <div class="cam-actions">
           <button class="mini primary" id="tfAdd" type="button">Добавить в библиотеку</button>
           <button class="mini" id="tfCancel" type="button">Отмена</button>
         </div>
-        <div class="tune-hint">Вылет и державка — упрощённые, для проверки столкновений и показа инструмента при прогоне. Реальный вылет проверяйте на станке.</div>
       </div>
     </section>
 
@@ -111,7 +120,7 @@
         <div>
           <div class="tools-kicker">VMC1160 · Fanuc 0i-MF Plus · ATC на 24 инструмента</div>
           <h1>Каталог и магазин</h1>
-          <p class="note" style="margin-top:4px;max-width:620px">Справочник типов инструмента, своя библиотека и визуальный магазин станка. Всё, что вы создадите и разместите здесь, сохраняется в проекте и сразу доступно на странице обработки.</p>
+          <p class="note" style="margin-top:4px;max-width:620px">Каталог типов, своя библиотека и магазин станка. Всё сохраняется в проекте и доступно на странице обработки.</p>
         </div>
         <div class="tools-stat" id="toolsSummary">—</div>
       </div>
@@ -123,36 +132,35 @@
         </div>
 
         <div class="mag-carousel" aria-label="Визуальный магазин станка">
-          <button class="mag-rotate" id="magPrev" type="button" title="Повернуть магазин влево (стрелка ←)" aria-label="Повернуть магазин влево">◀</button>
+          <button class="mag-rotate" id="magPrev" type="button" title="Предыдущая ячейка (стрелка ←)" aria-label="Предыдущая ячейка">◀</button>
           <div class="mag-viewport" id="magViewport">
-            <div class="mag-halo" aria-hidden="true"></div>
-            <div class="mag-station" aria-hidden="true">▲ станция смены · передняя ячейка</div>
-            <div class="mag-drum" id="magDrum" role="group" aria-label="Магазин станка, 24 ячейки"></div>
+            <div class="mag-scene">
+              <div class="mag-canvas" id="magBody" aria-hidden="true"></div>
+              <div class="mag-orbit" id="magDrum" role="group" aria-label="Магазин станка, 24 ячейки"></div>
+            </div>
           </div>
-          <button class="mag-rotate" id="magNext" type="button" title="Повернуть магазин вправо (стрелка →)" aria-label="Повернуть магазин вправо">▶</button>
+          <button class="mag-rotate" id="magNext" type="button" title="Следующая ячейка (стрелка →)" aria-label="Следующая ячейка">▶</button>
         </div>
 
         <div class="mag-under">
           <div class="mag-counter"><b id="magSlotLabel">Ячейка 1</b><span>из 24 · на станции смены</span></div>
-          <label class="mag-jump"><span>Перейти к ячейке</span><select id="magJump" aria-label="Перейти к ячейке магазина"></select></label>
         </div>
 
         <div class="mag-bottom">
           <div class="mag-panel">
             <div class="subhead" style="margin-top:0;padding-top:0;border-top:0"><span id="magPanelTitle">Ячейка 1</span></div>
             <div id="magPreview" class="mag-preview"></div>
-            <div class="fld"><label>Инструмент в выбранной ячейке</label><select id="magToolSelect" aria-label="Инструмент для выбранной ячейки"></select></div>
-            <div class="cam-actions">
-              <button class="mini" id="magClear" type="button">Освободить ячейку</button>
-            </div>
             <div id="magInfo" class="tune-hint"></div>
+            <div class="mag-actions" id="magActions"></div>
+            <div id="magPicker" class="mag-pop hidden" aria-live="polite"></div>
+            <div id="magEditor" class="mag-pop hidden" aria-live="polite"></div>
           </div>
           <div class="mag-unplaced-box">
             <div class="subhead" style="margin-top:0;padding-top:0;border-top:0"><span>Не размещены в магазине</span></div>
             <div id="magUnplaced"></div>
           </div>
         </div>
-        <div class="tune-hint">Вращайте магазин кнопками ◀ ▶ (или стрелками клавиатуры), кликните по ячейке — она встанет на станцию смены. Номер T и ячейка независимы: в ячейку 1 можно поставить T10. Один инструмент занимает одну ячейку; при переносе прежняя освобождается. В шапке УП ячейка выводится рядом с T (например, T10/S1).</div>
+        <div class="tune-hint">Цилиндр Ø300 × 120 в прямоугольной диметрии, 24 паза 22×22 на окружности Ø250. Кликните по пазу или переключайте ячейки кнопками ◀ ▶ и стрелками; выбранная ячейка подсвечена золотым и стоит на станции смены. Инструменты показаны телами вращения параллельно оси цилиндра, в реальных пропорциях по Ø и вылету.</div>
       </section>
 
     </div>
