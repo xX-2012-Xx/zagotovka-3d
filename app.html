@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20261231c">
+<link rel="stylesheet" href="css/site.css?v=20261231f">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -161,6 +161,11 @@
                   <button class="mini" id="addContourCut" type="button" title="Вырез по замкнутому контуру вниз в тело заготовки">+ Контур↓</button>
                 </div>
                 <div id="stockElements"></div>
+                <div class="subhead" style="margin-top:8px"><span>Боковые грани</span>
+                  <button class="mini" id="addSideCut" type="button" title="Вырез на боковой грани (спереди/сзади/слева/справа)">+ Вырез сбоку</button>
+                  <button class="mini" id="addSideBoss" type="button" title="Выступ на боковой грани">+ Выступ сбоку</button>
+                </div>
+                <div id="stockSideFeatures"></div>
                 <div class="note">Выступы и вырезы — выдавливание от верхней грани: выступ вверх, вырез вниз в тело; контур задаётся точками X,Y. Двойной клик по грани на 3D-виде или виде сверху открывает меню: обработка или элемент заготовки.</div>
               </div>
             </div>
@@ -197,6 +202,14 @@
           </div>
           <div id="sketchPrismOpts" class="fields-row" style="margin-top:8px">
             <div class="fld"><label>Высота вытяжки Z, мм</label><input id="sketchH" type="number" min="0.1" step="1" value="12" aria-label="Высота вытяжки, мм"></div>
+          </div>
+          <div id="sketchSideOpts" class="fields-row hidden" style="margin-top:8px">
+            <div class="fld"><label>Боковая грань</label><select id="sketchSide" aria-label="Боковая грань заготовки">
+              <option value="front">Спереди (Y−, профиль X/Z)</option>
+              <option value="back">Сзади (Y+, профиль X/Z)</option>
+              <option value="left">Слева (X−, профиль Y/Z)</option>
+              <option value="right">Справа (X+, профиль Y/Z)</option>
+            </select></div>
           </div>
           <div id="sketchRevolveOpts" class="fields-row hidden" style="margin-top:8px">
             <div class="fld">
@@ -488,21 +501,22 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20261231c"></script>
-<script src="js/tools.js?v=20261231c"></script>
-<script src="js/model.js?v=20261231c"></script>
-<script src="js/fixture.js?v=20261231c"></script>
-<script src="js/fixture-draw.js?v=20261231c"></script>
-<script src="js/fixture-view.js?v=20261231c"></script>
-<script src="js/fixture-ui.js?v=20261231c"></script>
-<script src="js/views.js?v=20261231c"></script>
-<script src="js/face-path.js?v=20261231c"></script>
-<script src="js/cam.js?v=20261231c"></script>
-<script src="js/tool-library.js?v=20261231c"></script>
-<script src="js/replay.js?v=20261231c"></script>
-<script src="js/exporters.js?v=20261231c"></script>
-<script src="js/projects.js?v=20261231c"></script>
-<script src="js/sketch-dims.js?v=20261231c"></script>
-<script src="js/app.js?v=20261231c"></script>
+<script src="js/bg.js?v=20261231f"></script>
+<script src="js/tools.js?v=20261231f"></script>
+<script src="js/model.js?v=20261231f"></script>
+<script src="js/fixture.js?v=20261231f"></script>
+<script src="js/fixture-draw.js?v=20261231f"></script>
+<script src="js/fixture-view.js?v=20261231f"></script>
+<script src="js/fixture-ui.js?v=20261231f"></script>
+<script src="js/views.js?v=20261231f"></script>
+<script src="js/face-path.js?v=20261231f"></script>
+<script src="js/cam.js?v=20261231f"></script>
+<script src="js/tool-library.js?v=20261231f"></script>
+<script src="js/replay.js?v=20261231f"></script>
+<script src="js/exporters.js?v=20261231f"></script>
+<script src="js/projects.js?v=20261231f"></script>
+<script src="js/sketch-dims.js?v=20261231f"></script>
+<script src="js/side-features.js?v=20261231f"></script>
+<script src="js/app.js?v=20261231f"></script>
 </body>
 </html>

@@ -48,7 +48,7 @@
     sketchH: $('sketchH'), sketchAxis: $('sketchAxis'), sketchMsg: $('sketchMsg'),
     sketchCreate: $('sketchCreate'), sketchUndo: $('sketchUndo'), sketchCancel: $('sketchCancel'),
     sketchTool: $('sketchTool'), sketchSnap: $('sketchSnap'), sketchPoints: $('sketchPoints'), sketchPtsCount: $('sketchPtsCount'),
-    sketchZoom: $('sketchZoom'), sketchZoomIn: $('sketchZoomIn'), sketchZoomOut: $('sketchZoomOut'), sketchZoomFit: $('sketchZoomFit')
+    sketchZoom: $('sketchZoom'), sketchSide: $('sketchSide'), sketchSideOpts: $('sketchSideOpts'), addSideCut: $('addSideCut'), addSideBoss: $('addSideBoss'), sketchZoomIn: $('sketchZoomIn'), sketchZoomOut: $('sketchZoomOut'), sketchZoomFit: $('sketchZoomFit')
   };
   const shapeTiles = Array.from(document.querySelectorAll('.shape-tiles .tile'));
   const EMPTY_3D = '<div class="es-ico">▦</div><h3>Заготовка ещё не создана</h3><p>Выберите форму в карточке «Заготовка» слева или нарисуйте эскиз — здесь появится объём.</p>';
@@ -73,9 +73,6 @@
   let plan = { list: [], map: new Map() };
   let summaryCopy = '';
   let camResult = null;
-
-
-
   const sketch = {
     active: false, mode: 'prism', featureKind: null, axis: 'x', points: [], cursor: null,
     selected: null, snap: 1, tool: 'poly', draft: null
@@ -465,6 +462,7 @@
   }
   /* ---------- элементы заготовки: выступы и вырезы ---------- */
   function renderStockElements(){
+    if(window.ZagSideFeatures) window.ZagSideFeatures.render(state);
     els.stockElements.innerHTML = '';
     if(!state.stock) return;
     state.stock.elements = Array.isArray(state.stock.elements) ? state.stock.elements : [];
@@ -679,7 +677,6 @@
     });
     return { html };
   }
-
   function pickChamferTool(edgeD){
     const maxD = edgeD - 1;
     if(maxD >= 9.999) return { toolId: 'mill-10', toolD: 10 };
@@ -688,7 +685,6 @@
     const d = Math.max(0.5, Math.floor(maxD * 2) / 2);
     return { toolId: 'custom', toolD: Math.min(d, Math.max(0.5, edgeD - 0.5)) };
   }
-
   function pickStepTool(pilotD, stepD){
     const maxD = Math.min(pilotD - 1, stepD - 0.5);
     const cat = T.listFor('pocket').filter(t => t.d <= maxD + 1e-9).sort((a, b) => b.d - a.d);
@@ -696,9 +692,7 @@
     const d = Math.max(0.5, Math.floor(Math.max(0.5, maxD) * 2) / 2);
     return { toolId: 'custom', toolD: Math.min(d, Math.max(0.5, stepD - 0.5)) };
   }
-
   /* ---------- операции обработки ---------- */
-
   function opHeadHTML(i, name, tag){
     return `
       <div class="op-head">
@@ -712,7 +706,6 @@
         <button class="icon-btn" type="button" data-del title="Удалить операцию" aria-label="Удалить операцию ${i + 1}">✕</button>
       </div>`;
   }
-
   function toolRowHTML(type, label, op, i){
     return `
       <div class="toolrow">
@@ -721,7 +714,6 @@
       </div>
       <div class="tool-meta"></div>`;
   }
-
   function tuneHTML(op){
     const f = [];
     f.push(`<div class="fld"><label>S, об/мин</label><input data-k="s" type="number" min="1" step="10" value="${op.s ?? ''}" placeholder="авто" aria-label="Обороты S"></div>`);
@@ -736,9 +728,7 @@
     }
     return `<details class="tune"><summary>Режимы и проходы</summary><div class="grid4">${f.join('')}</div><div class="tune-hint"></div></details>`;
   }
-
   const OPTIONAL_KEYS = ['s', 'f', 'ap', 'passes'];
-
   function renderOps(){
     els.ops.innerHTML = '';
     if(!state.stock) return;
@@ -749,12 +739,10 @@
       els.ops.appendChild(d);
       return;
     }
-
     state.ops.forEach((op, i) => {
       const card = document.createElement('div');
       card.className = 'op-card';
       card.dataset.i = i;
-
       if(op.type === 'hole' || op.type === 'thread'){
         const isThread = op.type === 'thread';
         const typeName = isThread ? 'Резьба' : 'Сверление';
@@ -837,9 +825,7 @@
           ${toolRowHTML('step', 'Фреза', op, i)}
           ${tuneHTML(op)}`;
       }
-
       card.insertAdjacentHTML('beforeend', '<div class="op-stats"></div>');
-
       card.querySelector('[data-del]').addEventListener('click', () => {
         remapHoleRefsForOpDelete(i);
         state.ops.splice(i, 1);
@@ -847,7 +833,6 @@
         renderOps();
         refresh();
       });
-
       const moveOp = delta => {
         const j = i + delta;
         if(j < 0 || j >= state.ops.length) return;
@@ -865,7 +850,6 @@
       if(upBtn) upBtn.addEventListener('click', () => moveOp(-1));
       const downBtn = card.querySelector('[data-down]');
       if(downBtn) downBtn.addEventListener('click', () => moveOp(1));
-
       card.querySelectorAll('[data-k]').forEach(inp => {
         const k = inp.dataset.k;
         const evt = (inp.tagName === 'SELECT' || inp.type === 'checkbox') ? 'change' : 'input';
@@ -943,7 +927,6 @@
           }
           refresh();
         });
-
         if(inp.type !== 'checkbox' && inp.tagName !== 'SELECT'){
           inp.addEventListener('blur', () => {
             if(OPTIONAL_KEYS.includes(k)){
@@ -957,13 +940,10 @@
           });
         }
       });
-
       els.ops.appendChild(card);
     });
   }
-
   /* ---------- библиотека инструмента (каталог + свои, в духе NX) ---------- */
-
   function fmtLen(mm){
     return mm >= 1000 ? (mm / 1000).toFixed(2).replace('.', ',') + ' м' : Math.round(mm) + ' мм';
   }
@@ -973,11 +953,9 @@
     if(sec < 60) return sec + ' с';
     return Math.floor(sec / 60) + ' мин ' + String(sec % 60).padStart(2, '0') + ' с';
   }
-
   function camResForOp(i){
     return camResult ? camResult.results.find(r => r.index === i) || null : null;
   }
-
   function toolStatsText(toolKey){
     if(!camResult) return '';
     const rs = camResult.results.filter(r => r.tool.key === toolKey);
@@ -987,14 +965,12 @@
     const cutTime = rs.reduce((a, r) => a + (r.stats ? r.stats.cutTime : 0), 0);
     return `траектория: резание ${fmtLen(cut)} · оценка ${fmtMin(time)} (в т.ч. резание ${fmtMin(cutTime)})`;
   }
-
   /* «Сделать своим»: копия каталожного/разового инструмента в библиотеку + привязка операций и ячейки. */
   function copyToolToLibrary(t){
     L.copyToolToLibrary(state, t);
     renderOps();
     refresh();
   }
-
   function renderTools(){
     if(!state.stock) return;
     const own = Array.isArray(state.tools) ? state.tools : [];
@@ -1011,7 +987,6 @@
         ? `Магазин: ${magOcc}/${M.MAG_SLOTS} ячеек · в программе размещено ${placed}/${p.list.length}${placed < p.list.length ? ' · есть неразмещённые — откройте «Магазин станка»' : ''}`
         : (p.list.length ? 'Магазин пуст — добавьте инструменты на странице «Магазин станка»' : 'Магазин пуст');
     }
-
     /* инструменты, используемые в программе */
     els.toolsList.innerHTML = '';
     if(!p.list.length){
@@ -1070,11 +1045,8 @@
         els.toolsList.appendChild(row);
       });
     }
-
   }
-
   /* ---------- оснастка и CAM-UI ---------- */
-
   function renderMachineLimits(){
     document.querySelectorAll('[data-ml]').forEach(inp => {
       const k = inp.dataset.ml;
@@ -1082,7 +1054,6 @@
       inp.placeholder = String(window.ZagCam.MACHINE[k]);
     });
   }
-
   function updateTuneHints(){
     const ZC = window.ZagCam;
     const mat = ZC.getMaterial(state.material);
@@ -1110,9 +1081,7 @@
       }
     });
   }
-
   /* ---------- статусы операций и прогон траектории ---------- */
-
   function updateOpStatuses(){
     els.ops.querySelectorAll('.op-card').forEach(card => {
       const i = +card.dataset.i;
@@ -1141,20 +1110,17 @@
       }
     });
   }
-
   function toolHintText(op, t, entry){
     const parts = [T.describeTool(t)];
     if(op.type === 'pocket') parts.push(`скругление R кармана ≥ R${M.fmt(t.d / 2)}`);
     return `Инструмент${entry ? ' T' + entry.tno : ''}: ${parts.join(' · ')}` + (op.toolId === 'custom' ? ' (по диаметру)' : '');
   }
-
   function computeCamPreview(){
     if(!state.stock) return null;
     camResult = ZC.generate(state, state.post || 'fanuc-0i-mf');
     if(camResult) replayCtl.setup();
     return camResult;
   }
-
   function invalidateCam(){
     replayCtl.reset();
     camResult = null;
@@ -1168,7 +1134,6 @@
     els.camLegend.classList.add('hidden');
     els.replayBox.classList.add('hidden');
   }
-
   function updateCamStats(){
     const st = camResult.stats;
     const errs = camResult.errors.length;
@@ -1182,7 +1147,6 @@
     els.camStats.classList.remove('hidden');
     els.camLegend.classList.remove('hidden');
   }
-
   function updateCamUI(){
     if(!camResult){ invalidateCam(); return; }
     replayCtl.reset();
@@ -1204,18 +1168,14 @@
     updateOpStatuses();
     renderTools();
   }
-
   /* ---------- отрисовка ---------- */
-
   function clearCanvas(canvas){
     const { ctx, W, H } = V.fitCanvas(canvas);
     ctx.clearRect(0, 0, W, H);
   }
-
   function resultModeOn(){
     return !!(els.showResult && els.showResult.checked);
   }
-
   function updateResultNote(){
     if(!els.resultNote) return;
     if(!state.stock){ els.resultNote.textContent = ''; return; }
@@ -1228,12 +1188,10 @@
       els.resultNote.textContent = 'Торцевания нет — снятого сверху слоя нет; отверстия, карманы, пазы и фаски уже показаны на видах.';
     }
   }
-
   function drawMain3D(rm){
     if(projects.getStep() === 'fixture' && window.ZagFixtureView) return window.ZagFixtureView.draw3D(els.c3d, state, view);
     return V.draw3D(els.c3d, state, view, validation, replayCtl.camView(), rm);
   }
-
   function drawAll(){
     updateResultNote();
     if(els.opsPlay) els.opsPlay.textContent = replayCtl.state.playing ? '⏸ Пауза (движение)' : '▶ Движение инструмента';
@@ -1250,9 +1208,9 @@
       els.sketchZoom.classList.remove('hidden');
       els.viewHint2d.textContent = SKETCH_HINT;
       sketchT = V.drawSketch(els.ctop, {
-        mode: sketch.mode === 'feature' ? 'prism' : sketch.mode, axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
+        mode: sketch.mode === 'revolve' ? 'revolve' : 'prism', axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
         tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView,
-        bg: sketch.mode === 'feature' && state.stock ? M.geom(state) : null
+        bg: (sketch.mode === 'feature' || sketch.mode === 'side') && state.stock ? M.geom(state) : null, bg2d: sketch.mode === 'side' ? sideProjection() : null
       });
       topT = null;
       view3dInfo = null;
@@ -1597,9 +1555,10 @@
 
   function startSketch(mode, prefill){
     const isFeat = mode === 'cut' || mode === 'boss';
+    const isSide = mode === 'side-cut' || mode === 'side-boss';
     sketch.active = true;
-    sketch.mode = isFeat ? 'feature' : (mode === 'revolve' ? 'revolve' : 'prism');
-    sketch.featureKind = isFeat ? mode : null;
+    sketch.mode = isSide ? 'side' : (isFeat ? 'feature' : (mode === 'revolve' ? 'revolve' : 'prism'));
+    sketch.featureKind = isSide ? (mode === 'side-boss' ? 'boss' : 'cut') : (isFeat ? mode : null); sketch.side = 'front';
     sketch.points = prefill && Array.isArray(prefill.points) ? prefill.points.map(p => ({ x: p.x, y: p.y })) : [];
     sketch.cursor = null;
     sketch.selected = null;
@@ -1611,25 +1570,28 @@
     sketchView.panX = 0;
     sketchView.panY = 0;
     if(isFeat && state.stock){ const g0 = M.geom(state); sketchView.panX = (g0.x0 + g0.x1) / 2; sketchView.panY = (g0.y0 + g0.y1) / 2; }
+    if(isSide && state.stock){ const sc = sideCenter(); sketchView.panX = sc.x; sketchView.panY = sc.y; }
     sketchDrag = null;
-    els.sketchH.value = prefill && prefill.h ? prefill.h : (isFeat ? 3 : 12);
+    els.sketchH.value = prefill && prefill.h ? prefill.h : (isFeat || isSide ? 3 : 12);
     els.sketchAxis.value = sketch.axis;
     els.sketchTool.value = 'poly';
     els.sketchSnap.value = '1';
+    if(els.sketchSide) els.sketchSide.value = 'front';
     sketchDims.reset();
     hover = null;
     els.tip.style.display = 'none';
-    els.sketchTitle.textContent = sketch.mode === 'prism' ? 'Эскиз → вытяжка' : (sketch.mode === 'revolve' ? 'Эскиз → вращение' : (sketch.featureKind === 'boss' ? 'Выступ по контуру' : 'Вырез по контуру'));
+    els.sketchTitle.textContent = sketch.mode === 'prism' ? 'Эскиз → вытяжка' : (sketch.mode === 'revolve' ? 'Эскиз → вращение' : (sketch.mode === 'side' ? (sketch.featureKind === 'boss' ? 'Боковой выступ' : 'Боковой вырез') : (sketch.featureKind === 'boss' ? 'Выступ по контуру' : 'Вырез по контуру')));
     els.sketchNote.textContent = sketch.mode === 'prism'
       ? 'Нарисуйте замкнутый контур в виде сверху: кликами, прямоугольником или кругом. Затем задайте высоту и нажмите «Создать заготовку».'
-      : sketch.mode === 'revolve'
-        ? 'Нарисуйте профиль с одной стороны оси вращения. Ось X — горизонтальная линия (контур выше, Y ≥ 0); ось Y — вертикальная (контур справа, X ≥ 0).'
-        : 'Нарисуйте замкнутый контур поверх синего контура заготовки (в координатах X/Y): кликами, прямоугольником или кругом. Затем задайте глубину/высоту и нажмите «Добавить в дерево».';
-    els.sketchPrismOpts.classList.toggle('hidden', sketch.mode !== 'prism' && sketch.mode !== 'feature');
+      : sketch.mode === 'revolve' ? 'Нарисуйте профиль с одной стороны оси вращения. Ось X — горизонтальная линия (контур выше, Y ≥ 0); ось Y — вертикальная (контур справа, X ≥ 0).'
+      : sketch.mode === 'side' ? 'Нарисуйте замкнутый контур на выбранной боковой грани (вокруг синего контура проекции грани). Глубина ≥ толщины заготовки — сквозной вырез.'
+      : 'Нарисуйте замкнутый контур поверх синего контура заготовки (в координатах X/Y): кликами, прямоугольником или кругом. Затем задайте глубину/высоту и нажмите «Добавить в дерево».';
+    els.sketchPrismOpts.classList.toggle('hidden', sketch.mode !== 'prism' && sketch.mode !== 'feature' && sketch.mode !== 'side');
     els.sketchRevolveOpts.classList.toggle('hidden', sketch.mode !== 'revolve');
+    if(els.sketchSideOpts) els.sketchSideOpts.classList.toggle('hidden', sketch.mode !== 'side');
     const hLab = els.sketchH.closest('.fld') && els.sketchH.closest('.fld').querySelector('label');
-    if(hLab) hLab.textContent = sketch.mode === 'feature' ? (sketch.featureKind === 'boss' ? 'Высота выступа, мм' : 'Глубина выреза, мм') : 'Высота вытяжки Z, мм';
-    els.sketchCreate.textContent = sketch.mode === 'feature' ? 'Добавить в дерево' : 'Создать заготовку';
+    if(hLab) hLab.textContent = sketch.mode === 'feature' || sketch.mode === 'side' ? (sketch.featureKind === 'boss' ? 'Высота выступа, мм' : (sketch.mode === 'side' ? 'Глубина выреза (≥ толщины — сквозной), мм' : 'Глубина выреза, мм')) : 'Высота вытяжки Z, мм';
+    els.sketchCreate.textContent = sketch.mode === 'feature' || sketch.mode === 'side' ? 'Добавить в дерево' : 'Создать заготовку';
     renderSketchPoints();
     syncUI();
     syncSketchUI();
@@ -1647,8 +1609,8 @@
     if(Math.abs(M.signedArea(pts)) < 1){
       return { ok: false, msg: 'Контур слишком маленький или вырожденный (площадь ~0).' };
     }
-    if(sketch.mode === 'feature' && !state.stock) return { ok: false, msg: 'Сначала создайте основу заготовки.' };
-    if(sketch.mode === 'prism' || sketch.mode === 'feature'){
+    if((sketch.mode === 'feature' || sketch.mode === 'side') && !state.stock) return { ok: false, msg: 'Сначала создайте основу заготовки.' };
+    if(sketch.mode === 'prism' || sketch.mode === 'feature' || sketch.mode === 'side'){
       const h = parseFloat(String(els.sketchH.value).replace(',', '.'));
       if(!(isFinite(h) && h >= 0.1 && h <= M.MAX_COORD)){
         return { ok: false, msg: 'Высота/глубина должна быть от 0.1 до 100000 мм.' };
@@ -1688,9 +1650,9 @@
   function redrawSketch(){
     if(!sketch.active) return;
     sketchT = V.drawSketch(els.ctop, {
-      mode: sketch.mode === 'feature' ? 'prism' : sketch.mode, axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
+      mode: sketch.mode === 'revolve' ? 'revolve' : 'prism', axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
       tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView,
-      bg: sketch.mode === 'feature' && state.stock ? M.geom(state) : null
+      bg: (sketch.mode === 'feature' || sketch.mode === 'side') && state.stock ? M.geom(state) : null, bg2d: sketch.mode === 'side' ? sideProjection() : null
     });
   }
 
@@ -1843,6 +1805,21 @@
     const chk = sketchCheck();
     if(!chk.ok){ syncSketchUI(); return; }
     const pts = sketch.points.map(p => ({ x: p.x, y: p.y }));
+    if(sketch.mode === 'side'){
+      if(!state.stock){ syncSketchUI(); return; }
+      const depth = parseFloat(String(els.sketchH.value).replace(',', '.'));
+      const g = M.geom(state);
+      const side = sketch.side || 'front';
+      const axis = side === 'left' || side === 'right' ? 'x' : 'y';
+      const thick = axis === 'x' ? g.x1 - g.x0 : g.y1 - g.y0;
+      const kind = sketch.featureKind === 'boss' ? 'boss' : 'cut';
+      state.stock.sideFeatures = Array.isArray(state.stock.sideFeatures) ? state.stock.sideFeatures : [];
+      state.stock.sideFeatures.push({ kind, shape: 'side', side, axis, points: pts.map(p => ({ x: round3(p.x), y: round3(p.y) })), depth, through: kind === 'cut' && depth >= thick - 1e-6 });
+      sketch.active = false; sketch.points = []; sketch.cursor = null; sketch.selected = null; sketch.draft = null; sketch.tool = 'poly'; sketchDrag = null; sketchT = null;
+      hover = null; els.tip.style.display = 'none'; els.sketchMsg.textContent = ''; els.sketchMsg.classList.add('hidden');
+      syncUI(); renderStockElements(); renderOps(); refresh(); return;
+    }
+
     if(sketch.mode === 'feature'){
       if(!state.stock){ syncSketchUI(); return; }
       const depth = parseFloat(String(els.sketchH.value).replace(',', '.'));
@@ -2088,6 +2065,13 @@
     sketch.snap = isFinite(v) && v > 0 ? v : 0;
     redrawSketch();
   });
+  if(els.sketchSide) els.sketchSide.addEventListener('change', () => {
+    if(!sketch.active || sketch.mode !== 'side') return;
+    sketch.side = els.sketchSide.value;
+    let sc = sideCenter();
+    sketchView.panX = sc.x; sketchView.panY = sc.y;
+    redrawSketch();
+  });
   els.sketchCreate.addEventListener('click', createFromSketch);
   els.sketchUndo.addEventListener('click', undoSketchPoint);
   els.sketchCancel.addEventListener('click', cancelSketch);
@@ -2157,6 +2141,19 @@
       w: g.x1 - g.x0,
       h: g.y1 - g.y0
     };
+  }
+  function sideProjection(){
+    if(!state.stock) return null;
+    const g = M.geom(state); if(!g) return null;
+    const side = sketch.side || 'front';
+    const u0 = side === 'left' || side === 'right' ? g.y0 : g.x0;
+    const u1 = side === 'left' || side === 'right' ? g.y1 : g.x1;
+    return [{ x: u0, y: g.z0 }, { x: u1, y: g.z0 }, { x: u1, y: g.z1 }, { x: u0, y: g.z1 }];
+  }
+  function sideCenter(){
+    const p = sideProjection();
+    if(!p) return { x: 0, y: 0 };
+    return { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[2].y) / 2 };
   }
 
   els.addStockHole.addEventListener('click', () => {
@@ -2357,6 +2354,8 @@
 
   if(els.addContourBoss) els.addContourBoss.addEventListener('click', () => startSketch('boss', { h: 3 }));
   if(els.addContourCut) els.addContourCut.addEventListener('click', () => startSketch('cut', { h: 3 }));
+  if(els.addSideCut) els.addSideCut.addEventListener('click', () => startSketch('side-cut', { h: 4 }));
+  if(els.addSideBoss) els.addSideBoss.addEventListener('click', () => startSketch('side-boss', { h: 4 }));
 
   els.addBoss.addEventListener('click', () => {
     if(!state.stock) return;
@@ -3046,6 +3045,7 @@
 
   projects.bind();
   fixtureUi.bind();
+  window.ZagSideFeatures.bind({ refresh: () => refresh() });
 
   function reloadState(){
     state = loadState();

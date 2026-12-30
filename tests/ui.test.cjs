@@ -2208,6 +2208,37 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
+  await test('боковой вырез: эскиз на грани, список в дереве, включение и удаление', async () => {
+    await click('#preset'); await click('#clear');
+    await click('#projectSteps button[data-step="stock"]'); await sleep(80);
+    await click('#addSideCut'); await sleep(120);
+    assert.strictEqual(await hidden('#sketchPanel'), false);
+    assert((await text('#sketchTitle')).includes('Боковой вырез'));
+    assert.strictEqual(await hidden('#sketchSideOpts'), false);
+    assert.strictEqual(await evaluate('document.getElementById("sketchSide").value'), 'front');
+    await setVal('sketchTool', 'rect', 'change');
+    /* центр проекции переда: X 50, Z -6; рисуем (40;-11)-(60;-1) */
+    await sketchClick(-10, -5); await sketchClick(10, 5); await sleep(80);
+    await setVal('sketchH', '4');
+    await click('#sketchCreate'); await sleep(160);
+    const st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert(Array.isArray(st.stock.sideFeatures) && st.stock.sideFeatures.length === 1, JSON.stringify(st.stock.sideFeatures));
+    const f = st.stock.sideFeatures[0];
+    assert.strictEqual(f.kind, 'cut'); assert.strictEqual(f.side, 'front'); assert.strictEqual(f.depth, 4);
+    assert.strictEqual(f.points.length, 4);
+    assert((await text('#stockSideFeatures')).includes('Боковой вырез'));
+    assert((await summary()).includes('Боковые элементы заготовки'), await summary());
+    assert((await canvasInk('c3d')) > 20);
+    await click('#stockSideFeatures [data-stoggle]'); await sleep(100);
+    let s2 = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(s2.stock.sideFeatures[0].disabled, true);
+    assert(!(await summary()).includes('Боковые элементы заготовки'));
+    await click('#stockSideFeatures [data-sdel]'); await sleep(100);
+    s2 = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert(!s2.stock.sideFeatures || s2.stock.sideFeatures.length === 0);
+    await click('#preset');
+  });
+
   await test('зажим: отдельный экран, диметрия тисков, поворот X/Y/Z и рисование прижимов', async () => {
     await click('#preset'); await click('#clear');
     await click('#projectSteps button[data-step="fixture"]'); await sleep(120);

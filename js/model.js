@@ -261,21 +261,17 @@
     const s = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '';
     return (s || 'ZAGOTOVKA 3D').slice(0, 40);
   }
-
   const ownTool = (userTools, id) => (Array.isArray(userTools) ? userTools.find(t => t && t.id === id) || null : null);
   const toolAllowedFor = (opType, id, userTools) => {
     const kinds = window.ZagTools.kindsFor(opType);
     const t = ownTool(userTools, id) || window.ZagTools.byId[id];
     return !!(t && kinds.includes(t.kind));
   };
-
   /* ---------- нормализация ---------- */
-
   function normalizeHoleStep(st){
     if(!st || typeof st !== 'object') return null;
     return { d: lim(st.d, 14, 0.1, MAX_COORD), depth: lim(st.depth, 2, 0, MAX_COORD) };
   }
-
   function normalizeStockHole(h){
     if(!h || typeof h !== 'object') return null;
     const steps = (Array.isArray(h.steps) ? h.steps : []).map(normalizeHoleStep).filter(Boolean).slice(0, 8);
@@ -289,7 +285,6 @@
       steps
     };
   }
-
   function normalizeHoleRef(r){
     if(!r || typeof r !== 'object') return null;
     if(r.kind !== 'stock' && r.kind !== 'op') return null;
@@ -297,7 +292,6 @@
     if(idx === null || idx < 0) return null;
     return { kind: r.kind, index: Math.round(idx) };
   }
-
   /* Верхний диаметр отверстия (у ступенчатого — первая ступень) и максимальный наружный диаметр. */
   function stockHoleTopD(h){
     if(!h) return 0;
@@ -309,7 +303,6 @@
     if(Array.isArray(h.steps)) h.steps.forEach(st => { if(st && st.d > m) m = st.d; });
     return m;
   }
-
   /* Сечения готового отверстия с учётом снятого сверху слоя (topZ): верхняя ступень могла быть срезана. */
   function stockHoleSectionsAt(h, g, topZ){
     const origTop = g.z1;
@@ -334,7 +327,6 @@
     const bottomMost = raw.reduce((m, sec) => Math.min(m, sec.zBot), origTop);
     return { sections: out, bottomMost };
   }
-
   function stockHoleInfoAt(h, g, topZ){
     const zLim = topZ != null ? Math.min(g.z1, Math.max(g.z0, topZ)) : g.z1;
     const { sections, bottomMost } = stockHoleSectionsAt(h, g, zLim);
@@ -347,7 +339,6 @@
       avail: Math.max(0, zLim - bottomMost), zBot: bottomMost
     };
   }
-
   /* Последовательный учёт снятого материала: каждая операция торцевания (face) опускает
      верхнюю поверхность заготовки на свою глубину для всех следующих операций. */
   function opTopOffsets(s){
@@ -364,7 +355,6 @@
     });
     return { topBefore, topAfter: top, removed: g.z1 - top };
   }
-
   /* Источник-отверстие по ссылке holeRef ({kind:'stock'|'op', index}).
      opIndex — позиция операции-потребителя (для учёта ранее снятого торцеванием слоя);
      без opIndex глубина считается от исходного верха заготовки. */
@@ -404,7 +394,6 @@
     }
     return null;
   }
-
   /* Привязка операций к отверстиям-источникам: координаты и Ø подтягиваются за отверстием.
      Если источник исчез — ссылка снимается, остаются последние сохранённые значения (ручной режим). */
   function syncHoleRefs(state){
@@ -425,7 +414,6 @@
       else op.pilotD = src.baseD;
     });
   }
-
   function normalizePoints(arr){
     if(!Array.isArray(arr)) return [];
     const pts = arr.map(p => ({
@@ -434,7 +422,6 @@
     }));
     return pts.length >= 3 ? pts : [];
   }
-
   /* Элемент заготовки — выступ (boss, выдавливание вверх от верхней грани)
      или вырез (cut, выдавливание вниз в тело). Форма — цилиндр (d) или брусок (w×h, r). */
   function normalizeStockElement(e){
@@ -463,7 +450,15 @@
     }
     return out;
   }
-
+  function normalizeSideFeature(e){
+    if(!e || typeof e !== 'object') return null;
+    const kind = e.kind === 'boss' ? 'boss' : (e.kind === 'cut' ? 'cut' : null);
+    if(!kind) return null;
+    const side = ['front', 'back', 'left', 'right'].includes(e.side) ? e.side : 'front';
+    const points = (Array.isArray(e.points) ? e.points : []).map(p => ({ x: lim(p && p.x, 0, -MAX_COORD, MAX_COORD), y: lim(p && p.y, 0, -MAX_COORD, MAX_COORD) }));
+    if(points.length < 3) return null;
+    return { kind, shape: 'side', side, axis: side === 'left' || side === 'right' ? 'x' : 'y', points, depth: lim(e.depth, 3, 0.1, MAX_COORD), through: kind === 'cut' ? !!e.through : false, ...(e.disabled ? { disabled: true } : {}) };
+  }
   function normalizeStock(st){
     if(!st || typeof st !== 'object') return null;
     const shapeSet = ['box', 'cyl', 'hex', 'prism', 'revolve'];
@@ -487,10 +482,10 @@
       axis,
       points: (shape === 'prism' || shape === 'revolve') ? points : [],
       holes: Array.isArray(st.holes) ? st.holes.map(normalizeStockHole).filter(Boolean) : [],
-      elements: Array.isArray(st.elements) ? st.elements.map(normalizeStockElement).filter(Boolean).slice(0, 100) : []
+      elements: Array.isArray(st.elements) ? st.elements.map(normalizeStockElement).filter(Boolean).slice(0, 100) : [],
+      ...(Array.isArray(st.sideFeatures) && st.sideFeatures.length ? { sideFeatures: st.sideFeatures.map(normalizeSideFeature).filter(Boolean).slice(0, 100) } : {})
     };
   }
-
   function normalizeOp(o, userTools){
     if(!o || typeof o !== 'object') return null;
     const tools = window.ZagTools;
@@ -504,7 +499,6 @@
       if(!o.toolId) return defaultId;
       return 'custom';
     };
-
     if(o.type === 'hole' || o.type === 'thread'){
       const isTap = o.type === 'thread';
       const dd = lim(o.d, isTap ? 6 : 8.5, 0.1, MAX_COORD);
@@ -523,7 +517,6 @@
       if(!isTap) out.depthMode = o.depthMode === 'tip' ? 'tip' : 'cyl';
       return out;
     }
-
     if(o.type === 'pocket'){
       const w = lim(o.w, 20, 0.1, MAX_COORD);
       const h = lim(o.h, 10, 0.1, MAX_COORD);
@@ -540,7 +533,6 @@
         toolD: lim(o.toolD, 10, 0.1, MAX_COORD)
       }, opt());
     }
-
     if(o.type === 'face'){
       const toolId = pickNewTool('face', 'face-63-eap');
       const defD = tools.byId[toolId] ? tools.byId[toolId].d : 63;
@@ -554,7 +546,6 @@
         toolD: lim(o.toolD, defD, 0.1, MAX_COORD)
       }, opt());
     }
-
     if(o.type === 'slot'){
       const toolId = pickNewTool('slot', 'mill-10');
       const defD = tools.byId[toolId] ? tools.byId[toolId].d : 10;
@@ -566,7 +557,6 @@
         toolD: lim(o.toolD, defD, 0.1, MAX_COORD)
       }, opt());
     }
-
     if(o.type === 'chamfer_outer'){
       const toolId = pickNewTool('chamfer_outer', 'mill-10');
       const defD = tools.byId[toolId] ? tools.byId[toolId].d : 10;
@@ -577,7 +567,6 @@
         toolD: lim(o.toolD, defD, 0.1, MAX_COORD)
       }, opt());
     }
-
     if(o.type === 'chamfer_hole'){
       const toolId = pickNewTool('chamfer_hole', 'mill-10');
       const defD = tools.byId[toolId] ? tools.byId[toolId].d : 10;
@@ -1585,6 +1574,17 @@
     }
 
     out.push('');
+    const sideF = Array.isArray(st.sideFeatures) ? st.sideFeatures.filter(f => !f.disabled) : [];
+    if(sideF.length){
+      out.push('');
+      out.push('Боковые элементы заготовки:');
+      sideF.forEach((f, fi) => {
+        const sn = { front: 'спереди', back: 'сзади', left: 'слева', right: 'справа' }[f.side] || f.side;
+        const num = sideF.slice(0, fi + 1).filter(x => x.kind === f.kind).length;
+        out.push(`  ${f.kind === 'boss' ? 'БВ' : 'БУ'}${num}. ${f.kind === 'boss' ? 'Выступ' : 'Вырез'} ${sn}: ${f.points.length} точек, ${f.kind === 'boss' ? 'высота ' + fmt(f.depth) : (f.through ? 'сквозной' : 'глуб. ' + fmt(f.depth))}`);
+      });
+    }
+
     out.push('Обработка:');
     if(p.list.length){
       out.push('  Инструмент:');

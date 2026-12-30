@@ -770,6 +770,8 @@
         'Г' + (j + 1), ri ? ri.topZ : undefined);
     });
 
+    if(window.ZagSideFeatures) window.ZagSideFeatures.draw3D(ctx, P, state, g);
+
     /* ---- операции обработки ---- */
     state.ops.forEach((op, i) => {
       const bad = !!(issues[i] && issues[i].length);
@@ -1794,7 +1796,7 @@
     ctx.stroke();
 
     if(sketch.bg){
-      const per = stockPerimeter(sketch.bg);
+      const per = sketch.bg2d || stockPerimeter(sketch.bg);
       if(per){
         ctx.save();
         polygonPath(ctx, per.map(p => T(p.x, p.y)));

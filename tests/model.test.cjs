@@ -823,4 +823,28 @@ t('выключенный элемент дерева не участвует в
   assert(!M.summary(n).includes('Вырез'));
 });
 
+t('боковые элементы заготовки: нормализация, выключение и сводка', () => {
+  const raw = M.defaultState();
+  raw.stock.sideFeatures = [
+    { kind: 'cut', side: 'front', depth: 4, points: [{ x: 10, y: -10 }, { x: 30, y: -10 }, { x: 30, y: 0 }, { x: 10, y: 0 }] },
+    { kind: 'boss', side: 'left', depth: 5, points: [{ x: 20, y: -8 }, { x: 40, y: -8 }, { x: 40, y: 0 }, { x: 20, y: 0 }] },
+    { kind: 'cut', side: 'back', depth: 2, disabled: true, through: true, points: [{ x: 1, y: 2 }, { x: 3, y: 2 }, { x: 3, y: 4 }] },
+    { kind: 'cut', side: 'right', points: [{ x: 1, y: 2 }, { x: 3, y: 2 }] },
+    { kind: 'nope', points: [] }
+  ];
+  const n = M.normalize(JSON.parse(JSON.stringify(raw)));
+  assert.strictEqual(n.stock.sideFeatures.length, 3, JSON.stringify(n.stock.sideFeatures));
+  const a = n.stock.sideFeatures[0], b = n.stock.sideFeatures[1], c = n.stock.sideFeatures[2];
+  assert.strictEqual(a.axis, 'y'); assert.strictEqual(a.through, false); assert.strictEqual(a.depth, 4);
+  assert.strictEqual(b.kind, 'boss'); assert.strictEqual(b.axis, 'x');
+  assert.strictEqual(c.disabled, true); assert.strictEqual(c.through, true);
+  const txt = M.summary(n);
+  assert(txt.includes('Боковые элементы заготовки'), txt);
+  assert(txt.includes('БУ1. Вырез спереди: 4 точек, глуб. 4'));
+  assert(txt.includes('БВ1. Выступ слева: 4 точек, высота 5'));
+  assert(!txt.includes('БУ2'), 'выключенный боковой элемент не в сводке');
+  const no = M.normalize({ stock: { x: 10, y: 10, z: 5 }, origin: { xy: 'bl' }, sideFeatures: [] });
+  assert.strictEqual(no.stock.sideFeatures, undefined);
+});
+
 console.log(ok + ' tests passed');
