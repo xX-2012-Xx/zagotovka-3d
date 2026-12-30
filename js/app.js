@@ -83,7 +83,7 @@
 
 
   const sketch = {
-    active: false, mode: 'prism', axis: 'x', points: [], cursor: null,
+    active: false, mode: 'prism', featureKind: null, axis: 'x', points: [], cursor: null,
     selected: null, snap: 1, tool: 'poly', draft: null
   };
   const sketchView = { zoom: 1, panX: 0, panY: 0 };
@@ -1251,8 +1251,9 @@
       els.sketchZoom.classList.remove('hidden');
       els.viewHint2d.textContent = SKETCH_HINT;
       sketchT = V.drawSketch(els.ctop, {
-        mode: sketch.mode, axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
-        tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView
+        mode: sketch.mode === 'feature' ? 'prism' : sketch.mode, axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
+        tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView,
+        bg: sketch.mode === 'feature' && state.stock ? M.geom(state) : null
       });
       topT = null;
       view3dInfo = null;
@@ -1576,8 +1577,10 @@
   /* ---------- эскиз ---------- */
 
   function startSketch(mode, prefill){
+    const isFeat = mode === 'cut' || mode === 'boss';
     sketch.active = true;
-    sketch.mode = mode === 'revolve' ? 'revolve' : 'prism';
+    sketch.mode = isFeat ? 'feature' : (mode === 'revolve' ? 'revolve' : 'prism');
+    sketch.featureKind = isFeat ? mode : null;
     sketch.points = prefill && Array.isArray(prefill.points) ? prefill.points.map(p => ({ x: p.x, y: p.y })) : [];
     sketch.cursor = null;
     sketch.selected = null;
@@ -1588,19 +1591,25 @@
     sketchView.zoom = 1;
     sketchView.panX = 0;
     sketchView.panY = 0;
+    if(isFeat && state.stock){ const g0 = M.geom(state); sketchView.panX = (g0.x0 + g0.x1) / 2; sketchView.panY = (g0.y0 + g0.y1) / 2; }
     sketchDrag = null;
-    els.sketchH.value = prefill && prefill.h ? prefill.h : 12;
+    els.sketchH.value = prefill && prefill.h ? prefill.h : (isFeat ? 3 : 12);
     els.sketchAxis.value = sketch.axis;
     els.sketchTool.value = 'poly';
     els.sketchSnap.value = '1';
     hover = null;
     els.tip.style.display = 'none';
-    els.sketchTitle.textContent = sketch.mode === 'prism' ? 'Эскиз → вытяжка' : 'Эскиз → вращение';
+    els.sketchTitle.textContent = sketch.mode === 'prism' ? 'Эскиз → вытяжка' : (sketch.mode === 'revolve' ? 'Эскиз → вращение' : (sketch.featureKind === 'boss' ? 'Выступ по контуру' : 'Вырез по контуру'));
     els.sketchNote.textContent = sketch.mode === 'prism'
       ? 'Нарисуйте замкнутый контур в виде сверху: кликами, прямоугольником или кругом. Затем задайте высоту и нажмите «Создать заготовку».'
-      : 'Нарисуйте профиль с одной стороны оси вращения. Ось X — горизонтальная линия (контур выше, Y ≥ 0); ось Y — вертикальная (контур справа, X ≥ 0).';
-    els.sketchPrismOpts.classList.toggle('hidden', sketch.mode !== 'prism');
+      : sketch.mode === 'revolve'
+        ? 'Нарисуйте профиль с одной стороны оси вращения. Ось X — горизонтальная линия (контур выше, Y ≥ 0); ось Y — вертикальная (контур справа, X ≥ 0).'
+        : 'Нарисуйте замкнутый контур поверх синего контура заготовки (в координатах X/Y): кликами, прямоугольником или кругом. Затем задайте глубину/высоту и нажмите «Добавить в дерево».';
+    els.sketchPrismOpts.classList.toggle('hidden', sketch.mode !== 'prism' && sketch.mode !== 'feature');
     els.sketchRevolveOpts.classList.toggle('hidden', sketch.mode !== 'revolve');
+    const hLab = els.sketchH.closest('.fld') && els.sketchH.closest('.fld').querySelector('label');
+    if(hLab) hLab.textContent = sketch.mode === 'feature' ? (sketch.featureKind === 'boss' ? 'Высота выступа, мм' : 'Глубина выреза, мм') : 'Высота вытяжки Z, мм';
+    els.sketchCreate.textContent = sketch.mode === 'feature' ? 'Добавить в дерево' : 'Создать заготовку';
     renderSketchPoints();
     syncUI();
     syncSketchUI();
@@ -1618,10 +1627,11 @@
     if(Math.abs(M.signedArea(pts)) < 1){
       return { ok: false, msg: 'Контур слишком маленький или вырожденный (площадь ~0).' };
     }
-    if(sketch.mode === 'prism'){
+    if(sketch.mode === 'feature' && !state.stock) return { ok: false, msg: 'Сначала создайте основу заготовки.' };
+    if(sketch.mode === 'prism' || sketch.mode === 'feature'){
       const h = parseFloat(String(els.sketchH.value).replace(',', '.'));
       if(!(isFinite(h) && h >= 0.1 && h <= M.MAX_COORD)){
-        return { ok: false, msg: 'Высота вытяжки должна быть от 0.1 до 100000 мм.' };
+        return { ok: false, msg: 'Высота/глубина должна быть от 0.1 до 100000 мм.' };
       }
     } else {
       const axis = sketch.axis;
@@ -1658,8 +1668,9 @@
   function redrawSketch(){
     if(!sketch.active) return;
     sketchT = V.drawSketch(els.ctop, {
-      mode: sketch.mode, axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
-      tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView
+      mode: sketch.mode === 'feature' ? 'prism' : sketch.mode, axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
+      tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView,
+      bg: sketch.mode === 'feature' && state.stock ? M.geom(state) : null
     });
   }
 
@@ -1812,6 +1823,20 @@
     const chk = sketchCheck();
     if(!chk.ok){ syncSketchUI(); return; }
     const pts = sketch.points.map(p => ({ x: p.x, y: p.y }));
+    if(sketch.mode === 'feature'){
+      if(!state.stock){ syncSketchUI(); return; }
+      const depth = parseFloat(String(els.sketchH.value).replace(',', '.'));
+      const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+      state.stock.elements = Array.isArray(state.stock.elements) ? state.stock.elements : [];
+      state.stock.elements.push({
+        kind: sketch.featureKind === 'boss' ? 'boss' : 'cut', shape: 'prism',
+        x: round3((Math.min(...xs) + Math.max(...xs)) / 2), y: round3((Math.min(...ys) + Math.max(...ys)) / 2),
+        points: pts.map(p => ({ x: round3(p.x), y: round3(p.y) })), depth, through: false
+      });
+      sketch.active = false; sketch.points = []; sketch.cursor = null; sketch.selected = null; sketch.draft = null; sketch.tool = 'poly'; sketchDrag = null; sketchT = null;
+      hover = null; els.tip.style.display = 'none'; els.sketchMsg.textContent = ''; els.sketchMsg.classList.add('hidden');
+      syncUI(); renderStockElements(); renderOps(); refresh(); return;
+    }
     let stock;
     let origin;
     if(sketch.mode === 'prism'){
@@ -2310,21 +2335,8 @@
     if(last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
   }
 
-  function addContourFeature(kind){
-    if(!state.stock) return;
-    const c = stockCenter();
-    const r = v => Math.round(v * 10) / 10;
-    const pts = [{ x: c.x - 15, y: c.y - 10 }, { x: c.x + 15, y: c.y - 10 }, { x: c.x + 15, y: c.y + 10 }, { x: c.x - 15, y: c.y + 10 }]
-      .map(p => ({ x: r(p.x), y: r(p.y) }));
-    state.stock.elements = Array.isArray(state.stock.elements) ? state.stock.elements : [];
-    state.stock.elements.push({ kind, shape: 'prism', x: r(c.x), y: r(c.y), points: pts, depth: 3, through: false });
-    renderStockElements();
-    refresh();
-    const last = els.stockElements.lastElementChild;
-    if(last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
-  }
-  if(els.addContourBoss) els.addContourBoss.addEventListener('click', () => addContourFeature('boss'));
-  if(els.addContourCut) els.addContourCut.addEventListener('click', () => addContourFeature('cut'));
+  if(els.addContourBoss) els.addContourBoss.addEventListener('click', () => startSketch('boss', { h: 3 }));
+  if(els.addContourCut) els.addContourCut.addEventListener('click', () => startSketch('cut', { h: 3 }));
 
   els.addBoss.addEventListener('click', () => {
     if(!state.stock) return;

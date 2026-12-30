@@ -1790,6 +1790,17 @@
     }
     ctx.stroke();
 
+    if(sketch.bg){
+      const per = stockPerimeter(sketch.bg);
+      if(per){
+        ctx.save();
+        polygonPath(ctx, per.map(p => T(p.x, p.y)));
+        ctx.fillStyle = 'rgba(125,211,252,.16)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(125,211,252,.85)'; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     /* подписи сетки */
     const labFont = '10px ' + UI_FONT;
     for(let x = Math.ceil(xMin / step) * step; x <= xMax; x += step){
