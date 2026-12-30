@@ -54,6 +54,7 @@
       <button type="button" data-step="machining">4 Обработка</button>
       <button type="button" data-step="program">5 Программа</button>
     </nav>
+    <div class="step-intro" id="stepIntro"></div>
 
     <section class="card start-hint" id="startHint">
       <h2>С чего начать</h2>
@@ -226,6 +227,17 @@
           <div class="fld"><label>От верха платформы до низа детали, мм</label><input id="viseGap" type="number" min="0" step="1" value="0" aria-label="Расстояние от верха платформы тисков до низа детали, мм"></div>
         </div>
         <div class="tune-hint">0 — деталь лежит на платформе (сквозные проходы вниз запрещены); больше 0 — на подкладках или «снизу воздух»: можно резать вниз до верха платформы.</div>
+        <div class="rot-block">
+          <div class="subhead"><span>Поворот заготовки в тисках</span><span id="stockRotInfo" class="tool-meta">X 0° · Y 0° · Z 0°</span></div>
+          <div class="rot-btns">
+            <button class="mini" type="button" data-rot="x" title="Повернуть заготовку вокруг оси X на 90°">⟳ X +90°</button>
+            <button class="mini" type="button" data-rot="y" title="Повернуть заготовку вокруг оси Y на 90°">⟳ Y +90°</button>
+            <button class="mini" type="button" data-rot="z" title="Повернуть заготовку вокруг оси Z на 90°">⟳ Z +90°</button>
+            <button class="mini" type="button" id="stockRotReset" title="Вернуть исходное положение">Сброс</button>
+          </div>
+          <div class="tune-hint">Заготовка вращается вокруг центра по осям X, Y, Z с шагом 90° — видно в диметрии, от этого зависит её положение в тисках и вылет над губками.</div>
+        </div>
+        <div id="viseInfo" class="fixture-info" aria-live="polite"></div>
         <div id="visePreview" class="vise-preview" aria-label="Схема стола и тисков"></div>
       </div>
       <div id="fixtureClamps" class="fixture-block">
@@ -236,10 +248,20 @@
         <div id="parallels"></div>
         <button class="addbtn" id="addParallel" type="button">+ Подкладка</button>
         <div class="note">У подкладок важны места, а не высота: по зонам подкладок нельзя сверлить/резать насквозь и ниже дна заготовки. Пусто — подкладки не заданы, проверка по зонам не выполняется; высота нужна только для зазора под деталью и перебега.</div>
-        <div class="fld" style="margin-top:8px"><label>Прижимы и зоны оснастки (Z верха от G54, мм)</label></div>
+      </div>
+      <div id="clampEditor" class="fixture-block">
+        <div class="subhead"><span>Прижимы поверх заготовки</span></div>
+        <div class="note" style="margin-top:4px">Нарисуйте прижим мышью на виде сверху поверх заготовки или добавьте вручную. Высота считается от верха заготовки и нужна для расчёта вылета заготовки над тисками, безопасной высоты и проверки державки.</div>
+        <div class="add-row" style="margin-top:8px">
+          <button class="addbtn" id="drawClamp" type="button" title="Нарисовать прямоугольник прижима мышью на виде сверху">+ Добавить подкладки</button>
+          <button class="addbtn" id="addClamp" type="button">+ Прижим вручную</button>
+        </div>
+        <div class="grid2" style="margin-top:8px">
+          <div class="fld"><label>Высота прижима над заготовкой, мм</label><input id="clampDrawH" type="number" min="0" step="1" value="10" aria-label="Высота прижима над заготовкой, мм"></div>
+        </div>
+        <div id="drawClampHint" class="draw-hint hidden">Протяните мышью прямоугольник по виду сверху поверх заготовки. Esc — отмена.</div>
         <div id="clamps"></div>
-        <button class="addbtn" id="addClamp" type="button">+ Прижим / зона</button>
-        <div class="note">Прижим задаётся прямоугольником в плане и высотой верха (Z в G54). Инструмент, державка и шпиндель не имеют права заходить в него и ниже стола/подкладок; вылет и державка берутся из инструмента.</div>
+        <div class="note" id="clampsNote">Прижим задаётся прямоугольником в плане и высотой Z верха (G54). Инструмент, державка и шпиндель не имеют права заходить в него и ниже стола/подкладок; вылет и державка берутся из инструмента.</div>
       </div>
     </section>
 
@@ -390,6 +412,12 @@
       <div class="note">STEP — объёмная модель: заготовка, готовые отверстия и операции (пересекающиеся элементы пропускаются; для тел вращения — только заготовка). Открывается в КОМПАС-3D и других КАД/КАМ (Файл → Открыть).</div>
     </section>
 
+    <div class="step-footer" id="stepFooter">
+      <button class="mini" type="button" id="stepBack">← Назад</button>
+      <span class="step-count" id="stepCount">Шаг 1 из 5</span>
+      <button class="mini primary" type="button" id="stepNext">Далее →</button>
+    </div>
+
   </aside>
 
   <section class="stage">
@@ -408,6 +436,7 @@
       <div class="vbadge hidden" id="emptyBadge">Нет заготовки</div>
       <div class="vhint" id="viewHint2d">X → вправо · Y ↑ вверх · наведи на элемент</div>
       <div class="tip" id="tip"></div>
+      <div class="clamp-draw-box hidden" id="clampDrawBox" aria-hidden="true"></div>
 <div class="face-menu hidden" id="faceMenu" role="menu" aria-label="Действия по грани"></div>
       <div class="empty-state" id="empty2d"></div>
       <div class="sketch-zoom hidden" id="sketchZoom" role="group" aria-label="Масштаб эскиза">
@@ -423,6 +452,8 @@
 <script src="js/tools.js"></script>
 <script src="js/model.js"></script>
 <script src="js/fixture.js"></script>
+<script src="js/fixture-view.js"></script>
+<script src="js/fixture-ui.js"></script>
 <script src="js/views.js"></script>
 <script src="js/cam.js"></script>
 <script src="js/tool-library.js"></script>

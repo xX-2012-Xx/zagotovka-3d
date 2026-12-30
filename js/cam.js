@@ -59,7 +59,7 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const rpmRound = v => Math.max(50, Math.round(v / 10) * 10);
 
-  function fmt(v, n){
+  function fmt(v, n = 2){
     if(!isFinite(v)) return '0';
     const r = Math.round(v * Math.pow(10, n)) / Math.pow(10, n);
     return (Object.is(r, -0) ? 0 : r).toFixed(n);

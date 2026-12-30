@@ -104,6 +104,13 @@
     getState: () => state,
     applyState: next => applyState(next)
   });
+  const fixtureUi = window.ZagFixtureUI.create({
+    getState: () => state,
+    refresh: () => refresh(),
+    getTopT: () => topT
+  });
+  function renderFixture(){ fixtureUi.render(state); }
+  function renderFixtureLists(){ fixtureUi.renderLists(state); }
 
   /* ---------- состояние ---------- */
 
@@ -245,8 +252,7 @@
       els.parallelH.value = state.fixture.parallelH;
       els.parallelH.disabled = !(state.fixture.type !== 'vise' && state.fixture.onParallels);
       if(els.rigidTap) els.rigidTap.checked = !!(state.machine && state.machine.tapRigid === true);
-      renderParallels();
-      renderClamps();
+      renderFixtureLists();
       renderMachineLimits();
       const mat = window.ZagCam.getMaterial(state.material);
       els.camSum.textContent = `${mat.name} · Fanuc`;
@@ -261,7 +267,7 @@
       els.oz.innerHTML = '';
       els.oz.disabled = true;
     }
-    window.ZagFixture.renderFixture(state);
+    renderFixture();
     if(sketch.active){
       els.cardStock.classList.add('open');
       const head = els.cardStock.querySelector('.acc-head');
@@ -1000,95 +1006,6 @@
     });
   }
 
-  /* Подкладки под заготовкой: важны только зоны в плане (X, Y, ширина, глубина), не высота. */
-  function renderParallels(){
-    if(!els.parallels) return;
-    els.parallels.innerHTML = '';
-    if(!Array.isArray(state.fixture.parallels)) state.fixture.parallels = [];
-    const disabled = !(state.fixture && state.fixture.onParallels !== false);
-    if(els.addParallel) els.addParallel.disabled = disabled;
-    const parallels = state.fixture.parallels;
-    if(!parallels.length){
-      const d = document.createElement('div');
-      d.className = 'clamp-empty';
-      d.textContent = disabled ? 'Подкладки отключены.' : 'Подкладки не заданы — проверка по зонам не выполняется.';
-      els.parallels.appendChild(d);
-      return;
-    }
-    const labels = { x: 'X', y: 'Y', w: 'Шир.', d: 'Глуб.' };
-    parallels.forEach((p, i) => {
-      const row = document.createElement('div');
-      row.className = 'clamp-row';
-      row.dataset.i = i;
-      row.innerHTML = ['x', 'y', 'w', 'd'].map(k =>
-        `<div class="fld"><label>${labels[k]}</label><input data-pk="${k}" type="number" step="1" value="${p[k]}" aria-label="${labels[k]} подкладки ${i + 1}"${disabled ? ' disabled' : ''}></div>`
-      ).join('') + `<button class="icon-btn" data-pdel title="Удалить подкладку" aria-label="Удалить подкладку ${i + 1}"${disabled ? ' disabled' : ''}>✕</button>`;
-      row.querySelector('[data-pdel]').addEventListener('click', () => {
-        state.fixture.parallels.splice(i, 1);
-        renderParallels();
-        refresh();
-      });
-      row.querySelectorAll('input').forEach(inp => {
-        const k = inp.dataset.pk;
-        inp.addEventListener('input', () => {
-          const v = parseFloat(inp.value.replace(',', '.'));
-          const ok = isFinite(v) && Math.abs(v) <= M.MAX_COORD && ((k === 'w' || k === 'd') ? v > 0.1 : true);
-          if(ok) p[k] = v;
-          refresh();
-        });
-        inp.addEventListener('blur', () => {
-          const v = parseFloat(inp.value.replace(',', '.'));
-          const ok = isFinite(v) && Math.abs(v) <= M.MAX_COORD && ((k === 'w' || k === 'd') ? v > 0.1 : true);
-          if(!ok) inp.value = p[k];
-        });
-      });
-      els.parallels.appendChild(row);
-    });
-  }
-
-  function renderClamps(){
-    els.clamps.innerHTML = '';
-    const clamps = state.fixture.clamps;
-    if(!clamps.length){
-      const d = document.createElement('div');
-      d.className = 'clamp-empty';
-      d.textContent = 'Прижимов и зон оснастки нет.';
-      els.clamps.appendChild(d);
-      return;
-    }
-    const labels = { x: 'X', y: 'Y', w: 'Шир.', d: 'Глуб.', zTop: 'Z верха' };
-    clamps.forEach((c, i) => {
-      const row = document.createElement('div');
-      row.className = 'clamp-row';
-      row.dataset.i = i;
-      row.innerHTML = ['x', 'y', 'w', 'd', 'zTop'].map(k =>
-        `<div class="fld"><label>${labels[k]}</label><input data-ck="${k}" type="number" step="1" value="${c[k]}" aria-label="${labels[k]} прижима ${i + 1}"></div>`
-      ).join('') + `<button class="icon-btn" data-cdel title="Удалить прижим" aria-label="Удалить прижим ${i + 1}">✕</button>`;
-      row.querySelector('[data-cdel]').addEventListener('click', () => {
-        state.fixture.clamps.splice(i, 1);
-        renderClamps();
-        refresh();
-      });
-      row.querySelectorAll('input').forEach(inp => {
-        const k = inp.dataset.ck;
-        inp.addEventListener('input', () => {
-          const v = parseFloat(inp.value.replace(',', '.'));
-          const ok = isFinite(v) && Math.abs(v) <= M.MAX_COORD && ((k === 'w' || k === 'd') ? v > 0.1 : true);
-          if(ok) c[k] = v;
-          refresh();
-        });
-        inp.addEventListener('blur', () => {
-          const v = parseFloat(inp.value.replace(',', '.'));
-          const ok = isFinite(v) && Math.abs(v) <= M.MAX_COORD && ((k === 'w' || k === 'd') ? v > 0.1 : true);
-          if(!ok) inp.value = c[k];
-        });
-      });
-      els.clamps.appendChild(row);
-    });
-  }
-
-  /* ---------- зажим: стол, тиски, прижимы ---------- */
-
   function updateTuneHints(){
     const ZC = window.ZagCam;
     const mat = ZC.getMaterial(state.material);
@@ -1228,6 +1145,11 @@
     }
   }
 
+  function drawMain3D(rm){
+    if(projects.getStep() === 'fixture' && window.ZagFixtureView) return window.ZagFixtureView.draw3D(els.c3d, state, view);
+    return V.draw3D(els.c3d, state, view, validation, replayCtl.camView(), rm);
+  }
+
   function drawAll(){
     updateResultNote();
     const has = !!state.stock;
@@ -1280,7 +1202,7 @@
     sketchT = null;
     updateViewButton();
     const rm = resultModeOn();
-    view3dInfo = V.draw3D(els.c3d, state, view, validation, replayCtl.camView(), rm);
+    view3dInfo = drawMain3D(rm);
     if(viewMode === 'top'){
       topT = V.drawTop(els.ctop, state, hover, validation, replayCtl.camView(), rm);
     } else {
@@ -1334,7 +1256,7 @@
       els.warn.textContent = '';
       els.warn.classList.add('hidden');
       els.tip.style.display = 'none';
-      window.ZagFixture.renderFixture(state);
+      renderFixture();
       drawAll();
       saveLocal();
       return;
@@ -1427,7 +1349,7 @@
     }
     els.tip.style.display = 'none';
 
-    window.ZagFixture.renderFixture(state);
+    renderFixture();
     drawAll();
     saveLocal();
   }
@@ -2485,38 +2407,6 @@
     refresh();
   });
 
-  /* ---------- зажим: тиски / прижимы ---------- */
-
-  if(els.cardFixture) els.cardFixture.querySelectorAll('[data-fixture]').forEach(b => {
-    b.addEventListener('click', () => {
-      const t = b.dataset.fixture;
-      if(t === 'chuck' || (t !== 'vise' && t !== 'clamps')) return;
-      state.fixture.type = t;
-      window.ZagFixture.renderFixture(state);
-      refresh();
-    });
-  });
-  if(els.viseRotate) els.viseRotate.addEventListener('click', () => {
-    const v = state.fixture.vise || (state.fixture.vise = { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10 });
-    v.orientation = v.orientation === 'y' ? 'x' : 'y';
-    window.ZagFixture.renderFixture(state);
-    refresh();
-  });
-  if(els.viseGap) {
-    els.viseGap.addEventListener('input', () => {
-      const v = state.fixture.vise;
-      const val = parseFloat(els.viseGap.value.replace(',', '.'));
-      if(v && isFinite(val) && val >= 0 && val <= M.MAX_COORD){
-        v.gap = val;
-        refresh();
-      }
-    });
-    els.viseGap.addEventListener('blur', () => {
-      const v = state.fixture.vise;
-      if(v) els.viseGap.value = v.gap;
-    });
-  }
-
   els.copy.addEventListener('click', async () => {
     const done = () => {
       els.copy.textContent = 'Скопировано';
@@ -2577,7 +2467,7 @@
     if(raf3d) return;
     raf3d = window.requestAnimationFrame(() => {
       raf3d = 0;
-      if(state.stock && !sketch.active) view3dInfo = V.draw3D(els.c3d, state, view, validation, replayCtl.camView(), resultModeOn());
+      if(state.stock && !sketch.active) view3dInfo = drawMain3D(resultModeOn());
     });
   }
   function resetView3D(){
@@ -2885,7 +2775,7 @@
     topT = null;
     closeFaceMenu();
     const rmR = resultModeOn();
-    view3dInfo = V.draw3D(els.c3d, state, view, validation, replayCtl.camView(), rmR);
+    view3dInfo = drawMain3D(rmR);
     if(viewMode === 'top') topT = V.drawTop(els.ctop, state, hover, validation, replayCtl.camView(), rmR);
     else V.drawSide(els.ctop, state, validation, viewMode, rmR);
   }
@@ -2966,47 +2856,6 @@
     else delete state.machine.tapRigid;
     refresh();
   });
-  els.onParallels.addEventListener('change', () => {
-    state.fixture.onParallels = els.onParallels.checked;
-    els.parallelH.disabled = !state.fixture.onParallels;
-    renderParallels();
-    refresh();
-  });
-  els.parallelH.addEventListener('input', () => {
-    const v = parseFloat(els.parallelH.value.replace(',', '.'));
-    if(isFinite(v) && v >= 0 && v <= M.MAX_COORD){
-      state.fixture.parallelH = v;
-      refresh();
-    }
-  });
-  els.parallelH.addEventListener('blur', () => { els.parallelH.value = state.fixture.parallelH; });
-
-  els.addClamp.addEventListener('click', () => {
-    if(!state.stock) return;
-    const g = M.geom(state);
-    state.fixture.clamps.push({
-      x: Math.round(g.x1 - 10), y: Math.round(g.y0 - 48), w: 20, d: 20, zTop: Math.round(g.z1 + 10)
-    });
-    renderClamps();
-    refresh();
-  });
-
-  if(els.addParallel) els.addParallel.addEventListener('click', () => {
-    if(!state.stock || state.fixture.onParallels === false) return;
-    const g = M.geom(state);
-    if(!Array.isArray(state.fixture.parallels)) state.fixture.parallels = [];
-    const d = 12;
-    const idx = state.fixture.parallels.length;
-    const span = Math.max(20, Math.round(Math.min(g.x1 - g.x0, 200)));
-    /* первые две — полосы вдоль X у краёв заготовки, дальше по кругу */
-    const y = idx % 2 === 0
-      ? Math.round(g.y0 + d / 2 + 4)
-      : Math.round(g.y1 - d / 2 - 4);
-    state.fixture.parallels.push({ x: Math.round((g.x0 + g.x1) / 2), y, w: span, d });
-    renderParallels();
-    refresh();
-  });
-
   if(els.showResult) els.showResult.addEventListener('change', () => {
     updateResultNote();
     drawAll();
@@ -3039,6 +2888,7 @@
   /* ---------- старт ---------- */
 
   projects.bind();
+  fixtureUi.bind();
 
   function reloadState(){
     state = loadState();

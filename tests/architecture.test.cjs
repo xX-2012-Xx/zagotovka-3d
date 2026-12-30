@@ -20,7 +20,7 @@ function idsOf(html){
 }
 
 const EXPECTED_SCRIPTS = {
-  'app.html': ['js/bg.js', 'js/tools.js', 'js/model.js', 'js/fixture.js', 'js/views.js', 'js/cam.js', 'js/tool-library.js', 'js/replay.js', 'js/exporters.js', 'js/projects.js', 'js/app.js'],
+  'app.html': ['js/bg.js', 'js/tools.js', 'js/model.js', 'js/fixture.js', 'js/fixture-view.js', 'js/fixture-ui.js', 'js/views.js', 'js/cam.js', 'js/tool-library.js', 'js/replay.js', 'js/exporters.js', 'js/projects.js', 'js/app.js'],
   'tools.html': ['js/bg.js', 'js/tools.js', 'js/model.js', 'js/fixture.js', 'js/cam.js', 'js/tool-library.js', 'js/tools-page.js'],
   'index.html': ['js/bg.js'],
   'help.html': ['js/bg.js']

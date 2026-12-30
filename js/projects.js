@@ -4,6 +4,13 @@
 
   const PROJECTS_KEY = 'zagotovka3d-projects-v5';
   const STEPS = ['stock', 'fixture', 'coords', 'machining', 'program'];
+  const STEP_INFO = {
+    stock: ['Шаг 1 · Заготовка', 'Создайте форму заготовки или нарисуйте эскиз. Справа — объём и вид сверху.'],
+    fixture: ['Шаг 2 · Зажим', 'Выберите тиски или прижимы. В диметрии видны стол, тиски и заготовка; поворачивайте заготовку по X/Y/Z и рисуйте прижимы поверх заготовки на виде сверху.'],
+    coords: ['Шаг 3 · Координаты', 'Выберите систему G54–G59 и положение нуля. Справа видно, где находится ноль.'],
+    machining: ['Шаг 4 · Обработка', 'Назначьте инструменты и добавьте операции. Справа — заготовка, траектории и вид сверху.'],
+    program: ['Шаг 5 · Программа', 'Проверьте лимиты станка и оснастку, сгенерируйте УП Fanuc, прогоните траекторию и скачайте .nc.']
+  };
   const $ = id => document.getElementById(id);
   const clone = o => JSON.parse(JSON.stringify(o));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
@@ -31,7 +38,8 @@
       start: $('projectStart'), list: $('projectList'), newBtn: $('newProject'),
       loadProjectBtn: $('loadProjectBtn'), loadProjectFile: $('loadProjectFile'),
       toProjects: $('toProjects'), name: $('projectName'), steps: $('projectSteps'),
-      save: $('save'), loadBtn: $('loadBtn'), load: $('load')
+      save: $('save'), loadBtn: $('loadBtn'), load: $('load'),
+      stepIntro: $('stepIntro'), stepBack: $('stepBack'), stepNext: $('stepNext'), stepCount: $('stepCount')
     };
     let db = { activeId: null, items: [] };
     let activeStep = 'stock';
@@ -102,6 +110,16 @@
       });
       const hint = $('startHint');
       if(hint) hint.classList.toggle('step-off', activeStep !== 'stock');
+      const idx = STEPS.indexOf(activeStep);
+      const info = STEP_INFO[activeStep] || STEP_INFO.stock;
+      if(el.stepIntro) el.stepIntro.innerHTML = '<b>' + info[0] + '</b><span>' + info[1] + '</span>';
+      if(el.stepBack) el.stepBack.disabled = idx <= 0;
+      if(el.stepNext) el.stepNext.disabled = idx >= STEPS.length - 1;
+      if(el.stepCount) el.stepCount.textContent = 'Шаг ' + (idx + 1) + ' из ' + STEPS.length;
+      const vh = document.querySelector('#view3d .vhint');
+      if(vh) vh.textContent = activeStep === 'fixture'
+        ? 'ЛКМ — вращать вид диметрии · колесо — масштаб · X/Y/Z — поворот заготовки в тисках'
+        : 'ЛКМ или касание — вращать · колесо — масштаб · двойной клик по грани — меню, по пустому — сброс';
       document.body.dataset.step = activeStep;
     }
     function setStep(step){
@@ -222,6 +240,14 @@
       if(el.steps) el.steps.querySelectorAll('button[data-step]').forEach(b => {
         b.addEventListener('click', () => setStep(b.dataset.step));
       });
+      if(el.stepBack) el.stepBack.addEventListener('click', () => {
+        const i = STEPS.indexOf(activeStep);
+        if(i > 0) setStep(STEPS[i - 1]);
+      });
+      if(el.stepNext) el.stepNext.addEventListener('click', () => {
+        const i = STEPS.indexOf(activeStep);
+        if(i >= 0 && i < STEPS.length - 1) setStep(STEPS[i + 1]);
+      });
       if(el.name){
         el.name.addEventListener('input', () => {
           const p = current();
@@ -263,7 +289,7 @@
     function boot(st){
       db = loadDb();
       if(db.activeId && !current()) db.activeId = null;
-      if(!current() && hasContent(st)) createFrom(st, false);
+      if(!current() && hasContent(st)) createFrom(st, true);
       else if(current()){
         const p = current();
         p.state = clone(st);
@@ -272,13 +298,13 @@
       }
       updateBar();
       renderList();
-      if(current()) hideStart(); else showStart();
+      showStart();
       setStep('stock');
     }
 
     return {
       bind, boot, sync, setStep, payload, importObject,
-      showStart, renderList, hasContent
+      showStart, renderList, hasContent, getStep: () => activeStep
     };
   }
 

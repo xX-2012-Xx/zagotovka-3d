@@ -102,6 +102,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const setVal = (id, value, evt = 'input') => evaluate(`(() => { const el = document.getElementById(${JSON.stringify(id)}); el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event(${JSON.stringify(evt)}, { bubbles:true })); return el.value; })()`);
   const setCheck = (id, checked) => evaluate(`(() => { const el = document.getElementById(${JSON.stringify(id)}); el.checked = ${checked ? 'true' : 'false'}; el.dispatchEvent(new Event('change', { bubbles:true })); return el.checked; })()`);
   const click = sel => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if(!el) throw new Error(${JSON.stringify('Нет элемента: ' + sel)}); el.click(); })()`);
+  const enterProject = async () => {
+    const onStart = await evaluate('!document.getElementById("projectStart").classList.contains("hidden")');
+    if(!onStart) return;
+    const opened = await evaluate(`(() => { const b = document.querySelector('#projectList [data-project-open]'); if(!b) return false; b.click(); return true; })()`);
+    if(!opened) await evaluate('document.getElementById("newProject").click()');
+    await sleep(180);
+  };
   const opSet = (i, k, value) => evaluate(`(() => {
     const card = document.querySelectorAll('#ops .op-card')[${i}];
     const el = card.querySelector('[data-k="${k}"]');
@@ -175,7 +182,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     }
     return false;
   };
-  const gotoApp = async () => { await send('Page.navigate', { url: appUrl }); await waitReady('#ops'); await sleep(400); };
+  const gotoApp = async () => { await send('Page.navigate', { url: appUrl }); await waitReady('#ops'); await sleep(400); await enterProject(); };
   const gotoTools = async () => { await send('Page.navigate', { url: toolsUrl }); await waitReady('#magDrum'); await sleep(400); };
   /* мини-окно магазина: добавить новый инструмент в выбранную пустую ячейку / изменить параметры занятой */
   const addMagTool = async (group, subtype, fields) => {
@@ -663,8 +670,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   });
   await test('localStorage v4: пустой старт и состояние после перезагрузки', async () => {
     await click('#removeStock');
-    await send('Page.reload');
-    await sleep(900);
+    await send('Page.reload'); await sleep(900); await enterProject();
     assert.strictEqual(await hidden('#startHint'), false, 'пустой старт должен сохраниться');
     assert.strictEqual(await hidden('#cardCoords'), true);
     await click('#preset');
@@ -672,8 +678,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('.shape-tiles .tile[data-shape="hex"]');
     await setVal('ss', '44');
     const beforeOps = await cards();
-    await send('Page.reload');
-    await sleep(900);
+    await send('Page.reload'); await sleep(900); await enterProject();
     assert.strictEqual(await cards(), beforeOps);
     const s = await summary();
     assert(s.includes('Система координат: G58'));
@@ -1111,8 +1116,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), false);
 
     /* перезагрузка сохраняет библиотеку и назначение */
-    await send('Page.reload');
-    await sleep(900);
+    await send('Page.reload'); await sleep(900); await enterProject();
     assert.deepStrictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools.map(t => t.id)'), ['u1']);
     assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=toolId]").value'), 'u1');
     meta = await evaluate('document.querySelector("#ops .op-card .tool-meta").textContent');
@@ -1434,8 +1438,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert(!msg.includes('✖'), msg);
 
     /* перезагрузка сохраняет ссылку */
-    await send('Page.reload');
-    await sleep(900);
+    await send('Page.reload'); await sleep(900); await enterProject();
     assert.strictEqual(await cards(), 2);
     assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("select[data-k=holeRef]").value'), 'op:0');
     assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("[data-k=pilotD]").value'), '5');
@@ -1580,8 +1583,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.querySelector("#ops .op-card .tbadge").textContent'), 'T1');
     await setTno('lib:u1', '5');
     await sleep(120);
-    await send('Page.reload');
-    await sleep(900);
+    await send('Page.reload'); await sleep(900); await enterProject();
     assert.strictEqual(await evaluate(`document.querySelector('#toolsList [data-tno="lib:u1"]').value`), '5');
     assert.deepStrictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).toolTno'), { 'lib:u1': 5 });
     await click('#preset');
@@ -1641,7 +1643,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert((await canvasInk('ctop')) > 10, 'вид слева с элементами');
     await click('#viewBtn'); await sleep(100);
     /* перезагрузка сохраняет элементы */
-    await send('Page.reload'); await sleep(900);
+    await send('Page.reload'); await sleep(900); await enterProject();
     assert.strictEqual(await elCards(), 2);
     const afterReload = await text('#stockElements');
     assert(afterReload.includes('В1') && afterReload.includes('У1'));
@@ -1946,7 +1948,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const setTno = (key, v) => evaluate(`(() => { const inp = document.querySelector('#toolsList [data-tno="${key}"]'); inp.value = ${JSON.stringify(String(v))}; inp.dispatchEvent(new Event('change', { bubbles: true })); return inp.value; })()`);
     await setTno('cat:mill-8', '10'); await sleep(150);
     await evaluate('(() => { const k = "zagotovka3d-v4"; const s = JSON.parse(localStorage.getItem(k)); s.magazine = Array(24).fill(null); s.magazine[0] = "cat:mill-8"; s.magazine[4] = "cat:drill-8.5"; localStorage.setItem(k, JSON.stringify(s)); })()');
-    await send('Page.reload'); await sleep(900);
+    await send('Page.reload'); await sleep(900); await enterProject();
     await setVal('progNo', '7', 'input');
     await setVal('progName', 'Плита 12', 'input');
     await sleep(150);
@@ -1965,7 +1967,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert(code.split('\n').filter(l => l.startsWith('(') && l.endsWith(')')).every(l => l.length <= 40), 'комментарии Fanuc не длиннее 40 знаков: ' + head);
     assert(code.includes('G21 G17 G40 G49 G80 G90 G94'));
     /* магазин и шапка сохраняются после перезагрузки */
-    await send('Page.reload'); await sleep(900);
+    await send('Page.reload'); await sleep(900); await enterProject();
     const st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
     assert.strictEqual(st.magazine[0], 'cat:mill-8');
     assert.strictEqual(st.magazine[4], 'cat:drill-8.5');
@@ -2054,7 +2056,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       s.magazine = Array(24).fill(null); s.magazine[0] = 'lib:u1';
       localStorage.setItem(k, JSON.stringify(s));
     })()`);
-    await send('Page.reload'); await sleep(900);
+    await send('Page.reload'); await sleep(900); await enterProject();
     assert.strictEqual(await evaluate('window.__xss === undefined'), true, 'скрипт из имени не выполнился на странице обработки');
     assert((await text('#toolsList')).includes('<img src=x'), 'имя показано текстом: ' + await text('#toolsList'));
     assert.strictEqual(await evaluate('document.querySelectorAll("#toolsList img").length'), 0, 'в списке инструментов не появилось img из имени');
@@ -2098,6 +2100,88 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     /* сквозное отверстие — выбор режима глубины недоступен */
     await opSet(0, 'through', true); await sleep(120);
     assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=depthMode]").disabled'), true);
+    await click('#preset');
+  });
+
+  await test('зажим: отдельный экран, диметрия тисков, поворот X/Y/Z и рисование прижимов', async () => {
+    await click('#preset'); await click('#clear');
+    await click('#projectSteps button[data-step="fixture"]'); await sleep(120);
+    assert.strictEqual(await evaluate('document.getElementById("cardStock").classList.contains("step-off")'), true);
+    assert.strictEqual(await evaluate('document.getElementById("cardFixture").classList.contains("step-off")'), false);
+    assert((await text('#stepIntro')).includes('Шаг 2 · Зажим'));
+    assert.strictEqual(await evaluate('document.getElementById("stepCount").textContent'), 'Шаг 2 из 5');
+    await click('#cardFixture [data-fixture="vise"]'); await sleep(120);
+    assert.strictEqual(await hidden('#fixtureVise'), false);
+    assert((await canvasInk('c3d')) > 25, 'в диметрии должны быть видны стол, тиски и заготовка');
+    assert((await text('#viseInfo')).includes('Безопасная высота Z'), await text('#viseInfo'));
+    assert((await text('#viseInfo')).includes('губок'), await text('#viseInfo'));
+    let rot = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).fixture.vise.rot');
+    assert.deepStrictEqual(rot, { x: 0, y: 0, z: 0 });
+    await click('#cardFixture [data-rot="x"]'); await sleep(80);
+    await click('#cardFixture [data-rot="y"]'); await sleep(80);
+    await click('#cardFixture [data-rot="z"]'); await sleep(80);
+    rot = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).fixture.vise.rot');
+    assert.deepStrictEqual(rot, { x: 90, y: 90, z: 90 });
+    assert((await text('#stockRotInfo')).includes('X 90° · Y 90° · Z 90°'));
+    await click('#stockRotReset'); await sleep(80);
+    rot = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).fixture.vise.rot');
+    assert.deepStrictEqual(rot, { x: 0, y: 0, z: 0 });
+
+    /* рисуем прижим мышью поверх заготовки на виде сверху */
+    await setVal('clampDrawH', '15');
+    await click('#drawClamp'); await sleep(100);
+    assert.strictEqual(await hidden('#drawClampHint'), false);
+    const drag = await evaluate(`(() => {
+      const c = document.getElementById('ctop'); const r = c.getBoundingClientRect();
+      const s = JSON.parse(localStorage.getItem('zagotovka3d-v4')); const g = window.ZagModel.geom(s);
+      const padL=58, padR=70, padT=64, padB=46;
+      const availW=Math.max(40,r.width-padL-padR), availH=Math.max(40,r.height-padT-padB);
+      const bw=g.x1-g.x0, bh=g.y1-g.y0; const scale=Math.min(availW/bw, availH/bh);
+      const x0s=padL+(availW-bw*scale)/2, yTopS=padT+(availH-bh*scale)/2;
+      const ox=x0s-g.x0*scale, oy=yTopS+g.y1*scale;
+      const P=(x,y)=>({x:r.left+ox+x*scale, y:r.top+oy-y*scale});
+      return { from:P(10,10), to:P(90,50) };
+    })()`);
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x: drag.from.x, y: drag.from.y, button:'none' });
+    await send('Input.dispatchMouseEvent', { type:'mousePressed', x: drag.from.x, y: drag.from.y, button:'left', clickCount:1 });
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x: drag.to.x, y: drag.to.y, button:'left', buttons:1 });
+    await send('Input.dispatchMouseEvent', { type:'mouseReleased', x: drag.to.x, y: drag.to.y, button:'left', clickCount:1 });
+    await sleep(150);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#clamps .clamp-row").length'), 1);
+    let cl = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).fixture.clamps[0]');
+    assert(cl.w === 80 && cl.d === 40 && cl.x === 50 && cl.y === 30, JSON.stringify(cl));
+    assert.strictEqual(cl.zTop, 15, 'высота прижима над заготовкой 15 мм → Z верха 15');
+    assert.strictEqual(await hidden('#drawClampHint'), true);
+    assert.strictEqual(await evaluate('document.querySelector("#clamps input[data-ck=h]").value'), '15');
+    /* правим высоту прижима в списке */
+    await evaluate(`(() => { const el = document.querySelector('#clamps input[data-ck="h"]'); el.value = '25'; el.dispatchEvent(new Event('input', { bubbles:true })); })()`);
+    await sleep(80);
+    cl = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).fixture.clamps[0]');
+    assert.strictEqual(cl.zTop, 25);
+    assert((await text('#viseInfo')).includes('Прижимов:'), await text('#viseInfo'));
+
+    /* переходы между отдельными экранами */
+    await click('#stepNext'); await sleep(80);
+    assert((await text('#stepIntro')).includes('Шаг 3 · Координаты'));
+    assert.strictEqual(await evaluate('document.getElementById("cardCoords").classList.contains("step-off")'), false);
+    await click('#stepBack'); await sleep(80);
+    assert((await text('#stepIntro')).includes('Шаг 2 · Зажим'));
+    await click('#preset');
+  });
+
+  await test('окно проектов показывается всегда, старое состояние попадает в список', async () => {
+    await evaluate(`(() => {
+      const k = 'zagotovka3d-v4';
+      const s = JSON.parse(localStorage.getItem(k));
+      localStorage.removeItem('zagotovka3d-projects-v5');
+      localStorage.setItem(k, JSON.stringify(s));
+    })()`);
+    await send('Page.reload'); await sleep(900);
+    assert.strictEqual(await hidden('#projectStart'), false, 'окно выбора проектов должно быть видно даже при сохранённом состоянии');
+    assert((await evaluate('document.querySelectorAll("#projectList .project-row").length')) >= 1, 'старый проект должен быть в списке');
+    assert((await text('#projectList')).includes('заготовка есть'));
+    await enterProject();
+    assert.strictEqual(await hidden('#projectStart'), true);
     await click('#preset');
   });
 
@@ -2151,7 +2235,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.getElementById("cardCam").classList.contains("step-off")'), false);
     assert.strictEqual(await evaluate('document.getElementById("cardStock").classList.contains("step-off")'), true);
     await send('Page.reload'); await sleep(900);
-    assert.strictEqual(await hidden('#projectStart'), true, 'активный проект должен открыться после перезагрузки');
+    assert.strictEqual(await hidden('#projectStart'), false, 'при открытии снова показывается окно выбора проектов');
+    assert((await evaluate('document.getElementById("projectList").textContent')).includes('Тиски тест'), 'проект должен быть в списке');
+    await enterProject();
+    assert.strictEqual(await hidden('#projectStart'), true);
     assert.strictEqual(await evaluate('document.getElementById("projectName").value'), 'Тиски тест');
     assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).fixture.vise.gap'), 15);
     await click('#preset');

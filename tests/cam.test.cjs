@@ -46,7 +46,7 @@ t('emptyState: материал, пост, оснастка по умолчан�
   assert.strictEqual(C.MACHINE.clearance, 20, 'безопасная высота по умолчанию — 20 мм');
   assert.deepStrictEqual(s.fixture, {
     type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [],
-    vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 400, tableY: 700 }
+    vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 400, tableY: 700, rot: { x: 0, y: 0, z: 0 } }
   });
   const r = C.generate(s, 'fanuc-0i-mf');
   assert.strictEqual(r.ok, false);
@@ -1336,6 +1336,35 @@ t('тиски: зазор 0 запрещает сквозной проход в�
   s2.fixture.vise.orientation = 'y';
   const ry = C.generate(s2);
   assert.strictEqual(ry.ok, true, JSON.stringify(ry.errors));
+});
+
+t('тиски: прижимы поверх заготовки и поворот по X/Y/Z учитываются в безопасной высоте и столкновениях', () => {
+  const s = boxState(100, 60, 12);
+  s.fixture.type = 'vise';
+  s.fixture.clamps = [{ x: 85, y: 45, w: 20, d: 20, zTop: 80 }];
+  s.ops = [M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 8.5, depth: 5, through: false, toolId: 'drill-8.5' })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert.strictEqual(r.safeZ, 100, 'прижим выше губок поднимает безопасную высоту');
+  s.fixture.clamps = [];
+  const r0 = C.generate(s);
+  assert.strictEqual(r0.safeZ, 63, 'без прижимов безопасная высота по верху губок 43 + 20');
+
+  const s2 = boxState(100, 60, 12);
+  s2.fixture.type = 'vise';
+  s2.fixture.clamps = [{ x: 50, y: 30, w: 20, d: 20, zTop: 20 }];
+  s2.ops = [Object.assign(M.normalizeOp({ type: 'slot', y: 30, depth: 4, toolId: 'mill-10' }), { s: null, f: null, ap: null, passes: null })];
+  const rs = C.generate(s2);
+  assert.strictEqual(rs.ok, false);
+  assert(rs.errors.some(e => e.includes('задевает прижим/оснастку №1')), JSON.stringify(rs.errors));
+
+  /* поворот заготовки вокруг X на 90°: высота 12 → 60, платформа уходит на новый низ */
+  const s3 = boxState(100, 60, 12);
+  s3.fixture.type = 'vise';
+  s3.fixture.vise.rot = { x: 90, y: 0, z: 0 };
+  s3.ops = [M.normalizeOp({ type: 'hole', x: 20, y: 6, d: 8.5, depth: 5, through: false, toolId: 'drill-8.5' })];
+  const rr = C.generate(s3);
+  assert.strictEqual(rr.safeZ, 44, 'верх повёрнутой заготовки Z24 выше губок Z19 → безопасная Z44');
 });
 
 console.log(ok + ' tests passed');
