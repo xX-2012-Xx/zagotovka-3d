@@ -2134,11 +2134,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const drag = await evaluate(`(() => {
       const c = document.getElementById('ctop'); const r = c.getBoundingClientRect();
       const s = JSON.parse(localStorage.getItem('zagotovka3d-v4')); const g = window.ZagModel.geom(s);
+      const fd = window.ZagFixtureDraw.plan(s, g);
+      let bx0=g.x0, bx1=g.x1, by0=g.y0, by1=g.y1;
+      window.ZagFixtureDraw.topPoints(fd).forEach(p => { bx0=Math.min(bx0,p.x); bx1=Math.max(bx1,p.x); by0=Math.min(by0,p.y); by1=Math.max(by1,p.y); });
       const padL=58, padR=70, padT=64, padB=46;
       const availW=Math.max(40,r.width-padL-padR), availH=Math.max(40,r.height-padT-padB);
-      const bw=g.x1-g.x0, bh=g.y1-g.y0; const scale=Math.min(availW/bw, availH/bh);
+      const bw=bx1-bx0, bh=by1-by0; const scale=Math.min(availW/bw, availH/bh);
       const x0s=padL+(availW-bw*scale)/2, yTopS=padT+(availH-bh*scale)/2;
-      const ox=x0s-g.x0*scale, oy=yTopS+g.y1*scale;
+      const ox=x0s-bx0*scale, oy=yTopS+by1*scale;
       const P=(x,y)=>({x:r.left+ox+x*scale, y:r.top+oy-y*scale});
       return { from:P(10,10), to:P(90,50) };
     })()`);

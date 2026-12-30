@@ -569,27 +569,8 @@
       { x: axisLen, y: 0, z: 0 }, { x: 0, y: axisLen, z: 0 }, { x: 0, y: 0, z: axisLen }
     ];
 
-    const fx = state.fixture || {};
-    const clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
-    const parallels = fx.onParallels !== false && Array.isArray(fx.parallels) ? fx.parallels : [];
-    const clampBaseZ = fx.onParallels !== false ? g.z0 - Math.max(0, fx.parallelH || 0) : g.z0;
-    parallels.forEach(pr => {
-      [
-        { x: pr.x - pr.w / 2, y: pr.y - pr.d / 2, z: clampBaseZ }, { x: pr.x + pr.w / 2, y: pr.y - pr.d / 2, z: clampBaseZ },
-        { x: pr.x + pr.w / 2, y: pr.y + pr.d / 2, z: clampBaseZ }, { x: pr.x - pr.w / 2, y: pr.y + pr.d / 2, z: clampBaseZ },
-        { x: pr.x - pr.w / 2, y: pr.y - pr.d / 2, z: g.z0 }, { x: pr.x + pr.w / 2, y: pr.y - pr.d / 2, z: g.z0 },
-        { x: pr.x + pr.w / 2, y: pr.y + pr.d / 2, z: g.z0 }, { x: pr.x - pr.w / 2, y: pr.y + pr.d / 2, z: g.z0 }
-      ].forEach(p => fitPts.push(p));
-    });
-    clamps.forEach(c => {
-      const z = Math.max(c.zTop, clampBaseZ + 1);
-      [
-        { x: c.x - c.w / 2, y: c.y - c.d / 2, z: clampBaseZ }, { x: c.x + c.w / 2, y: c.y - c.d / 2, z: clampBaseZ },
-        { x: c.x + c.w / 2, y: c.y + c.d / 2, z: clampBaseZ }, { x: c.x - c.w / 2, y: c.y + c.d / 2, z: clampBaseZ },
-        { x: c.x - c.w / 2, y: c.y - c.d / 2, z }, { x: c.x + c.w / 2, y: c.y - c.d / 2, z },
-        { x: c.x + c.w / 2, y: c.y + c.d / 2, z }, { x: c.x - c.w / 2, y: c.y + c.d / 2, z }
-      ].forEach(p => fitPts.push(p));
-    });
+    const fd = window.ZagFixtureDraw.plan(state, g);
+    window.ZagFixtureDraw.fit3D(fd).forEach(p => fitPts.push(p));
     stockEls.forEach(be => {
       if(be.kind !== 'boss') return;
       M.elementFootprint(be, 12).forEach(p => {
@@ -702,32 +683,7 @@
       }
     }
 
-    /* ---- подкладки под заготовкой (зоны в плане, высота — только для показа) ---- */
-    parallels.forEach((pr, pi) => {
-      const zLo = clampBaseZ, zHi = g.z0;
-      const xa = pr.x - pr.w / 2, xb = pr.x + pr.w / 2, ya = pr.y - pr.d / 2, yb = pr.y + pr.d / 2;
-      const q = (x, y, z) => P({ x, y, z });
-      const bot = [q(xa, ya, zLo), q(xb, ya, zLo), q(xb, yb, zLo), q(xa, yb, zLo)];
-      const top = [q(xa, ya, zHi), q(xb, ya, zHi), q(xb, yb, zHi), q(xa, yb, zHi)];
-      ctx.save();
-      ctx.strokeStyle = 'rgba(192,132,252,.75)';
-      ctx.lineWidth = 1.1;
-      for(let k = 0; k < 4; k++){
-        ctx.beginPath(); ctx.moveTo(bot[k].x, bot[k].y); ctx.lineTo(top[k].x, top[k].y); ctx.stroke();
-      }
-      polygonPath(ctx, bot);
-      ctx.strokeStyle = 'rgba(192,132,252,.32)';
-      ctx.stroke();
-      polygonPath(ctx, top);
-      ctx.fillStyle = 'rgba(192,132,252,.12)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(192,132,252,.85)';
-      ctx.lineWidth = 1.3;
-      ctx.stroke();
-      const cc = top.reduce((a, p) => ({ x: a.x + p.x / 4, y: a.y + p.y / 4 }), { x: 0, y: 0 });
-      haloText(ctx, 'Под.' + (pi + 1), cc.x, cc.y + 3.5, '#d8b4fe', BOLD, 'center');
-      ctx.restore();
-    });
+    window.ZagFixtureDraw.draw3DBase(ctx, P, state, g, fd);
 
     /* ---- элементы заготовки: выступы и вырезы ---- */
     stockEls.forEach((be, i) => {
@@ -857,32 +813,7 @@
       }
     });
 
-    /* ---- прижимы и зоны оснастки ---- */
-    clamps.forEach((c, ci) => {
-      const zt = Math.max(c.zTop, clampBaseZ + 1);
-      const xa = c.x - c.w / 2, xb = c.x + c.w / 2, ya = c.y - c.d / 2, yb = c.y + c.d / 2;
-      const q = (x, y, z) => P({ x, y, z });
-      const bot = [q(xa, ya, clampBaseZ), q(xb, ya, clampBaseZ), q(xb, yb, clampBaseZ), q(xa, yb, clampBaseZ)];
-      const top = [q(xa, ya, zt), q(xb, ya, zt), q(xb, yb, zt), q(xa, yb, zt)];
-      ctx.save();
-      ctx.strokeStyle = 'rgba(251,146,60,.8)';
-      ctx.lineWidth = 1.2;
-      for(let k = 0; k < 4; k++){
-        ctx.beginPath(); ctx.moveTo(bot[k].x, bot[k].y); ctx.lineTo(top[k].x, top[k].y); ctx.stroke();
-      }
-      polygonPath(ctx, bot);
-      ctx.strokeStyle = 'rgba(251,146,60,.35)';
-      ctx.stroke();
-      polygonPath(ctx, top);
-      ctx.fillStyle = 'rgba(251,146,60,.14)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(251,146,60,.9)';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-      const cc = top.reduce((a, p) => ({ x: a.x + p.x / 4, y: a.y + p.y / 4 }), { x: 0, y: 0 });
-      haloText(ctx, 'П' + (ci + 1), cc.x, cc.y + 3.5, '#fdba74', BOLD, 'center');
-      ctx.restore();
-    });
+    window.ZagFixtureDraw.draw3DClamps(ctx, P, state, g, fd);
 
     /* ---- траектории CAM ---- */
     if(cam && cam.segments){
@@ -1004,9 +935,7 @@
     const stockHoles = Array.isArray(stock.holes) ? stock.holes : [];
     const stockEls = Array.isArray(stock.elements) ? stock.elements : [];
     const elementIssues = (validation && validation.elementIssues) || [];
-    const fx = state.fixture || {};
-    const clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
-    const parallels = fx.onParallels !== false && Array.isArray(fx.parallels) ? fx.parallels : [];
+    const fd = window.ZagFixtureDraw.plan(state, g);
     let bx0 = g.x0, bx1 = g.x1, by0 = g.y0, by1 = g.y1;
     const grow = (x, y) => {
       if(x < bx0) bx0 = x;
@@ -1014,14 +943,7 @@
       if(y < by0) by0 = y;
       if(y > by1) by1 = y;
     };
-    parallels.forEach(pr => {
-      grow(pr.x - pr.w / 2, pr.y - pr.d / 2);
-      grow(pr.x + pr.w / 2, pr.y + pr.d / 2);
-    });
-    clamps.forEach(c => {
-      grow(c.x - c.w / 2, c.y - c.d / 2);
-      grow(c.x + c.w / 2, c.y + c.d / 2);
-    });
+    window.ZagFixtureDraw.topPoints(fd).forEach(p => grow(p.x, p.y));
     const padCam = cam ? Math.max(0, Number(cam.fitRadius) || 0) : 0;
     const fitSegsT = (cam && (cam.fitSegments || cam.segments)) || [];
     fitSegsT.forEach(sg => {
@@ -1150,21 +1072,7 @@
       ctx.restore();
     }
 
-    /* подкладки под заготовкой: зоны в плане (пунктир, под деталью) */
-    parallels.forEach((pr, pi) => {
-      const a = T(pr.x - pr.w / 2, pr.y + pr.d / 2), b = T(pr.x + pr.w / 2, pr.y - pr.d / 2);
-      ctx.save();
-      ctx.setLineDash([6, 4]);
-      ctx.fillStyle = 'rgba(192,132,252,.10)';
-      ctx.strokeStyle = 'rgba(192,132,252,.85)';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-      haloText(ctx, 'Под.' + (pi + 1), (a.x + b.x) / 2, (a.y + b.y) / 2 + 3.5, '#d8b4fe', BOLD, 'center');
-    });
+    window.ZagFixtureDraw.drawTopBase(ctx, T, state, g, fd);
 
     /* элементы заготовки: выступы и вырезы */
     stockEls.forEach((be, i) => {
@@ -1329,20 +1237,7 @@
       }
     });
 
-    /* прижимы и зоны оснастки */
-    clamps.forEach((c, ci) => {
-      const a = T(c.x - c.w / 2, c.y + c.d / 2), b = T(c.x + c.w / 2, c.y - c.d / 2);
-      ctx.save();
-      ctx.fillStyle = 'rgba(251,146,60,.14)';
-      ctx.strokeStyle = 'rgba(251,146,60,.9)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y);
-      ctx.fill();
-      ctx.stroke();
-      haloText(ctx, 'П' + (ci + 1), (a.x + b.x) / 2, (a.y + b.y) / 2 + 3.5, '#fdba74', BOLD, 'center');
-      ctx.restore();
-    });
+    window.ZagFixtureDraw.drawTopClamps(ctx, T, state, g, fd);
 
     /* траектории CAM */
     if(cam && cam.segments){

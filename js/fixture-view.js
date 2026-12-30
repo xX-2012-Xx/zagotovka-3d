@@ -89,29 +89,29 @@
       tableX0 = cx - 200;
     }
     boxFaces(faces, tableX0, tableX0 + 400, tableYc - 350, tableYc + 350, tableTop - 24, tableTop,
-      { top: '#101635', side: '#080c20', stroke: 'rgba(109,91,208,.55)', line: 1.2, alpha: 0.96 });
+      { top: '#111a33', side: '#080c20', stroke: 'rgba(100,116,139,.65)', line: 1.2, alpha: 0.96 });
 
     if(type === 'vise'){
       boxFaces(faces, vis.platform.x0, vis.platform.x1, vis.platform.y0, vis.platform.y1, vis.platform.z0, vis.platform.z1,
-        { top: '#1d2354', side: '#141a42', stroke: 'rgba(167,139,250,.75)', line: 1.3 });
+        { top: '#3b4a63', side: '#243044', stroke: 'rgba(203,213,225,.70)', line: 1.3 });
       vis.jaws.forEach(j => boxFaces(faces, j.x0, j.x1, j.y0, j.y1, j.z0, j.z1,
-        { top: '#3b3f7d', side: '#272b5e', stroke: 'rgba(196,181,253,.85)', line: 1.5 }));
+        { top: '#cbd5e1', side: '#94a3b8', stroke: '#f8fafc', line: 1.6, alpha: 0.94 }));
       pads.forEach(pr => boxFaces(faces, pr.x - pr.w / 2, pr.x + pr.w / 2, pr.y - pr.d / 2, pr.y + pr.d / 2, vis.platformTop, vis.stock.z0,
-        { top: 'rgba(192,132,252,.34)', side: 'rgba(124,58,237,.30)', stroke: 'rgba(216,180,254,.9)', line: 1.3 }));
+        { top: 'rgba(244,114,182,.62)', side: 'rgba(190,24,93,.50)', stroke: '#f9a8d4', line: 1.5 }));
     } else {
       parallels.forEach(pr => boxFaces(faces, pr.x - pr.w / 2, pr.x + pr.w / 2, pr.y - pr.d / 2, pr.y + pr.d / 2, tableTop, g.z0,
-        { top: 'rgba(167,139,250,.25)', side: 'rgba(124,58,237,.22)', stroke: 'rgba(196,181,253,.55)', line: 1 }));
+        { top: 'rgba(244,114,182,.55)', side: 'rgba(190,24,93,.42)', stroke: '#f9a8d4', line: 1.4 }));
     }
 
     /* прижимы: от основания (стол/платформа) до Z верха */
     const clampBase = type === 'vise' ? vis.platformTop : tableTop;
     clamps.forEach(c => boxFaces(faces, c.x - c.w / 2, c.x + c.w / 2, c.y - c.d / 2, c.y + c.d / 2,
       Math.min(clampBase, c.zTop - 0.5), c.zTop,
-      { top: 'rgba(251,191,36,.55)', side: 'rgba(217,119,6,.42)', stroke: 'rgba(253,230,138,.9)', line: 1.3 }));
+      { top: 'rgba(253,186,116,.65)', side: 'rgba(217,119,6,.55)', stroke: '#fed7aa', line: 1.5 }));
 
     /* заготовка: повёрнутая призма/цилиндр */
     prismFaces(faces, stockBasePoints(g), g.z0, g.z1, type === 'vise' ? rotPt : null,
-      { top: 'rgba(96,165,250,.30)', side: 'rgba(59,130,246,.22)', stroke: 'rgba(147,197,253,.85)', line: 1.4 });
+      { top: 'rgba(56,189,248,.42)', side: 'rgba(2,132,199,.34)', stroke: '#7dd3fc', line: 1.6 });
 
     /* камера как в основном 3D-виде */
     const az = view.az * Math.PI / 180;
@@ -158,8 +158,21 @@
     const label = type === 'vise'
       ? `Стол 400 × 700 · тиски: зажим вдоль ${v.orientation === 'y' ? 'Y' : 'X'} · зазор ${M.fmt(v.gap || 0)} мм`
       : 'Стол 400 × 700 · прижимы';
-    ctx.font = '11.5px ' + FONT;
+    const leg = [['заготовка', '#7dd3fc'], ['подкладки', '#f9a8d4'], ['тиски', '#e2e8f0'], ['прижимы', '#fdba74']];
+    ctx.font = '11px ' + FONT;
     ctx.textAlign = 'left';
+    let lx = 18;
+    leg.forEach(([name, col]) => {
+      const w = ctx.measureText(name).width;
+      ctx.fillStyle = 'rgba(7,10,26,.72)';
+      ctx.fillRect(lx - 4, H - 62, w + 24, 18);
+      ctx.fillStyle = col;
+      ctx.fillRect(lx, H - 57, 9, 9);
+      ctx.fillStyle = '#e2e8f5';
+      ctx.fillText(name, lx + 13, H - 48);
+      lx += w + 30;
+    });
+    ctx.font = '11.5px ' + FONT;
     ctx.fillStyle = 'rgba(7,10,26,.72)';
     const tw = ctx.measureText(label).width + 16;
     ctx.fillRect(12, H - 34, tw, 24);
