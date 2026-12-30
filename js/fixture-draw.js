@@ -106,25 +106,25 @@
       const v = fd.vise;
       const p = v.platform;
       drawBox(ctx, P, p.x0, p.x1, p.y0, p.y1, p.z0, p.z1, {
-        fill: 'rgba(71,85,105,.20)', top: 'rgba(100,116,139,.24)', stroke: 'rgba(203,213,225,.45)', line: 1.1
+        fill: 'rgba(202,138,4,.11)', top: 'rgba(253,224,71,.16)', stroke: 'rgba(253,224,71,.45)', line: 1.1
       });
       v.jaws.forEach(j => drawBox(ctx, P, j.x0, j.x1, j.y0, j.y1, j.z0, j.z1, {
-        fill: 'rgba(148,163,184,.38)', top: 'rgba(203,213,225,.36)', stroke: 'rgba(241,245,249,.95)', line: 1.5,
-        label: 'Губка', labelColor: '#f8fafc'
+        fill: 'rgba(250,204,21,.24)', top: 'rgba(253,224,71,.30)', stroke: 'rgba(254,249,195,.95)', line: 1.5,
+        label: 'Губка', labelColor: '#fef9c3'
       }));
     }
     fd.parallels.forEach((pr, pi) => drawBox(ctx, P, pr.x - pr.w / 2, pr.x + pr.w / 2, pr.y - pr.d / 2, pr.y + pr.d / 2,
       fd.baseZ, fd.padTop, {
-        fill: 'rgba(236,72,153,.34)', top: 'rgba(244,114,182,.38)', stroke: 'rgba(249,168,212,.95)', line: 1.4,
-        label: 'Под.' + (pi + 1), labelColor: '#fbcfe8'
+        fill: 'rgba(34,197,94,.30)', top: 'rgba(74,222,128,.38)', stroke: 'rgba(134,239,172,.95)', line: 1.4,
+        label: 'Под.' + (pi + 1), labelColor: '#bbf7d0'
       }));
   }
 
   function draw3DClamps(ctx, P, state, g, fd){
     fd.clamps.forEach((c, ci) => drawBox(ctx, P, c.x - c.w / 2, c.x + c.w / 2, c.y - c.d / 2, c.y + c.d / 2,
       fd.baseZ, Math.max(c.zTop, fd.baseZ + 1), {
-        fill: 'rgba(251,146,60,.32)', top: 'rgba(253,186,116,.36)', stroke: 'rgba(253,186,116,.95)', line: 1.4,
-        label: 'П' + (ci + 1), labelColor: '#fed7aa'
+        fill: 'rgba(124,58,237,.26)', top: 'rgba(196,181,253,.32)', stroke: 'rgba(221,214,254,.95)', line: 1.4,
+        label: 'П' + (ci + 1), labelColor: '#ede9fe'
       }));
   }
 
@@ -135,29 +135,29 @@
       const p = fd.vise.platform;
       const a = T(p.x0, p.y1), b = T(p.x1, p.y0);
       ctx.setLineDash([7, 4]);
-      ctx.fillStyle = 'rgba(100,116,139,.10)';
-      ctx.strokeStyle = 'rgba(203,213,225,.50)';
+      ctx.fillStyle = 'rgba(253,224,71,.07)';
+      ctx.strokeStyle = 'rgba(253,224,71,.45)';
       ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.fill(); ctx.stroke();
       ctx.setLineDash([]);
       fd.vise.jaws.forEach(j => {
         const q = T(j.x0, j.y1), r = T(j.x1, j.y0);
-        ctx.fillStyle = 'rgba(148,163,184,.32)';
-        ctx.strokeStyle = 'rgba(241,245,249,.95)';
+        ctx.fillStyle = 'rgba(250,204,21,.28)';
+        ctx.strokeStyle = 'rgba(254,249,195,.95)';
         ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.rect(q.x, q.y, r.x - q.x, r.y - q.y); ctx.fill(); ctx.stroke();
-        text(ctx, 'Губка', (q.x + r.x) / 2, (q.y + r.y) / 2, '#f8fafc');
+        text(ctx, 'Губка', (q.x + r.x) / 2, (q.y + r.y) / 2, '#fef9c3');
       });
     }
     fd.parallels.forEach((pr, pi) => {
       const a = T(pr.x - pr.w / 2, pr.y + pr.d / 2), b = T(pr.x + pr.w / 2, pr.y - pr.d / 2);
       ctx.setLineDash([6, 4]);
-      ctx.fillStyle = 'rgba(236,72,153,.17)';
-      ctx.strokeStyle = 'rgba(249,168,212,.95)';
+      ctx.fillStyle = 'rgba(34,197,94,.18)';
+      ctx.strokeStyle = 'rgba(134,239,172,.95)';
       ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.fill(); ctx.stroke();
       ctx.setLineDash([]);
-      text(ctx, 'Под.' + (pi + 1), (a.x + b.x) / 2, (a.y + b.y) / 2, '#fbcfe8');
+      text(ctx, 'Под.' + (pi + 1), (a.x + b.x) / 2, (a.y + b.y) / 2, '#bbf7d0');
     });
     ctx.restore();
   }
@@ -166,11 +166,11 @@
     ctx.save();
     fd.clamps.forEach((c, ci) => {
       const a = T(c.x - c.w / 2, c.y + c.d / 2), b = T(c.x + c.w / 2, c.y - c.d / 2);
-      ctx.fillStyle = 'rgba(251,146,60,.17)';
-      ctx.strokeStyle = 'rgba(253,186,116,.95)';
+      ctx.fillStyle = 'rgba(124,58,237,.16)';
+      ctx.strokeStyle = 'rgba(221,214,254,.95)';
       ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.fill(); ctx.stroke();
-      text(ctx, 'П' + (ci + 1), (a.x + b.x) / 2, (a.y + b.y) / 2, '#fed7aa');
+      text(ctx, 'П' + (ci + 1), (a.x + b.x) / 2, (a.y + b.y) / 2, '#ede9fe');
     });
     ctx.restore();
   }
