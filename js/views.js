@@ -397,6 +397,11 @@
       const r = Math.max(0.01, sec.d / 2);
       const top = M.circlePoints(hole.x, hole.y, r, 36).map(p => P({ x: p.x, y: p.y, z: sec.zTop }));
       const bot = M.circlePoints(hole.x, hole.y, r, 36).map(p => P({ x: p.x, y: p.y, z: sec.zBot }));
+      if(!hole.through){
+        polygonPath(ctx, bot);
+        ctx.fillStyle = 'rgba(10,34,70,.95)';
+        ctx.fill();
+      }
       cavityWalls(ctx, top, bot, 'rgba(22,62,110,.82)', 'rgba(6,20,44,.94)');
       ctx.strokeStyle = `rgba(${fill},.36)`;
       ctx.lineWidth = 1;
@@ -478,6 +483,11 @@
       const top = per.map(p => P({ x: p.x, y: p.y, z: zTop }));
       const bot = per.map(p => P({ x: p.x, y: p.y, z: zBot }));
       punchCut(ctx, () => polygonPath(ctx, top), !!el.through, redraw, () => { stockTopPath(ctx, (x, y, z) => P({ x, y, z }), g, zTop); });
+      if(!el.through){
+        polygonPath(ctx, bot);
+        ctx.fillStyle = 'rgba(10,34,70,.95)';
+        ctx.fill();
+      }
       cavityWalls(ctx, top, bot, 'rgba(22,62,110,.82)', 'rgba(6,20,44,.94)');
       ctx.save();
       ctx.setLineDash([5, 4]);
@@ -787,7 +797,7 @@
           ctx.stroke();
         }
         polygonPath(ctx, bot);
-        ctx.fillStyle = 'rgba(8,28,56,.35)';
+        ctx.fillStyle = 'rgba(10,34,70,.95)';
         ctx.fill();
         cavityWalls(ctx, top, bot, 'rgba(22,62,110,.82)', 'rgba(6,20,44,.94)');
         ctx.strokeStyle = col;
@@ -827,6 +837,7 @@
         const sTop = [P({ x: g.x0, y: op.y - slotR, z: zTop }), P({ x: g.x1, y: op.y - slotR, z: zTop }), P({ x: g.x1, y: op.y + slotR, z: zTop }), P({ x: g.x0, y: op.y + slotR, z: zTop })];
         const sBot = [P({ x: g.x0, y: op.y - slotR, z: z }), P({ x: g.x1, y: op.y - slotR, z: z }), P({ x: g.x1, y: op.y + slotR, z: z }), P({ x: g.x0, y: op.y + slotR, z: z })];
         cavityWalls(ctx, sTop, sBot, 'rgba(22,62,110,.82)', 'rgba(6,20,44,.94)');
+        polygonPath(ctx, sBot); ctx.fillStyle = 'rgba(10,34,70,.95)'; ctx.fill();
         const a1 = P({ x: g.x0, y: op.y, z: zTop }), b1 = P({ x: g.x1, y: op.y, z: zTop });
         const a2 = P({ x: g.x0, y: op.y, z }), b2 = P({ x: g.x1, y: op.y, z });
         ctx.strokeStyle = col;
