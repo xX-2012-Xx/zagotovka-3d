@@ -26,7 +26,7 @@ for (const [page, list] of Object.entries(scripts)) {
   }
 }
 
-/* навигация: «Каталог и магазин» — отдельная страница, ссылка есть в шапке всех страниц */
+/* навигация: «Магазин станка» — отдельная страница, ссылка есть в шапке всех страниц */
 for (const f of ['index.html', 'app.html', 'tools.html', 'help.html']) {
   const html = fs.readFileSync(path.join(root, f), 'utf8');
   if (!/href="tools\.html"/.test(html)) { console.log('NO LINK to tools.html in', f); bad++; }

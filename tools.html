@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Каталог и магазин — Заготовка 3D</title>
+<title>Магазин станка — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="css/site.css">
 </head>
@@ -15,7 +15,7 @@
   <nav class="site-nav" aria-label="Главное меню">
     <a href="index.html">Главная</a>
     <a href="app.html">Обработка на фрезерном станке</a>
-    <a href="tools.html" class="active" aria-current="page">Каталог и магазин</a>
+    <a href="tools.html" class="active" aria-current="page">Магазин станка</a>
     <a href="help.html">Помощь</a>
   </nav>
   <div class="header-tools">
@@ -24,103 +24,14 @@
 </header>
 
 <main class="app-shell tools-shell">
-  <aside class="sidebar tools-side">
-
-    <section class="card" id="cardCatalog">
-      <div class="cardhead">
-        <h2><span class="step-no">1</span>Каталог типов</h2>
-        <span class="acc-sum" id="catalogSum">4 типа · 10 подтипов</span>
-      </div>
-      <div class="note" style="margin-top:0">Выберите тип и подтип, проверьте параметры и добавьте инструмент в библиотеку.</div>
-      <div class="subhead" style="margin-top:10px"><span>Тип инструмента</span></div>
-      <div class="nt-groups" id="ntGroups" role="group" aria-label="Тип инструмента"></div>
-      <div class="subhead"><span>Подтип</span></div>
-      <div class="nt-subtypes" id="ntSubtypes" role="group" aria-label="Подтип инструмента"></div>
-      <div class="nt-info" id="ntInfo"></div>
-      <div class="nt-view">
-        <div class="nt-view-img" id="ntPreview"></div>
-        <div class="nt-view-info" id="ntPreviewInfo"></div>
-      </div>
-      <div class="nt-form">
-        <div class="subhead"><span>Параметры инструмента</span><span class="note" style="margin:0">значения по типу можно менять</span></div>
-        <div class="grid2">
-          <div class="fld"><label>Название</label><input id="ntName" type="text" maxlength="60" aria-label="Название нового инструмента"></div>
-          <div class="fld"><label>Ø, мм</label><input id="ntD" type="number" min="0.1" step="0.5" aria-label="Диаметр нового инструмента"></div>
-          <div class="fld" data-nt="rc"><label data-ntl="rc">R угла, мм</label><input id="ntRc" type="number" min="0" step="0.05" aria-label="Радиус скругления"></div>
-          <div class="fld" data-nt="flutes"><label>Зубьев / пластин</label><input id="ntFlutes" type="number" min="1" max="12" step="1" aria-label="Число зубьев или пластин"></div>
-          <div class="fld" data-nt="pitch"><label>Шаг резьбы, мм</label><input id="ntPitch" type="number" min="0.05" step="0.05" aria-label="Шаг резьбы"></div>
-          <div class="fld" data-nt="angle"><label data-ntl="angle">Угол фаски, °</label><input id="ntAngle" type="number" min="20" max="160" step="1" aria-label="Угол фаски"></div>
-          <div class="fld" data-nt="tipAngle"><label data-ntl="tipAngle">Угол при вершине, °</label><input id="ntTipAngle" type="number" min="20" max="180" step="1" aria-label="Угол при вершине"></div>
-          <div class="fld" data-nt="tipR"><label data-ntl="tipR">Радиус при вершине, мм</label><input id="ntTipR" type="number" min="0" step="0.05" aria-label="Радиус при вершине"></div>
-        </div>
-        <details class="adv-params">
-          <summary>Вылет, державка и код <span class="note" style="margin:0">— уже заполнено по умолчанию</span></summary>
-          <div class="grid2">
-            <div class="fld"><label>Вылет, мм</label><input id="ntStick" type="number" min="1" step="5" aria-label="Вылет из державки"></div>
-            <div class="fld"><label>Ø державки, мм</label><input id="ntHd" type="number" min="0.1" step="1" aria-label="Диаметр державки"></div>
-            <div class="fld"><label>Длина державки, мм</label><input id="ntHl" type="number" min="0" step="5" aria-label="Длина державки"></div>
-            <div class="fld"><label>Код / артикул</label><input id="ntCode" type="text" maxlength="60" aria-label="Код или артикул инструмента"></div>
-          </div>
-        </details>
-        <div class="cam-actions">
-          <button class="mini primary" id="ntAdd" type="button">Добавить в библиотеку</button>
-          <button class="mini" id="ntReset" type="button">Значения по типу</button>
-        </div>
-        <div id="ntMsg" class="tune-hint" role="status"></div>
-      </div>
-    </section>
-
-    <section class="card" id="cardLibrary">
-      <div class="cardhead">
-        <h2><span class="step-no">2</span>Мои инструменты</h2>
-        <button class="mini" id="addTool" type="button">+ Инструмент</button>
-      </div>
-      <div class="note" style="margin-top:0">Свои инструменты для всех операций. Правка — в карточке; новые появятся в списках выбора на странице обработки.</div>
-      <div class="subhead" style="margin-top:10px"><span>Библиотека</span><span class="note" id="librarySum" style="margin:0"></span></div>
-      <div id="toolsOwn"></div>
-      <div id="toolForm" class="toolform hidden">
-        <div class="grid2">
-          <div class="fld"><label>Тип</label><select id="tfKind" aria-label="Тип своего инструмента">
-            <option value="endmill">Концевая фреза</option>
-            <option value="facemill">Торцевая фреза</option>
-            <option value="drill">Сверло</option>
-            <option value="tap">Метчик</option>
-            <option value="chamfer">Фасочная фреза</option>
-          </select></div>
-          <div class="fld"><label>Название</label><input id="tfName" type="text" maxlength="60" placeholder="Например, Фреза Ø10 R1" aria-label="Название инструмента"></div>
-          <div class="fld"><label>Ø, мм</label><input id="tfD" type="number" min="0.1" step="0.5" value="10" aria-label="Диаметр инструмента"></div>
-          <div class="fld" data-tf="rc"><label data-tfl="rc">R угла, мм</label><input id="tfRc" type="number" min="0" step="0.05" value="0" aria-label="Радиус скругления фрезы"></div>
-          <div class="fld" data-tf="flutes"><label>Зубьев</label><input id="tfFlutes" type="number" min="1" max="12" step="1" value="4" aria-label="Число зубьев"></div>
-          <div class="fld" data-tf="pitch"><label>Шаг резьбы, мм</label><input id="tfPitch" type="number" min="0.05" step="0.05" value="1" aria-label="Шаг резьбы"></div>
-          <div class="fld" data-tf="angle"><label>Угол фаски, °</label><input id="tfAngle" type="number" min="20" max="160" step="1" value="90" aria-label="Угол фаски"></div>
-          <div class="fld" data-tf="tipAngle"><label>Угол при вершине, °</label><input id="tfTipAngle" type="number" min="20" max="180" step="1" value="118" aria-label="Угол при вершине"></div>
-          <div class="fld" data-tf="tipR"><label>Радиус при вершине, мм</label><input id="tfTipR" type="number" min="0" step="0.05" value="0" aria-label="Радиус при вершине"></div>
-        </div>
-        <details class="adv-params">
-          <summary>Вылет и державка <span class="note" style="margin:0">— для проверки столкновений</span></summary>
-          <div class="grid2">
-            <div class="fld"><label>Вылет, мм</label><input id="tfStick" type="number" min="1" step="5" value="60" aria-label="Вылет из державки"></div>
-            <div class="fld"><label>Ø державки, мм</label><input id="tfHd" type="number" min="0.1" step="1" value="42" aria-label="Диаметр державки"></div>
-            <div class="fld"><label>Длина державки, мм</label><input id="tfHl" type="number" min="0" step="5" value="50" aria-label="Длина державки"></div>
-          </div>
-        </details>
-        <div class="cam-actions">
-          <button class="mini primary" id="tfAdd" type="button">Добавить в библиотеку</button>
-          <button class="mini" id="tfCancel" type="button">Отмена</button>
-        </div>
-      </div>
-    </section>
-
-  </aside>
-
   <section class="tools-stage">
     <div class="tools-wrap">
 
       <div class="tools-head">
         <div>
           <div class="tools-kicker">VMC1160 · Fanuc 0i-MF Plus · ATC на 24 инструмента</div>
-          <h1>Каталог и магазин</h1>
-          <p class="note" style="margin-top:4px;max-width:620px">Каталог типов, своя библиотека и магазин станка. Всё сохраняется в проекте и доступно на странице обработки.</p>
+          <h1>Магазин станка</h1>
+          <p class="note" style="margin-top:4px;max-width:680px">24 ячейки. Пустая ячейка — «Добавить инструмент» (тип → подтип → параметры), занятая — «Изменить инструмент» или «Переставить». Всё сохраняется в проекте и доступно на странице обработки.</p>
         </div>
         <div class="tools-stat" id="toolsSummary">—</div>
       </div>
@@ -129,6 +40,14 @@
         <div class="cardhead">
           <h2 id="magTitle"><span class="step-no">ATC</span>Магазин станка · 24 ячейки</h2>
           <span class="acc-sum" id="magTopSum"></span>
+        </div>
+
+        <div class="mag-bar">
+          <div class="mag-bar-info">
+            <div class="mag-counter"><b id="magSlotLabel">Ячейка 1</b><span>из 24 · на станции смены внизу</span></div>
+            <div class="mag-info" id="magInfo"></div>
+          </div>
+          <div class="mag-actions" id="magActions"></div>
         </div>
 
         <div class="mag-carousel" aria-label="Визуальный магазин станка">
@@ -154,30 +73,19 @@
           </div>
         </div>
 
-        <div class="mag-under">
-          <div class="mag-counter"><b id="magSlotLabel">Ячейка 1</b><span>из 24 · на станции смены внизу</span></div>
-        </div>
-
-        <div class="mag-bottom">
-          <div class="mag-panel">
-            <div class="subhead" style="margin-top:0;padding-top:0;border-top:0"><span id="magPanelTitle">Ячейка 1</span></div>
-            <div id="magPreview" class="mag-preview"></div>
-            <div id="magInfo" class="tune-hint"></div>
-            <div class="mag-actions" id="magActions"></div>
-            <div id="magPicker" class="mag-pop hidden" aria-live="polite"></div>
-            <div id="magEditor" class="mag-pop hidden" aria-live="polite"></div>
-          </div>
-          <div class="mag-unplaced-box">
-            <div class="subhead" style="margin-top:0;padding-top:0;border-top:0"><span>Не размещены в магазине</span></div>
-            <div id="magUnplaced"></div>
-          </div>
-        </div>
         <div class="tune-hint">Цилиндр Ø300 × 100 в прямоугольной диметрии, в центре торца — отверстие Ø100, 24 паза 22×22 на окружности Ø250. Кликните по пазу или переключайте ячейки стрелками под цилиндром и клавишами ← →; выбранная ячейка подсвечена золотым и стоит на станции смены внизу. Инструменты показаны телами вращения параллельно оси цилиндра в половинном масштабе к реальным размерам (Ø63 — как Ø31.5) и утоплены в пазы на 2 мм.</div>
       </section>
 
     </div>
   </section>
 </main>
+
+<div class="mag-modal hidden" id="magDialog">
+  <div class="mag-modal-win" role="dialog" aria-modal="true" aria-labelledby="magDlgTitle">
+    <div class="mag-pop-head"><b id="magDlgTitle"></b><button class="icon-btn" type="button" id="magDlgClose" title="Закрыть" aria-label="Закрыть">✕</button></div>
+    <div id="magDlgBody"></div>
+  </div>
+</div>
 
 <script src="js/bg.js"></script>
 <script src="js/tools.js"></script>

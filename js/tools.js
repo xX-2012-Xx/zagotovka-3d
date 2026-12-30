@@ -14,9 +14,10 @@
   function kindAccent(kind){ return KIND_ACCENT[kind] || '#a78bfa'; }
   /* Реальные параметры формы по типу: подписи полей и значения по умолчанию. */
   const FIELD_LABELS = {
-    d: 'Ø, мм', flutes: 'Зубьев / пластин', rc: 'R угла, мм', pitch: 'Шаг резьбы, мм',
-    angle: 'Угол фаски, °', tipAngle: 'Угол при вершине, °', tipR: 'Радиус при вершине, мм',
-    stickout: 'Вылет, мм', holderD: 'Ø державки, мм', holderLen: 'Длина державки, мм', code: 'Код / артикул'
+    d: 'Ø, мм', cutLen: 'Длина режущей части, мм', flutes: 'Зубьев / пластин', rc: 'R угла, мм',
+    pitch: 'Шаг резьбы, мм', angle: 'Угол фаски, °', tipAngle: 'Угол при вершине, °',
+    tipR: 'Радиус при вершине, мм', stickout: 'Вылет, мм', holderD: 'Ø державки, мм',
+    holderLen: 'Длина державки, мм', code: 'Код / артикул'
   };
   /* Типы, которые пользователь может создать в «Моих инструментах» (резьбофреза пока только в каталоге). */
   const USER_KINDS = ['endmill', 'facemill', 'drill', 'tap', 'chamfer'];
@@ -120,18 +121,18 @@
   ];
 
   const GEOM = {
-    drill:      { tipAngle: 118, tipR: 0, stickout: 50, holderD: 40, holderLen: 55 },
-    tap:        { stickout: 55, holderD: 45, holderLen: 65 },
-    endmill:    { stickout: 60, holderD: 42, holderLen: 50 },
-    facemill:   { rc: 0.8, stickout: 40, holderD: 50, holderLen: 60 },
-    chamfer:    { angle: 90, stickout: 55, holderD: 42, holderLen: 50 },
-    threadmill: { stickout: 55, holderD: 42, holderLen: 50 }
+    drill:      { tipAngle: 118, tipR: 0, cutLen: 50, stickout: 50, holderD: 40, holderLen: 55 },
+    tap:        { cutLen: 25, stickout: 55, holderD: 45, holderLen: 65 },
+    endmill:    { cutLen: 25, stickout: 60, holderD: 42, holderLen: 50 },
+    facemill:   { rc: 0.8, cutLen: 12, stickout: 40, holderD: 50, holderLen: 60 },
+    chamfer:    { angle: 90, cutLen: 12, stickout: 55, holderD: 42, holderLen: 50 },
+    threadmill: { cutLen: 15, stickout: 55, holderD: 42, holderLen: 50 }
   };
   /* Значения по умолчанию по виду; subtype (если задан) уточняет форму по подтипу справочника. */
   function defaultsForKind(kind, subtype){
     const g = GEOM[kind] || GEOM.endmill;
     const flutes = kind === 'facemill' ? 4 : kind === 'endmill' ? 4 : kind === 'drill' ? 2 : kind === 'chamfer' ? 2 : 1;
-    const out = { stickout: g.stickout, holderD: g.holderD, holderLen: g.holderLen, flutes };
+    const out = { cutLen: g.cutLen, stickout: g.stickout, holderD: g.holderD, holderLen: g.holderLen, flutes };
     if(g.rc != null) out.rc = g.rc;
     if(g.angle != null) out.angle = g.angle;
     if(g.tipAngle != null) out.tipAngle = g.tipAngle;
@@ -140,7 +141,7 @@
     if(subtype){
       const tt = toolTypeById && toolTypeById[subtype];
       if(tt && tt.kind === kind && tt.defaults){
-        ['rc', 'angle', 'tipAngle', 'tipR', 'pitch', 'flutes'].forEach(k => {
+        ['cutLen', 'rc', 'angle', 'tipAngle', 'tipR', 'pitch', 'flutes'].forEach(k => {
           if(tt.defaults[k] != null) out[k] = tt.defaults[k];
         });
       }
@@ -153,6 +154,7 @@
     if(t.angle == null && g.angle != null) t.angle = g.angle;
     if(t.tipAngle == null && g.tipAngle != null) t.tipAngle = g.tipAngle;
     if(t.tipR == null && g.tipR != null) t.tipR = g.tipR;
+    if(t.cutLen == null) t.cutLen = g.cutLen;
     if(t.stickout == null) t.stickout = g.stickout;
     if(t.holderD == null) t.holderD = g.holderD;
     if(t.holderLen == null) t.holderLen = g.holderLen;
@@ -173,24 +175,24 @@
       id:'tap-machine', group:'tap', label:'Машинный', kind:'tap',
       source:'Склад (приёмка, TOTIME TAJ)', material:'HSS-E',
       note:'Резьба метчиком в патроне с осевой компенсацией; шаг резьбы задаётся вручную (M4–M14).',
-      fields:['d','pitch','stickout','holderD','holderLen'],
-      defaults:{ d:6, pitch:1.0, stickout:55, holderD:45, holderLen:65 },
+      fields:['d','cutLen','pitch','stickout','holderD','holderLen'],
+      defaults:{ cutLen:25, d:6, pitch:1.0, stickout:55, holderD:45, holderLen:65 },
       ops:['thread']
     },
     {
       id:'tap-spiral', group:'tap', label:'Машинный, спиральная канавка', kind:'tap',
       source:'Склад (позиция вне актов)', material:'HSS-E / TiN',
       note:'Для глухих отверстий: стружка отводится вверх по канавкам; проверьте наличие на складе.',
-      fields:['d','pitch','stickout','holderD','holderLen'],
-      defaults:{ d:8, pitch:1.25, stickout:55, holderD:45, holderLen:65 },
+      fields:['d','cutLen','pitch','stickout','holderD','holderLen'],
+      defaults:{ cutLen:25, d:8, pitch:1.25, stickout:55, holderD:45, holderLen:65 },
       ops:['thread']
     },
     {
       id:'drill-solid', group:'drill', label:'Монолитное', kind:'drill',
       source:'Склад (приёмка)', material:'Твёрдый сплав / HSS-Co',
       note:'Стандартные отверстия и отверстия под резьбу; в т.ч. Ø3,3/5/6,8/8,5/10,3 под M4–M12. Угол при вершине — 118° (HSS) или 140° (твёрдый сплав); радиус при вершине у монолитного обычно 0.',
-      fields:['d','flutes','tipAngle','tipR','stickout','holderD','holderLen'],
-      defaults:{ d:8.5, flutes:2, tipAngle:118, tipR:0, stickout:50, holderD:40, holderLen:55 },
+      fields:['d','cutLen','flutes','tipAngle','tipR','stickout','holderD','holderLen'],
+      defaults:{ cutLen:50, d:8.5, flutes:2, tipAngle:118, tipR:0, stickout:50, holderD:40, holderLen:55 },
       fieldLabels:{ tipAngle:'Угол при вершине, °', tipR:'Радиус при вершине, мм' },
       ops:['hole']
     },
@@ -198,8 +200,8 @@
       id:'drill-index', group:'drill', label:'Корпусное со сменными пластинами', kind:'drill',
       source:'Склад (лист «Сверла»)', material:'Корпус со сменными пластинами SPMX',
       note:'Крупные отверстия (Ø13–30), корпусные свёрла ZD/DSCNC; «зубья» — число режущих кромок, радиус при вершине — скругление пластины.',
-      fields:['d','flutes','tipAngle','tipR','stickout','holderD','holderLen'],
-      defaults:{ d:20, flutes:2, tipAngle:140, tipR:0.4, stickout:50, holderD:40, holderLen:55 },
+      fields:['d','cutLen','flutes','tipAngle','tipR','stickout','holderD','holderLen'],
+      defaults:{ cutLen:60, d:20, flutes:2, tipAngle:140, tipR:0.4, stickout:50, holderD:40, holderLen:55 },
       fieldLabels:{ tipAngle:'Угол при вершине (пластины), °', tipR:'Радиус пластины при вершине, мм' },
       ops:['hole']
     },
@@ -207,8 +209,8 @@
       id:'drill-center', group:'drill', label:'Центровочное', kind:'drill',
       source:'Склад (лист «Сверла»)', material:'HSS / HSSCo8',
       note:'Только засверливание/центрование под последующую обработку; не для сквозных и глубоких отверстий. На кончике — небольшой радиус (по умолчанию 0.2 мм), угол при вершине — 60° (тип A); у некоторых исполнений 90°/120°.',
-      fields:['d','flutes','tipAngle','tipR','stickout','holderD','holderLen'],
-      defaults:{ d:5, flutes:2, tipAngle:60, tipR:0.2, stickout:50, holderD:40, holderLen:55 },
+      fields:['d','cutLen','flutes','tipAngle','tipR','stickout','holderD','holderLen'],
+      defaults:{ cutLen:10, d:5, flutes:2, tipAngle:60, tipR:0.2, stickout:50, holderD:40, holderLen:55 },
       fieldLabels:{ tipAngle:'Угол при вершине, °', tipR:'Радиус на кончике, мм' },
       ops:['hole'], flags:{ center:true }
     },
@@ -216,8 +218,8 @@
       id:'mill-end-solid', group:'mill', label:'Концевая монолитная', kind:'endmill',
       source:'Склад (приёмка)', material:'Твёрдый сплав (монолитная)',
       note:'Карманы, пазы, уступы, фаски и внутренние ступени. Малые диаметры от Ø3. Зубья — z фрезы; R угла — скругление режущих кромок (R = D/2 — сферическая).',
-      fields:['d','flutes','rc','stickout','holderD','holderLen'],
-      defaults:{ d:10, flutes:4, rc:0.5, stickout:60, holderD:42, holderLen:50 },
+      fields:['d','cutLen','flutes','rc','stickout','holderD','holderLen'],
+      defaults:{ cutLen:25, d:10, flutes:4, rc:0.5, stickout:60, holderD:42, holderLen:50 },
       fieldLabels:{ rc:'R угла (скругление кромки), мм' },
       ops:['pocket','slot','face','chamfer_outer','chamfer_hole','step']
     },
@@ -225,8 +227,8 @@
       id:'mill-end-index', group:'mill', label:'Концевая корпусная', kind:'endmill',
       source:'Склад (приёмка, EAP300R)', material:'Корпус со сменными пластинами APMT',
       note:'Концевая фреза со сменными пластинами; «зубья» — число пластин (обычно 2), R угла — радиус при вершине пластины.',
-      fields:['d','flutes','rc','stickout','holderD','holderLen'],
-      defaults:{ d:16, flutes:2, rc:0.8, stickout:63, holderD:42, holderLen:50 },
+      fields:['d','cutLen','flutes','rc','stickout','holderD','holderLen'],
+      defaults:{ cutLen:20, d:16, flutes:2, rc:0.8, stickout:63, holderD:42, holderLen:50 },
       fieldLabels:{ rc:'R пластины при вершине, мм' },
       ops:['pocket','slot','face','chamfer_outer','chamfer_hole','step']
     },
@@ -234,8 +236,8 @@
       id:'mill-chamfer-90', group:'mill', label:'Фасочная 90°', kind:'chamfer',
       source:'Типовая (в актах не закреплена)', material:'Твёрдый сплав',
       note:'Фаски по верхней кромке отверстий и наружному контуру. Угол — включённый угол конуса (90° — типовая; бывают 60°/82°/100°/120°); Ø — наибольший диаметр фрезы. В комплекте по акту фасочных фрез нет — проверьте наличие.',
-      fields:['d','flutes','angle','stickout','holderD','holderLen'],
-      defaults:{ d:10, flutes:2, angle:90, stickout:55, holderD:42, holderLen:50 },
+      fields:['d','cutLen','flutes','angle','stickout','holderD','holderLen'],
+      defaults:{ cutLen:12, d:10, flutes:2, angle:90, stickout:55, holderD:42, holderLen:50 },
       fieldLabels:{ angle:'Угол фаски (включённый), °' },
       ops:['chamfer_outer','chamfer_hole']
     },
@@ -243,8 +245,8 @@
       id:'mill-face-index', group:'mill', label:'Торцевая корпусная', kind:'facemill',
       source:'Склад (приёмка, EAP400R/TSE45)', material:'Корпус со сменными пластинами APMT/SEKT',
       note:'Торцевание верхней грани; «зубья» — число пластин, R угла — радиус при вершине пластины.',
-      fields:['d','flutes','rc','stickout','holderD','holderLen'],
-      defaults:{ d:63, flutes:4, rc:0.8, stickout:40, holderD:50, holderLen:60 },
+      fields:['d','cutLen','flutes','rc','stickout','holderD','holderLen'],
+      defaults:{ cutLen:12, d:63, flutes:4, rc:0.8, stickout:40, holderD:50, holderLen:60 },
       fieldLabels:{ rc:'R пластины при вершине, мм' },
       ops:['face']
     },
@@ -252,8 +254,8 @@
       id:'threadmill-solid', group:'threadmill', label:'Твердосплавная', kind:'threadmill',
       source:'Склад (лист «Резьбофрезы», D3MT)', material:'Твёрдый сплав',
       note:'Резьбофрезерование пока не поддерживается: инструмент сохраняется в библиотеке, но в операциях не выбирается. Ø — диаметр резания по маркировке, шаг — шаг резьбы.',
-      fields:['d','pitch','stickout','holderD','holderLen'],
-      defaults:{ d:6.7, pitch:1.0, stickout:55, holderD:42, holderLen:50 },
+      fields:['d','cutLen','pitch','stickout','holderD','holderLen'],
+      defaults:{ cutLen:15, d:6.7, pitch:1.0, stickout:55, holderD:42, holderLen:50 },
       ops:[]
     }
   ];

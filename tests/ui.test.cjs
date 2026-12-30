@@ -166,6 +166,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   };
   const gotoApp = async () => { await send('Page.navigate', { url: appUrl }); await waitReady('#ops'); await sleep(400); };
   const gotoTools = async () => { await send('Page.navigate', { url: toolsUrl }); await waitReady('#magDrum'); await sleep(400); };
+  /* мини-окно магазина: добавить новый инструмент в выбранную пустую ячейку / изменить параметры занятой */
+  const addMagTool = async (group, subtype, fields) => {
+    await click('#magAddTool'); await sleep(90);
+    assert.strictEqual(await hidden('#magDialog'), false, 'мини-окно добавления открыто');
+    await evaluate(`document.querySelector('#magDlgBody [data-dlg-group="${group}"]').click()`); await sleep(60);
+    await evaluate(`document.querySelector('#magDlgBody [data-dlg-sub="${subtype}"]').click()`); await sleep(60);
+    for(const [k, v] of Object.entries(fields || {})) await setVal('dlg_' + k, v, 'input');
+    await click('[data-dlg-save]'); await sleep(160);
+  };
+  const editMagTool = async (fields) => {
+    await click('#magEditTool'); await sleep(90);
+    assert.strictEqual(await hidden('#magDialog'), false, 'мини-окно изменения открыто');
+    for(const [k, v] of Object.entries(fields || {})) await setVal('dlg_' + k, v, 'input');
+    await click('[data-dlg-save]'); await sleep(160);
+  };
 
   await test('пустой старт: нет заготовки и координат, видны только варианты создания', async () => {
     assert.strictEqual(await hidden('#empty3d'), false);
@@ -942,7 +957,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.deepStrictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).machine'), {});
   });
 
-  await test('инструменты: карточка, форма своего инструмента, правка, удаление', async () => {
+  await test('инструменты: карточка, страница магазина и мини-окно добавления/правки', async () => {
     await click('#preset');
     await sleep(150);
     assert.strictEqual(await hidden('#cardTools'), false);
@@ -951,77 +966,73 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert((await text('#toolsList')).includes('Сверло Ø8,5'));
     assert((await text('#toolsList')).includes('Концевая фреза Ø8'));
     assert((await text('#toolsList')).includes('H1 / D1'));
-    /* «Каталог и магазин» — отдельная страница tools.html, а не окно поверх app.html */
+    /* «Магазин станка» — отдельная страница tools.html, а не окно поверх app.html */
     assert.strictEqual(await evaluate('document.getElementById("openToolWindow").tagName'), 'A');
     assert.strictEqual(await evaluate('document.getElementById("openToolWindow").getAttribute("href")'), 'tools.html');
     assert.strictEqual(await evaluate('document.getElementById("toolOverlay") === null'), true);
 
     await gotoTools();
     assert((await text('#toolsSummary')).includes('В программе: 2'));
-    assert.strictEqual(await evaluate('document.querySelector(".site-nav a.active").textContent'), 'Каталог и магазин');
-    await click('#addTool');
-    assert.strictEqual(await hidden('#toolForm'), false);
-    const tfHidden = k => evaluate(`document.querySelector('#toolForm [data-tf="${k}"]').classList.contains('hidden')`);
-    /* тип: метчик — только шаг; фреза — R уголка и зубья */
-    await setVal('tfKind', 'tap', 'change');
-    assert.strictEqual(await tfHidden('rc'), true);
-    assert.strictEqual(await tfHidden('pitch'), false);
-    assert.strictEqual(await tfHidden('flutes'), true);
-    assert.strictEqual(await evaluate('document.getElementById("tfD").value'), '6');
-    await setVal('tfKind', 'endmill', 'change');
-    assert.strictEqual(await tfHidden('rc'), false);
-    assert.strictEqual(await tfHidden('pitch'), true);
-    assert.strictEqual(await tfHidden('flutes'), false);
-    /* сверло: угол и радиус при вершине; фасонная — угол фаски */
-    await setVal('tfKind', 'drill', 'change');
-    assert.strictEqual(await tfHidden('tipAngle'), false);
-    assert.strictEqual(await tfHidden('tipR'), false);
-    assert.strictEqual(await tfHidden('angle'), true);
-    assert.strictEqual(await tfHidden('rc'), true);
-    assert.strictEqual(await evaluate('document.getElementById("tfTipAngle").value'), '118');
-    await setVal('tfKind', 'chamfer', 'change');
-    assert.strictEqual(await tfHidden('angle'), false);
-    assert.strictEqual(await tfHidden('tipAngle'), true);
-    assert.strictEqual(await tfHidden('rc'), true);
-    assert.strictEqual(await evaluate('document.getElementById("tfAngle").value'), '90');
-    await setVal('tfKind', 'endmill', 'change');
-    /* невалидный диаметр — не добавляется */
-    await setVal('tfName', 'Фреза Ø12 R1 черновая', 'input');
-    await setVal('tfD', '0', 'input');
-    await click('#tfAdd');
+    assert.strictEqual(await evaluate('document.querySelector(".site-nav a.active").textContent'), 'Магазин станка');
+    /* старого каталога и «Моих инструментов» на странице нет — только магазин */
+    assert.strictEqual(await evaluate('document.getElementById("cardCatalog") === null && document.getElementById("cardLibrary") === null'), true);
+    assert.strictEqual(await hidden('#cardMagazine'), false);
+    /* мини-окно: шаг 1 — тип, шаг 2 — подтип, шаг 3 — параметры по типу */
+    await click('#magAddTool'); await sleep(100);
+    assert.strictEqual(await hidden('#magDialog'), false);
+    const dlgGroups = await evaluate('[...document.querySelectorAll("#magDlgBody [data-dlg-group]")].map(b => b.textContent)');
+    assert(dlgGroups.some(x => x.includes('Метчик')) && dlgGroups.some(x => x.includes('Сверло')) && dlgGroups.some(x => x.includes('Фреза')) && dlgGroups.some(x => x.includes('Резьбофреза')), dlgGroups.join(' | '));
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-group=\\"mill\\"]").click()'); await sleep(80);
+    const dlgSubs = await evaluate('[...document.querySelectorAll("#magDlgBody [data-dlg-sub]")].map(b => b.textContent)');
+    assert(dlgSubs.some(x => x.includes('Концевая монолитная')) && dlgSubs.some(x => x.includes('Фасочная 90°')) && dlgSubs.some(x => x.includes('Торцевая корпусная')), dlgSubs.join(' | '));
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-sub=\\"mill-end-solid\\"]").click()'); await sleep(80);
+    /* параметры фрезы: Ø, длина режущей части, зубья, R угла, вылет/державка */
+    assert((await text('#magDlgBody')).includes('Длина режущей части'));
+    assert.strictEqual(await evaluate('document.getElementById("dlg_d").value'), '10');
+    assert.strictEqual(await evaluate('document.getElementById("dlg_cutLen").value'), '25');
+    assert.strictEqual(await evaluate('document.getElementById("dlg_flutes").value'), '4');
+    assert.strictEqual(await evaluate('document.getElementById("dlg_rc").value'), '0.5');
+    assert.strictEqual(await evaluate('document.getElementById("dlg_pitch") === null'), true, 'у фрезы нет шага резьбы');
+    /* невалидный диаметр — сообщение, инструмент не добавляется */
+    await setVal('dlg_name', 'Фреза Ø12 R1 черновая', 'input');
+    await setVal('dlg_d', '0', 'input');
+    await click('[data-dlg-save]'); await sleep(80);
+    assert((await text('#dlgMsg')).includes('Ø должен быть'), await text('#dlgMsg'));
     assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools.length'), 0);
-    assert.strictEqual(await hidden('#toolForm'), false);
-    /* корректный инструмент */
-    await setVal('tfD', '12', 'input');
-    await setVal('tfRc', '1', 'input');
-    await setVal('tfFlutes', '3', 'input');
-    await setVal('tfStick', '70', 'input');
-    await setVal('tfHd', '40', 'input');
-    await setVal('tfHl', '45', 'input');
-    await click('#tfAdd');
-    await sleep(150);
-    assert.strictEqual(await hidden('#toolForm'), true);
-    const tools = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools');
-    assert.deepStrictEqual(tools, [{ id: 'u1', kind: 'endmill', subtype: 'mill-end-solid', name: 'Фреза Ø12 R1 черновая', d: 12, flutes: 3, stickout: 70, holderD: 40, holderLen: 45, rc: 1 }]);
-    assert((await text('#toolsSummary')).includes('своих: 1'));
-    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit[open]") !== null'), true, 'новый инструмент раскрыт');
-    assert((await text('#toolsOwn')).includes('Фреза Ø12 R1 черновая'));
-
-    /* правка диаметра: значение применяется, details остаётся открытым */
-    const editTool = (k, v) => evaluate(`(() => { const inp = document.querySelector('#toolsOwn .tool-edit[data-tool-id="u1"] [data-uk="${k}"]'); inp.value = ${JSON.stringify(String(v))}; inp.dispatchEvent(new Event('change', { bubbles: true })); return inp.value; })()`);
-    await editTool('d', '12.5');
+    assert.strictEqual(await hidden('#magDialog'), false);
+    /* корректные параметры: сохраняется в библиотеку и встаёт в ячейку 1 */
+    await setVal('dlg_d', '12', 'input');
+    await setVal('dlg_cutLen', '30', 'input');
+    await setVal('dlg_rc', '1', 'input');
+    await setVal('dlg_flutes', '3', 'input');
+    await setVal('dlg_stickout', '70', 'input');
+    await setVal('dlg_holderD', '40', 'input');
+    await setVal('dlg_holderLen', '45', 'input');
+    await click('[data-dlg-save]'); await sleep(160);
+    assert.strictEqual(await hidden('#magDialog'), true);
+    const st0 = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st0.magazine[0], 'lib:u1');
+    assert.deepStrictEqual(st0.tools, [{ id: 'u1', kind: 'endmill', subtype: 'mill-end-solid', name: 'Фреза Ø12 R1 черновая', d: 12, flutes: 3, cutLen: 30, stickout: 70, holderD: 40, holderLen: 45, rc: 1 }]);
+    assert((await text('#magInfo')).includes('L реж. 30') && (await text('#magInfo')).includes('не используется в программе'), await text('#magInfo'));
+    assert.strictEqual(await evaluate('document.querySelector("#magBody .mag-tools [data-mg=\\"0\\"]").getAttribute("data-kind")'), 'endmill');
+    assert.strictEqual(await evaluate('document.getElementById("magAddTool") === null'), true, 'у занятой ячейки нет «Добавить»');
+    assert.strictEqual(await evaluate('document.getElementById("magEditTool") !== null && document.getElementById("magMoveTool") !== null'), true);
+    /* правка параметров в мини-окне: диаметр применяется, невалидный — нет */
+    await editMagTool({ d: '12.5' });
     assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools[0].d'), 12.5);
-    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit").open'), true);
-    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit [data-uk=d]").value'), '12.5');
-    /* невалидное значение возвращается */
-    await editTool('d', '0');
-    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit [data-uk=d]").value'), '12.5');
+    await click('#magEditTool'); await sleep(80);
+    await setVal('dlg_d', '0', 'input');
+    await click('[data-dlg-save]'); await sleep(80);
+    assert((await text('#dlgMsg')).includes('Ø должен быть'), await text('#dlgMsg'));
+    await click('[data-dlg-cancel]'); await sleep(60);
     assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools[0].d'), 12.5);
-    /* удаление неиспользуемого */
-    await evaluate('document.querySelector("#toolsOwn [data-tudel]").click()');
-    await sleep(100);
-    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools.length'), 0);
-    assert.strictEqual(await evaluate('document.querySelectorAll("#toolsOwn .tool-edit").length'), 0);
+    /* «Удалить из ячейки»: ячейка свободна, инструмент остаётся в библиотеке */
+    await click('#magEditTool'); await sleep(80);
+    await click('[data-dlg-remove]'); await sleep(140);
+    const st1 = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st1.magazine[0], null);
+    assert.strictEqual(st1.tools.length, 1);
+    assert.strictEqual(await evaluate('document.getElementById("magAddTool") !== null'), true);
     await gotoApp();
     assert((await text('#toolsSum')).includes('2 в программе'));
   });
@@ -1033,15 +1044,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await opSet(0, 'x', '25'); await opSet(0, 'y', '42');
     await opSet(0, 'w', '30'); await opSet(0, 'h', '16'); await opSet(0, 'r', '6');
     await gotoTools();
-    await click('#addTool');
-    await setVal('tfKind', 'endmill', 'change');
-    await setVal('tfName', 'Фреза Ø12 R1', 'input');
-    await setVal('tfD', '12', 'input'); await setVal('tfRc', '1', 'input'); await setVal('tfFlutes', '3', 'input');
-    await setVal('tfStick', '70', 'input'); await setVal('tfHd', '40', 'input'); await setVal('tfHl', '45', 'input');
-    await click('#tfAdd');
-    await sleep(120);
-    /* удалить используемый инструмент можно — с подтверждением и переводом операций на замену */
-    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn [data-tudel]").disabled'), false);
+    await addMagTool('mill', 'mill-end-solid', { name: 'Фреза Ø12 R1', d: 12, rc: 1, flutes: 3, stickout: 70, holderD: 40, holderLen: 45 });
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).magazine[0]'), 'lib:u1');
     await gotoApp();
     const opt = await evaluate('[...document.querySelectorAll("#ops .op-card select[data-k=toolId] option")].map(o => o.value)');
     assert(opt.includes('u1'), 'нет своего инструмента в списке: ' + opt.join(','));
@@ -1066,13 +1070,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     let dot = await evaluate('document.querySelector("#ops .op-card .op-dot").className');
     assert(dot.includes('warn'), 'ожидалось предупреждение о врезании: ' + dot);
 
-    /* правка диаметра в библиотеке на странице инструментов: вернувшись, получаем сброшенную УП;
+    /* правка диаметра в мини-окне магазина: вернувшись, получаем сброшенную УП;
        при Ø16 и R5 карман невалиден — УП блокируется */
     await gotoTools();
-    const editTool = (k, v) => evaluate(`(() => { const inp = document.querySelector('#toolsOwn .tool-edit[data-tool-id="u1"] [data-uk="${k}"]'); inp.value = ${JSON.stringify(String(v))}; inp.dispatchEvent(new Event('change', { bubbles: true })); return inp.value; })()`);
-    await editTool('d', '16');
+    await editMagTool({ d: 16 });
     await sleep(120);
-    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit[open]") !== null'), true, 'правимая карточка остаётся раскрытой');
     await gotoApp();
     assert.strictEqual(await hidden('#gcodePreview'), true);
     assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).ops[0].toolId'), 'u1');
@@ -1085,7 +1087,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await hidden('#gcodePreview'), false);
     /* вернули Ø12 — снова можно */
     await gotoTools();
-    await editTool('d', '12');
+    await editMagTool({ d: 12 });
     await sleep(120);
     await gotoApp();
     await click('#camGenerate');
@@ -1428,79 +1430,34 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
-  await test('удаление используемого своего инструмента: подтверждение и перевод операций', async () => {
+  await test('удаление своего инструмента из ячейки: в программе он остаётся', async () => {
     await click('#preset');
     await click('#clear');
     await click('#addPocket');
     await opSet(0, 'x', '25'); await opSet(0, 'y', '42');
     await opSet(0, 'w', '30'); await opSet(0, 'h', '16'); await opSet(0, 'r', '6');
     await gotoTools();
-    await click('#addTool');
-    await setVal('tfKind', 'endmill', 'change');
-    await setVal('tfName', 'Фреза Ø10 своя', 'input');
-    await setVal('tfD', '10', 'input'); await setVal('tfRc', '1', 'input');
-    await click('#tfAdd');
-    await sleep(150);
+    await addMagTool('mill', 'mill-end-solid', { name: 'Фреза Ø10 своя', d: 10, rc: 1 });
     await gotoApp();
     await opSet(0, 'toolId', 'u1');
     await sleep(120);
     assert.strictEqual(await evaluate('document.querySelector("#ops .op-card .tbadge").textContent'), 'T1');
-    /* отмена подтверждения — инструмент и привязка остаются; удаление — на странице инструментов */
+    /* «Удалить из ячейки»: ячейка свободна, инструмент остаётся в библиотеке и в операции */
     await gotoTools();
-    let res = await evaluate(`(() => {
-      const orig = window.confirm;
-      let msg = null; window.confirm = m => { msg = m; return false; };
-      try { document.querySelector('#toolsOwn [data-tudel]').click(); } finally { window.confirm = orig; }
-      const st = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
-      return { msg, tools: st.tools.length, toolId: st.ops[0].toolId };
-    })()`);
-    assert(res.msg && res.msg.includes('используется в операциях: 1') && res.msg.includes('свой инструмент по диаметру'), JSON.stringify(res));
-    assert.strictEqual(res.tools, 1);
-    assert.strictEqual(res.toolId, 'u1');
-    /* подтверждаем — инструмент удалён, операция переведена на «свой по диаметру» Ø10 */
-    res = await evaluate(`(() => {
-      const orig = window.confirm; window.confirm = () => true;
-      try { document.querySelector('#toolsOwn [data-tudel]').click(); } finally { window.confirm = orig; }
-      const st = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
-      return { tools: st.tools.length, toolId: st.ops[0].toolId, toolD: st.ops[0].toolD };
-    })()`);
-    assert.deepStrictEqual(res, { tools: 0, toolId: 'custom', toolD: 10 });
-    assert.strictEqual(await evaluate('document.querySelectorAll("#toolsOwn .tool-edit").length'), 0);
+    await click('#magEditTool'); await sleep(80);
+    await click('[data-dlg-remove]'); await sleep(140);
+    const st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.magazine[0], null);
+    assert.strictEqual(st.tools.length, 1);
+    assert.strictEqual(st.ops[0].toolId, 'u1');
+    assert.strictEqual(await evaluate('document.getElementById("magAddTool") !== null'), true);
     await gotoApp();
-    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=toolId]").value'), 'custom');
-    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card [data-k=toolD]").value'), '10');
-    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card .tbadge").textContent'), 'T1');
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=toolId]").value'), 'u1');
     await click('#camGenerate');
     await sleep(150);
-    let msg = await text('#camMsg');
+    const msg = await text('#camMsg');
     assert(!msg.includes('✖'), msg);
-    let code = await text('#gcodePreview');
-    assert(code.includes('(OP 1 POCKET D10.00)'), code.slice(0, 300));
-
-    /* метчик: удаление используемого метчика переводит резьбу на ближайший метчик каталога */
-    await click('#clear');
-    await click('#addHole'); await opSet(0, 'x', '20'); await opSet(0, 'y', '15'); await opSet(0, 'd', '5'); await opSet(0, 'toolId', 'drill-5');
-    await click('#addThread'); await opSet(1, 'x', '20'); await opSet(1, 'y', '15');
-    await gotoTools();
-    await click('#addTool'); await setVal('tfKind', 'tap', 'change');
-    await setVal('tfName', 'Метчик M6 свой', 'input'); await setVal('tfD', '6', 'input'); await setVal('tfPitch', '1', 'input');
-    await click('#tfAdd'); await sleep(120);
-    await gotoApp();
-    await opSet(1, 'toolId', 'u1'); await sleep(120);
-    await gotoTools();
-    res = await evaluate(`(() => {
-      const orig = window.confirm; window.confirm = () => true;
-      try { document.querySelector('#toolsOwn [data-tudel]').click(); } finally { window.confirm = orig; }
-      const st = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
-      return { tools: st.tools.length, toolId: st.ops[1].toolId };
-    })()`);
-    assert.strictEqual(res.tools, 0);
-    assert.strictEqual(res.toolId, 'tap-m6');
-    await gotoApp();
-    await click('#camGenerate'); await sleep(150);
-    msg = await text('#camMsg');
-    assert(!msg.includes('✖'), msg);
-    assert((await text('#gcodePreview')).includes('G98 G84'));
+    assert((await text('#gcodePreview')).includes('(OP 1 POCKET D10.00)'));
     await click('#preset');
   });
 
@@ -1525,24 +1482,36 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.querySelector("#ops .op-card .tbadge").textContent'), 'T1');
     assert.strictEqual(await evaluate('document.querySelector("#toolsList .tool-own-btn") === null'), true, 'у своего инструмента кнопки «сделать своим» нет');
 
-    /* копия появилась в «Моих инструментах» на отдельной странице; меняем тип: сверло → метчик
+    /* копия появилась в библиотеке; ставим её в ячейку 1 и меняем тип в мини-окне: сверло → метчик
        (операция сверления несовместима → «свой по диаметру») */
+    await evaluate('(() => { const k = "zagotovka3d-v4"; const s = JSON.parse(localStorage.getItem(k)); s.magazine[0] = "lib:u1"; localStorage.setItem(k, JSON.stringify(s)); })()');
     await gotoTools();
-    assert.strictEqual(await evaluate('document.querySelectorAll("#toolsOwn .tool-edit").length'), 1);
-    assert((await text('#toolsOwn')).includes('Сверло Ø8,5'), await text('#toolsOwn'));
-    const kindSet = v => evaluate(`(() => { const s = document.querySelector('#toolsOwn .tool-edit[data-tool-id="u1"] [data-uk="kind"]'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value; })()`);
-    await kindSet('tap');
-    await sleep(150);
+    assert((await text('#magInfo')).includes('Сверло Ø8,5'), await text('#magInfo'));
+    await click('#magEditTool'); await sleep(100);
+    assert((await text('#magDlgBody')).includes('Монолитное'));
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-back]").click()'); await sleep(70);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-back]").click()'); await sleep(70);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-group=\\"tap\\"]").click()'); await sleep(70);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-sub=\\"tap-machine\\"]").click()'); await sleep(70);
+    await click('[data-dlg-save]'); await sleep(160);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
     assert.strictEqual(st.tools[0].kind, 'tap');
+    assert.strictEqual(st.tools[0].subtype, 'tap-machine');
     assert.strictEqual(st.tools[0].pitch, 1);
+    assert.strictEqual(st.tools[0].cutLen, 25);
     assert.strictEqual(st.tools[0].rc, undefined);
     assert.strictEqual(st.ops[0].toolId, 'custom', 'сверление не может использовать метчик — переведено на свой по диаметру');
     assert.strictEqual(st.ops[0].toolD, 8.5);
-    assert.strictEqual(await evaluate('document.querySelector("#toolsOwn .tool-edit[open]") !== null'), true);
     /* тип обратно на сверло и возвращаем инструмент в операцию (уже на странице обработки) */
-    await kindSet('drill');
-    await sleep(120);
+    await click('#magEditTool'); await sleep(100);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-back]").click()'); await sleep(70);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-back]").click()'); await sleep(70);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-group=\\"drill\\"]").click()'); await sleep(70);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-sub=\\"drill-solid\\"]").click()'); await sleep(70);
+    await click('[data-dlg-save]'); await sleep(160);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.tools[0].kind, 'drill');
+    assert.strictEqual(st.tools[0].subtype, 'drill-solid');
     await gotoApp();
     await opSet(0, 'toolId', 'u1');
     await sleep(120);
@@ -1735,121 +1704,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
-  await test('каталог типов: тип → подтип → параметры; визуальный магазин 24 ячейки; T ≠ ячейка; шапка УП', async () => {
+  await test('магазин 24 ячейки: мини-окно тип → подтип → параметры, геометрия, поворот, правка, перестановка', async () => {
     await click('#preset'); await click('#clear'); await sleep(120);
-    /* «Каталог и магазин» — полноценная страница tools.html; ссылка есть в карточке «Инструменты» и в шапке */
+    /* «Магазин станка» — полноценная страница tools.html; ссылка есть в карточке «Инструменты» и в шапке */
     assert.strictEqual(await evaluate('document.querySelector(".site-nav a[href=\\"tools.html\\"]") !== null'), true);
     assert.strictEqual(await evaluate('document.getElementById("openToolWindow").getAttribute("href")'), 'tools.html');
     await gotoTools();
-    assert.strictEqual(await evaluate('document.querySelector(".site-nav a.active").textContent'), 'Каталог и магазин');
-    assert.strictEqual(await hidden('#cardCatalog'), false);
-    assert.strictEqual(await hidden('#cardLibrary'), false);
+    assert.strictEqual(await evaluate('document.querySelector(".site-nav a.active").textContent'), 'Магазин станка');
     assert.strictEqual(await hidden('#cardMagazine'), false);
-    const groups = await evaluate('[...document.querySelectorAll("#ntGroups .nt-chip")].map(b => b.textContent)');
-    assert.deepStrictEqual(groups, ['Метчик', 'Сверло', 'Фреза', 'Резьбофреза']);
-    /* по умолчанию открыт первый тип — метчик; подтипы: машинный, спиральная канавка */
-    const tapSubs0 = await evaluate('[...document.querySelectorAll("#ntSubtypes .nt-chip")].map(b => b.textContent)');
-    assert.deepStrictEqual(tapSubs0, ['Машинный', 'Машинный, спиральная канавка']);
-    assert((await text('#ntInfo')).includes('Метчик · Машинный'), await text('#ntInfo'));
-    assert.strictEqual(await evaluate('document.getElementById("ntD").value'), '6');
-    assert.strictEqual(await evaluate('document.getElementById("ntPitch").value'), '1');
-    /* фреза: порядок подтипов — концевая (монолитная, корпусная), фасочная, торцевая */
-    await evaluate('document.querySelector("#ntGroups [data-ntgroup=\\"mill\\"]").click()'); await sleep(80);
-    const subs = await evaluate('[...document.querySelectorAll("#ntSubtypes .nt-chip")].map(b => b.textContent)');
-    assert.deepStrictEqual(subs, ['Концевая монолитная', 'Концевая корпусная', 'Фасочная 90°', 'Торцевая корпусная']);
-    let info = await text('#ntInfo');
-    assert(info.includes('Концевая монолитная') && info.includes('Твёрдый сплав') && info.includes('Совместимые операции'), info);
-    /* общие характеристики подставлены в поля */
-    assert.strictEqual(await evaluate('document.getElementById("ntD").value'), '10');
-    assert.strictEqual(await evaluate('document.getElementById("ntFlutes").value'), '4');
-    assert.strictEqual(await evaluate('document.getElementById("ntRc").value'), '0.5');
-    /* вид инструмента в каталоге: SVG-силуэт и реальные параметры по подтипу */
-    assert((await evaluate('document.getElementById("ntPreview").innerHTML')).includes('tool-svg'), 'предпросмотр инструмента в каталоге');
-    assert((await text('#ntPreviewInfo')).includes('R0.5') && (await text('#ntPreviewInfo')).includes('Ø10'), await text('#ntPreviewInfo'));
-    /* фреза: торцевая корпусная — свои Ø, пластины, R (подпись «R пластины при вершине») */
-    await evaluate('document.querySelector("#ntSubtypes [data-ntsub=\\"mill-face-index\\"]").click()'); await sleep(80);
-    assert((await text('#ntInfo')).includes('Торцевая корпусная'));
-    assert.strictEqual(await evaluate('document.querySelector("#cardCatalog [data-ntl=rc]").textContent'), 'R пластины при вершине, мм');
-    assert.strictEqual(await evaluate('document.getElementById("ntD").value'), '63');
-    await setVal('ntName', 'Фреза торцевая Ø50 своя', 'input');
-    await setVal('ntD', '50', 'input');
-    await setVal('ntFlutes', '5', 'input');
-    await setVal('ntRc', '0.8', 'input');
-    assert((await text('#ntPreviewInfo')).includes('R0.8') && (await text('#ntPreviewInfo')).includes('Ø50'), await text('#ntPreviewInfo'));
-    await click('#ntAdd'); await sleep(180);
-    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
-    assert.strictEqual(st.tools.length, 1);
-    assert.strictEqual(st.tools[0].kind, 'facemill');
-    assert.strictEqual(st.tools[0].subtype, 'mill-face-index');
-    assert.strictEqual(st.tools[0].name, 'Фреза торцевая Ø50 своя');
-    assert.strictEqual(st.tools[0].d, 50);
-    assert.strictEqual(st.tools[0].flutes, 5);
-    assert.strictEqual(st.tools[0].rc, 0.8);
-    assert((await text('#ntMsg')).includes('Добавлено в «Мои инструменты»'));
-    /* сверло: центровочное — все подтипы из справочника склада */
-    await evaluate('document.querySelector("#ntGroups [data-ntgroup=\\"drill\\"]").click()'); await sleep(80);
-    const drillSubs = await evaluate('[...document.querySelectorAll("#ntSubtypes .nt-chip")].map(b => b.textContent)');
-    assert(drillSubs.includes('Монолитное') && drillSubs.includes('Корпусное со сменными пластинами') && drillSubs.includes('Центровочное'), drillSubs.join(','));
-    await evaluate('document.querySelector("#ntSubtypes [data-ntsub=\\"drill-center\\"]").click()'); await sleep(80);
-    assert((await text('#ntInfo')).includes('Только засверливание'));
-    /* у центровочного сверла — угол при вершине и небольшой радиус на кончике */
-    assert.strictEqual(await evaluate('document.getElementById("ntTipAngle").value'), '60');
-    assert.strictEqual(await evaluate('document.getElementById("ntTipR").value'), '0.2');
-    assert.strictEqual(await evaluate('document.querySelector("#cardCatalog [data-ntl=tipR]").textContent'), 'Радиус на кончике, мм');
-    assert.strictEqual(await hidden('#cardCatalog [data-nt=tipAngle]'), false);
-    assert.strictEqual(await hidden('#cardCatalog [data-nt=rc]'), true);
-    await setVal('ntTipR', '0.35', 'input'); await sleep(60);
-    assert((await text('#ntPreviewInfo')).includes('∠60°') && (await text('#ntPreviewInfo')).includes('R при вершине 0.35'), await text('#ntPreviewInfo'));
-    assert((await evaluate('document.getElementById("ntPreview").innerHTML')).includes('R0.35'), 'на виде инструмента подписан радиус кончика');
-    await setVal('ntName', 'Центровочное Ø5', 'input');
-    await click('#ntAdd'); await sleep(180);
-    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
-    assert.strictEqual(st.tools.length, 2);
-    assert.strictEqual(st.tools[1].kind, 'drill');
-    assert.strictEqual(st.tools[1].subtype, 'drill-center');
-    assert.strictEqual(st.tools[1].d, 5);
-    assert.strictEqual(st.tools[1].tipAngle, 60);
-    assert.strictEqual(st.tools[1].tipR, 0.35);
-    /* фасочная фреза: реальный угол фаски (60°) и вид конуса */
-    await evaluate('document.querySelector("#ntGroups [data-ntgroup=\\"mill\\"]").click()'); await sleep(80);
-    await evaluate('document.querySelector("#ntSubtypes [data-ntsub=\\"mill-chamfer-90\\"]").click()'); await sleep(80);
-    assert.strictEqual(await evaluate('document.getElementById("ntAngle").value'), '90');
-    assert.strictEqual(await evaluate('document.querySelector("#cardCatalog [data-ntl=angle]").textContent'), 'Угол фаски (включённый), °');
-    assert.strictEqual(await hidden('#cardCatalog [data-nt=angle]'), false);
-    await setVal('ntAngle', '60', 'input'); await sleep(60);
-    assert((await text('#ntPreviewInfo')).includes('∠60°'), await text('#ntPreviewInfo'));
-    await setVal('ntName', 'Фаска 60° Ø12', 'input'); await setVal('ntD', '12', 'input');
-    await click('#ntAdd'); await sleep(180);
-    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
-    assert.strictEqual(st.tools.length, 3);
-    assert.strictEqual(st.tools[2].kind, 'chamfer');
-    assert.strictEqual(st.tools[2].angle, 60);
-    /* метчик: подтипы «Машинный» и «спиральная канавка», только шаг */
-    await evaluate('document.querySelector("#ntGroups [data-ntgroup=\\"tap\\"]").click()'); await sleep(80);
-    const tapSubs = await evaluate('[...document.querySelectorAll("#ntSubtypes .nt-chip")].map(b => b.textContent)');
-    assert(tapSubs.includes('Машинный') && tapSubs.some(x => x.includes('спиральная канавка')), tapSubs.join(','));
-    /* «Мои инструменты» — на этой же странице, без вкладок и модальных окон; у каждого своя картинка и параметры */
-    const ownText = await text('#toolsOwn');
-    assert(ownText.includes('Фреза торцевая Ø50 своя') && ownText.includes('Центровочное Ø5') && ownText.includes('Фаска 60° Ø12'), ownText);
-    assert((await evaluate('document.querySelectorAll("#toolsOwn .tool-edit .tool-svg").length')) >= 3, 'у своих инструментов есть вид');
-    assert(ownText.includes('∠60°') && ownText.includes('R при вершине 0.35'), 'реальные параметры видны в карточках');
-    assert((await text('#toolsSummary')).includes('своих: 3'));
-    const tfKinds = await evaluate('[...document.querySelectorAll("#tfKind option")].map(o => o.value)');
-    assert(tfKinds.includes('chamfer') && !tfKinds.includes('threadmill'), tfKinds.join(','));
+    /* старого каталога и «Моих инструментов» нет */
+    assert.strictEqual(await evaluate('document.getElementById("cardCatalog") === null && document.getElementById("cardLibrary") === null'), true);
 
-    /* возвращаемся на страницу обработки: базовые каталожные списки операций на месте */
-    await gotoApp();
-    await click('#addChamferHole'); await sleep(120);
-    const chOpts = await evaluate('[...document.querySelectorAll("#ops .op-card select[data-k=toolId] option")].map(o => ({ v: o.value, t: o.textContent }))');
-    assert(chOpts.some(o => o.v === 'chamfer-10-90' && o.t.includes('Фасочная фреза Ø10 90°')), JSON.stringify(chOpts.slice(0, 3)));
-    assert(!chOpts.some(o => o.v.includes('threadmill')));
-    assert((await text('#toolsList')).length > 0);
-
-    /* визуальный магазин: 24 ячейки, вращение двумя кнопками и стрелками, выбор ячейки на станции смены */
-    await click('#preset'); await sleep(120);
-    const setTno = (key, v) => evaluate(`(() => { const inp = document.querySelector('#toolsList [data-tno="${key}"]'); inp.value = ${JSON.stringify(String(v))}; inp.dispatchEvent(new Event('change', { bubbles: true })); return inp.value; })()`);
-    await setTno('cat:mill-8', '10'); await sleep(120);
-    await gotoTools();
+    /* 24 ячейки, поворот кнопками и стрелками, выбранная ячейка на станции смены внизу */
     assert.strictEqual(await evaluate('document.querySelectorAll("#magDrum .mag-slot").length'), 24);
     assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 1');
     const magAngle = () => evaluate('document.getElementById("magBody").dataset.angle');
@@ -1864,7 +1730,6 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.querySelector("#magBody .mag-sel").getAttribute("data-mgsel")'), '1', 'подсветка выбранного паза');
     await click('#magPrev'); await sleep(600);
     assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 1');
-    /* стрелки клавиатуры тоже вращают магазин */
     await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }))'); await sleep(600);
     assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 2');
     await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }))'); await sleep(600);
@@ -1881,126 +1746,190 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
     const magSelect = async slot => {
       await evaluate(`document.querySelector('#magDrum .mag-slot[data-slot="${slot}"]').click()`);
-      await sleep(80);
-    };
-    const magPick = async (slot, key) => {
-      await magSelect(slot);
-      assert.strictEqual(await evaluate('document.getElementById("magAddTool") !== null'), true, 'у пустой ячейки должна быть кнопка «Добавить инструмент»');
-      await click('#magAddTool'); await sleep(80);
-      assert.strictEqual(await hidden('#magPicker'), false, 'список инструментов открыт');
-      await evaluate(`document.querySelector('#magPicker [data-magpick="${key}"]').click()`);
-      await sleep(160);
+      await sleep(600);
     };
 
-    /* ячейка 1 → кнопка «Добавить инструмент» → список → T10 (mill-8); номер T и ячейка независимы */
-    await magPick(0, 'cat:mill-8');
-    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
-    assert.strictEqual(st.magazine[0], 'cat:mill-8');
-    assert.strictEqual(await evaluate('document.querySelector("#magBody .mag-tools [data-mg=\\"0\\"]").getAttribute("data-kind")'), 'endmill', 'инструмент нарисован телом вращения в пазу');
-    assert.strictEqual(await evaluate('document.getElementById("magAddTool") === null'), true, 'у занятой ячейки нет кнопки «Добавить»');
+    /* тип → подтип → параметры: порядок групп в мини-окне и отмена */
+    await click('#magAddTool'); await sleep(90);
+    const dlgGroups = await evaluate('[...document.querySelectorAll("#magDlgBody [data-dlg-group] b")].map(b => b.textContent)');
+    assert.deepStrictEqual(dlgGroups, ['Метчик', 'Сверло', 'Фреза', 'Резьбофреза']);
+    await click('#magDlgBody [data-dlg-cancel]'); await sleep(60);
+    assert.strictEqual(await hidden('#magDialog'), true);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).tools.length'), 0);
+
+    /* 1) фреза: подтипы по порядку; торцевая корпусная — Ø63, длина реж. части, пластины и R пластины */
+    await click('#magAddTool'); await sleep(90);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-group=\\"mill\\"]").click()'); await sleep(70);
+    const millSubs = await evaluate('[...document.querySelectorAll("#magDlgBody [data-dlg-sub] b")].map(b => b.textContent)');
+    assert.deepStrictEqual(millSubs, ['Концевая монолитная', 'Концевая корпусная', 'Фасочная 90°', 'Торцевая корпусная']);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-sub=\\"mill-face-index\\"]").click()'); await sleep(70);
+    assert((await text('#magDlgBody')).includes('Длина режущей части, мм'));
+    assert.strictEqual(await evaluate('document.getElementById("dlg_d").value'), '63');
+    assert.strictEqual(await evaluate('document.getElementById("dlg_cutLen").value'), '12');
+    assert.strictEqual(await evaluate('document.querySelector("#magDlgBody label[for=dlg_rc]").textContent'), 'R пластины при вершине, мм');
+    assert.strictEqual(await evaluate('document.querySelector("#magDlgBody details.adv-params").open'), false, 'вылет и державка свёрнуты');
+    await setVal('dlg_name', 'Фреза торцевая Ø50 своя', 'input');
+    await setVal('dlg_d', '50', 'input');
+    await setVal('dlg_cutLen', '14', 'input');
+    await setVal('dlg_flutes', '5', 'input');
+    await setVal('dlg_rc', '0.8', 'input');
+    await click('[data-dlg-save]'); await sleep(160);
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.magazine[0], 'lib:u1');
+    assert.strictEqual(st.tools.length, 1);
+    assert.strictEqual(st.tools[0].kind, 'facemill');
+    assert.strictEqual(st.tools[0].subtype, 'mill-face-index');
+    assert.strictEqual(st.tools[0].name, 'Фреза торцевая Ø50 своя');
+    assert.strictEqual(st.tools[0].d, 50);
+    assert.strictEqual(st.tools[0].cutLen, 14);
+    assert.strictEqual(st.tools[0].flutes, 5);
+    assert.strictEqual(st.tools[0].rc, 0.8);
+    assert.strictEqual(await evaluate('document.querySelector("#magBody .mag-tools [data-mg=\\"0\\"]").getAttribute("data-kind")'), 'facemill', 'торцевая нарисована телом вращения в пазу');
+    assert((await text('#magInfo')).includes('L реж. 14') && (await text('#magInfo')).includes('Ø50'), await text('#magInfo'));
+    assert.strictEqual(await evaluate('document.getElementById("magAddTool") === null'), true, 'у занятой ячейки нет «Добавить»');
     assert.strictEqual(await evaluate('document.getElementById("magEditTool") !== null && document.getElementById("magMoveTool") !== null'), true, 'у занятой ячейки — «Изменить инструмент» и «Переставить»');
-    assert.strictEqual(await hidden('#magPicker'), true);
-    assert((await text('#magDrum .mag-slot[data-slot="0"]')).includes('T10'));
-    assert((await text('#magDrum .mag-slot[data-slot="0"]')).includes('Концевая фреза Ø8'));
-    /* пока сверло T1 не в магазине — на странице обработки предупреждение */
-    await gotoApp();
-    assert((await warn()).includes('Инструмент T1') && (await warn()).includes('не назначен в ячейку магазина'), await warn());
-    /* ячейка 5 → сверло T1; в списке есть группы «В программе» и «Каталог VMC1160» */
-    await gotoTools();
+
+    /* 2) сверло: подтипы; центровочное — угол 60° и радиус кончика 0.2 */
     await magSelect(4);
-    await click('#magAddTool'); await sleep(80);
-    const pickGroups = await evaluate('[...document.querySelectorAll("#magPicker .mag-pick-group")].map(e => e.textContent)');
-    assert(pickGroups.includes('В программе') && pickGroups.includes('Каталог VMC1160'), pickGroups.join(','));
-    await evaluate('document.querySelector("#magPicker [data-magpick=\\"cat:drill-8.5\\"]").click()'); await sleep(160);
+    await click('#magAddTool'); await sleep(90);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-group=\\"drill\\"]").click()'); await sleep(70);
+    const drillSubs = await evaluate('[...document.querySelectorAll("#magDlgBody [data-dlg-sub] b")].map(b => b.textContent)');
+    assert.deepStrictEqual(drillSubs, ['Монолитное', 'Корпусное со сменными пластинами', 'Центровочное']);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-sub=\\"drill-center\\"]").click()'); await sleep(70);
+    assert.strictEqual(await evaluate('document.getElementById("dlg_d").value'), '5');
+    assert.strictEqual(await evaluate('document.getElementById("dlg_cutLen").value'), '10');
+    assert.strictEqual(await evaluate('document.getElementById("dlg_tipAngle").value'), '60');
+    assert.strictEqual(await evaluate('document.getElementById("dlg_tipR").value'), '0.2');
+    assert.strictEqual(await evaluate('document.querySelector("#magDlgBody label[for=dlg_tipR]").textContent'), 'Радиус на кончике, мм');
+    assert.strictEqual(await evaluate('document.getElementById("dlg_pitch") === null'), true);
+    await setVal('dlg_name', 'Центровочное Ø5', 'input');
+    await setVal('dlg_tipR', '0.35', 'input');
+    await click('[data-dlg-save]'); await sleep(160);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
-    assert.strictEqual(st.magazine[4], 'cat:drill-8.5');
-    assert((await text('#magDrum .mag-slot[data-slot="4"]')).includes('T1'));
-    await gotoApp();
-    assert(await warnHidden(), 'после размещения обоих инструментов предупреждений нет: ' + await warn());
+    assert.strictEqual(st.magazine[4], 'lib:u2');
+    assert.strictEqual(st.tools[1].kind, 'drill');
+    assert.strictEqual(st.tools[1].subtype, 'drill-center');
+    assert.strictEqual(st.tools[1].tipAngle, 60);
+    assert.strictEqual(st.tools[1].tipR, 0.35);
+    assert.strictEqual(st.tools[1].cutLen, 10);
+    assert.strictEqual(await evaluate('document.querySelector("#magBody .mag-tools [data-mg=\\"4\\"]").getAttribute("data-kind")'), 'drill');
+
+    /* 3) метчик: подтипы и поле шага (без зубьев/радиуса); фасочная — угол фаски */
+    await magSelect(6);
+    await click('#magAddTool'); await sleep(90);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-group=\\"tap\\"]").click()'); await sleep(70);
+    const tapSubs = await evaluate('[...document.querySelectorAll("#magDlgBody [data-dlg-sub] b")].map(b => b.textContent)');
+    assert.deepStrictEqual(tapSubs, ['Машинный', 'Машинный, спиральная канавка']);
+    await evaluate('document.querySelector("#magDlgBody [data-dlg-sub=\\"tap-machine\\"]").click()'); await sleep(70);
+    assert.strictEqual(await evaluate('document.getElementById("dlg_d").value'), '6');
+    assert.strictEqual(await evaluate('document.getElementById("dlg_pitch").value'), '1');
+    assert.strictEqual(await evaluate('document.getElementById("dlg_flutes") === null'), true, 'у метчика нет поля зубьев');
+    await setVal('dlg_pitch', '1.25', 'input');
+    await setVal('dlg_cutLen', '28', 'input');
+    await click('[data-dlg-save]'); await sleep(160);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.magazine[6], 'lib:u3');
+    assert.strictEqual(st.tools[2].kind, 'tap');
+    assert.strictEqual(st.tools[2].pitch, 1.25);
+    assert.strictEqual(st.tools[2].cutLen, 28);
+    assert.strictEqual(st.tools[2].name, 'Метчик M6×1.25', 'имя по умолчанию для метчика: ' + st.tools[2].name);
+    await magSelect(8);
+    await addMagTool('mill', 'mill-chamfer-90', { angle: 60, d: 12, name: 'Фаска 60° Ø12' });
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.tools[3].kind, 'chamfer');
+    assert.strictEqual(st.tools[3].angle, 60);
+    assert.strictEqual(st.tools[3].d, 12);
+    assert((await text('#magTopSum')).includes('4 из 24'), await text('#magTopSum'));
+
+    /* «Изменить инструмент»: ячейка 1 — меняем Ø/длину реж. части, затем удаляем из ячейки */
+    await magSelect(0);
+    await click('#magEditTool'); await sleep(100);
+    assert.strictEqual(await hidden('#magDialog'), false);
+    assert.strictEqual(await evaluate('document.getElementById("dlg_d").value'), '50');
+    await setVal('dlg_d', '40', 'input');
+    await setVal('dlg_cutLen', '12', 'input');
+    await click('[data-dlg-save]'); await sleep(160);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.tools[0].d, 40);
+    assert.strictEqual(st.tools[0].cutLen, 12);
+    await click('#magEditTool'); await sleep(90);
+    await click('[data-dlg-remove]'); await sleep(160);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.magazine[0], null);
+    assert((st.tools || []).some(t => t.id === 'u1'), 'инструмент остался в библиотеке');
+    assert.strictEqual(await evaluate('document.getElementById("magAddTool") !== null'), true);
+    assert((await text('#magTopSum')).includes('3 из 24'), await text('#magTopSum'));
 
     /* «Переставить»: ячейка 5 → свободная ячейка 3, затем обратно */
-    await gotoTools();
     await magSelect(4);
     await click('#magMoveTool'); await sleep(80);
     assert.strictEqual(await evaluate('document.getElementById("magMoveCancel") !== null && document.getElementById("magActions").textContent.includes("Переставить")'), true, 'режим перестановки');
-    await evaluate('document.querySelector("#magDrum .mag-slot[data-slot=\\"2\\"]").click()'); await sleep(160);
+    await evaluate('document.querySelector("#magDrum .mag-slot[data-slot=\\"2\\"]").click()'); await sleep(600);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
-    assert.strictEqual(st.magazine[2], 'cat:drill-8.5');
+    assert.strictEqual(st.magazine[2], 'lib:u2');
     assert.strictEqual(st.magazine[4], null);
     assert.strictEqual(await text('#magSlotLabel'), 'Ячейка 3');
     await click('#magMoveTool'); await sleep(60);
-    await evaluate('document.querySelector("#magDrum .mag-slot[data-slot=\\"4\\"]").click()'); await sleep(160);
+    await evaluate('document.querySelector("#magDrum .mag-slot[data-slot=\\"4\\"]").click()'); await sleep(600);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
-    assert.strictEqual(st.magazine[4], 'cat:drill-8.5');
+    assert.strictEqual(st.magazine[4], 'lib:u2');
     assert.strictEqual(st.magazine[2], null);
 
-    /* «Переставить» на занятую ячейку: предупреждение, отмена — без изменений, подтверждение — обмен местами */
-    await magSelect(0); /* mill-8 */
+    /* «Переставить» на занятую ячейку: подтверждение и обмен местами */
+    await magSelect(4);
     await click('#magMoveTool'); await sleep(60);
     let sw = await evaluate(`(() => {
       const orig = window.confirm; let msg = null;
       window.confirm = m => { msg = m; return false; };
-      try { document.querySelector('#magDrum .mag-slot[data-slot="4"]').click(); } finally { window.confirm = orig; }
+      try { document.querySelector('#magDrum .mag-slot[data-slot="6"]').click(); } finally { window.confirm = orig; }
       const s = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
-      return { msg, s0: s.magazine[0], s4: s.magazine[4], move: document.getElementById('magMoveCancel') !== null };
+      return { msg, s4: s.magazine[4], s6: s.magazine[6], move: document.getElementById('magMoveCancel') !== null };
     })()`);
-    assert(sw.msg && sw.msg.includes('Ячейка 5 занята') && sw.msg.includes('Поменять инструменты местами'), JSON.stringify(sw));
-    assert.strictEqual(sw.s0, 'cat:mill-8');
-    assert.strictEqual(sw.s4, 'cat:drill-8.5');
+    assert(sw.msg && sw.msg.includes('Ячейка 7 занята') && sw.msg.includes('Поменять инструменты местами'), JSON.stringify(sw));
+    assert.strictEqual(sw.s4, 'lib:u2');
+    assert.strictEqual(sw.s6, 'lib:u3');
     assert.strictEqual(sw.move, true, 'после отмены режим перестановки остаётся');
     sw = await evaluate(`(() => {
       const orig = window.confirm; window.confirm = () => true;
-      try { document.querySelector('#magDrum .mag-slot[data-slot="4"]').click(); } finally { window.confirm = orig; }
+      try { document.querySelector('#magDrum .mag-slot[data-slot="6"]').click(); } finally { window.confirm = orig; }
       const s = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
-      return { s0: s.magazine[0], s4: s.magazine[4], label: document.getElementById('magSlotLabel').textContent };
+      return { s4: s.magazine[4], s6: s.magazine[6], label: document.getElementById('magSlotLabel').textContent };
     })()`);
-    assert.strictEqual(sw.s0, 'cat:drill-8.5');
-    assert.strictEqual(sw.s4, 'cat:mill-8');
-    assert.strictEqual(sw.label, 'Ячейка 5');
-    /* возвращаем местами: выбранная ячейка 5 (mill-8) → переставить → ячейка 1 → подтвердить */
-    await click('#magMoveTool'); await sleep(60);
-    sw = await evaluate(`(() => {
-      const orig = window.confirm; window.confirm = () => true;
-      try { document.querySelector('#magDrum .mag-slot[data-slot="0"]').click(); } finally { window.confirm = orig; }
-      const s = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
-      return { s0: s.magazine[0], s4: s.magazine[4] };
-    })()`);
-    assert.strictEqual(sw.s0, 'cat:mill-8');
-    assert.strictEqual(sw.s4, 'cat:drill-8.5');
+    assert.strictEqual(sw.s4, 'lib:u3');
+    assert.strictEqual(sw.s6, 'lib:u2');
+    assert.strictEqual(sw.label, 'Ячейка 7');
 
-    /* «Изменить инструмент»: ячейка 3 — добавляем метчик, меняем параметры (каталог → своя копия) и удаляем из ячейки */
-    await magPick(2, 'cat:tap-m6');
-    await click('#magEditTool'); await sleep(80);
-    assert.strictEqual(await hidden('#magEditor'), false);
-    assert.strictEqual(await evaluate('document.getElementById("mePitch").value'), '1');
-    await setVal('meName', 'Метчик M6 изменённый', 'input');
-    await setVal('mePitch', '1.25', 'input');
-    await click('#meSave'); await sleep(160);
+    /* каталожный инструмент в ячейке при правке становится своей копией */
+    await evaluate('(() => { const k = "zagotovka3d-v4"; const s = JSON.parse(localStorage.getItem(k)); s.magazine[10] = "cat:tap-m6"; localStorage.setItem(k, JSON.stringify(s)); })()');
+    await send('Page.reload'); await sleep(900);
+    await magSelect(10);
+    await click('#magEditTool'); await sleep(100);
+    assert.strictEqual(await evaluate('document.getElementById("dlg_pitch").value'), '1');
+    await setVal('dlg_name', 'Метчик M6 изменённый', 'input');
+    await setVal('dlg_cutLen', '26', 'input');
+    await click('[data-dlg-save]'); await sleep(160);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
-    assert(st.magazine[2] && st.magazine[2].startsWith('lib:'), 'каталожный инструмент после правки стал своей копией: ' + st.magazine[2]);
-    const editedId = st.magazine[2].slice(4);
+    assert(st.magazine[10] && st.magazine[10].startsWith('lib:'), 'каталожный инструмент после правки стал своей копией: ' + st.magazine[10]);
+    const editedId = st.magazine[10].slice(4);
     const editedTool = (st.tools || []).find(t => t.id === editedId);
-    assert(editedTool && editedTool.kind === 'tap' && editedTool.pitch === 1.25 && editedTool.name === 'Метчик M6 изменённый', JSON.stringify(editedTool));
-    assert((await text('#magPreview')).includes('шаг 1.25'), await text('#magPreview'));
-    assert.strictEqual(await hidden('#magEditor'), true);
-    /* удалить из ячейки: ячейка свободна, инструмент остаётся в библиотеке */
-    await click('#magEditTool'); await sleep(80);
-    await click('#meRemove'); await sleep(160);
-    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
-    assert.strictEqual(st.magazine[2], null);
-    assert((st.tools || []).some(t => t.id === editedId), 'инструмент остался в «Моих инструментах»');
-    assert.strictEqual(await evaluate('document.getElementById("magAddTool") !== null'), true);
-    assert((await text('#magTopSum')).includes('2 из 24'), await text('#magTopSum'));
-    /* в списке добавления теперь есть группа «Мои инструменты» с отредактированным метчиком */
-    await click('#magAddTool'); await sleep(80);
-    const pickGroups2 = await evaluate('[...document.querySelectorAll("#magPicker .mag-pick-group")].map(e => e.textContent)');
-    assert(pickGroups2.includes('Мои инструменты'), pickGroups2.join(','));
-    assert((await text('#magPicker')).includes('Метчик M6 изменённый'), 'своя копия доступна в списке');
-    await click('#magPickClose'); await sleep(60);
-    await gotoApp();
-    assert((await text('#toolsMagSum')).includes('2/24'), await text('#toolsMagSum'));
+    assert(editedTool && editedTool.kind === 'tap' && editedTool.cutLen === 26 && editedTool.name === 'Метчик M6 изменённый', JSON.stringify(editedTool));
 
-    /* шапка УП: имя программы для Fanuc, сводка переходов/инструментов, ячейки, мин. Z */
+    /* всё сохраняется после перезагрузки; страница магазина пишет в то же хранилище, что и обработка */
+    await send('Page.reload'); await sleep(900);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.magazine[10], 'lib:' + editedId);
+    assert.strictEqual(st.magazine[8], 'lib:u4');
+    await gotoApp();
+    assert((await text('#toolsMagSum')).includes('4/24'), await text('#toolsMagSum'));
+    await click('#preset');
+  });
+
+  await test('шапка УП: имя программы, сводка переходов/инструментов, ячейки магазина, минимальный Z', async () => {
+    await click('#preset'); await sleep(150);
+    const setTno = (key, v) => evaluate(`(() => { const inp = document.querySelector('#toolsList [data-tno="${key}"]'); inp.value = ${JSON.stringify(String(v))}; inp.dispatchEvent(new Event('change', { bubbles: true })); return inp.value; })()`);
+    await setTno('cat:mill-8', '10'); await sleep(150);
+    await evaluate('(() => { const k = "zagotovka3d-v4"; const s = JSON.parse(localStorage.getItem(k)); s.magazine = Array(24).fill(null); s.magazine[0] = "cat:mill-8"; s.magazine[4] = "cat:drill-8.5"; localStorage.setItem(k, JSON.stringify(s)); })()');
+    await send('Page.reload'); await sleep(900);
     await setVal('progNo', '7', 'input');
     await setVal('progName', 'Плита 12', 'input');
     await sleep(150);
@@ -2018,10 +1947,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert(code.includes('(MIN Z -13.000)'), head);
     assert(code.split('\n').filter(l => l.startsWith('(') && l.endsWith(')')).every(l => l.length <= 40), 'комментарии Fanuc не длиннее 40 знаков: ' + head);
     assert(code.includes('G21 G17 G40 G49 G80 G90 G94'));
-
     /* магазин и шапка сохраняются после перезагрузки */
     await send('Page.reload'); await sleep(900);
-    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    const st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
     assert.strictEqual(st.magazine[0], 'cat:mill-8');
     assert.strictEqual(st.magazine[4], 'cat:drill-8.5');
     assert.strictEqual(st.programNo, 7);

@@ -205,6 +205,7 @@
         name: (typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `${meta.label} Ø${fmt(d)}`).slice(0, 80),
         d,
         flutes: Math.round(lim(raw.flutes, def.flutes || 4, 1, 12)),
+        cutLen: lim(raw.cutLen, def.cutLen != null ? def.cutLen : 25, 0.1, MAX_COORD),
         stickout: lim(raw.stickout, def.stickout, 1, MAX_COORD),
         holderD: lim(raw.holderD, def.holderD, 0.1, MAX_COORD),
         holderLen: lim(raw.holderLen, def.holderLen, 0, MAX_COORD)
@@ -940,7 +941,7 @@
           key: 'lib:' + u.id, id: u.id, kind: u.kind, subtype: sub,
           d: u.d, name: u.name, code: u.code || '',
           flutes: u.flutes || 4,
-          stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
+          cutLen: u.cutLen, stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
           custom: true, library: true
         }, shapeFields(u, u.kind, sub, u.d));
       }
@@ -952,7 +953,7 @@
           d: t.d, name: t.name, code: t.code || '',
           src: t.src || 'act',
           flutes: t.flutes || 4,
-          stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
+          cutLen: t.cutLen, stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
           custom: false
         }, shapeFields(t, t.kind, sub, t.d));
       }
@@ -971,7 +972,7 @@
       id: 'custom', kind, subtype: sub, d: dd,
       name: `Свой инструмент Ø${fmt(dd)}`,
       code: '', flutes: def.flutes || (op.type === 'hole' ? 2 : 4),
-      stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
+      cutLen: def.cutLen, stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
       custom: true
     }, shapeFields(null, kind, sub, dd, true));
   }
@@ -1030,7 +1031,7 @@
         key, id: t.id, kind: t.kind, subtype: sub,
         d: t.d, name: t.name, code: t.code || '', src: t.src || 'act',
         flutes: t.flutes || 4,
-        stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
+        cutLen: t.cutLen, stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
         custom: false, library: false, tno: null, manualTno: false, count: 0, ops: []
       }, shapeFields(t, t.kind, sub, t.d));
     }
@@ -1043,7 +1044,7 @@
         key, id, kind: u.kind, subtype: sub,
         d: u.d, name: u.name, code: u.code || '',
         flutes: u.flutes || 4,
-        stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
+        cutLen: u.cutLen, stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
         custom: true, library: true, tno: null, manualTno: false, count: 0, ops: []
       }, shapeFields(u, u.kind, sub, u.d));
     }
@@ -1058,7 +1059,7 @@
         key, id: 'custom', kind, subtype: sub, d: dd,
         name: `Свой инструмент Ø${fmt(dd)}`, code: '',
         flutes: def.flutes || (kind === 'drill' ? 2 : 4),
-        stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
+        cutLen: def.cutLen, stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
         custom: true, library: false, tno: null, manualTno: false, count: 0, ops: []
       }, shapeFields(null, kind, sub, dd, true));
     }

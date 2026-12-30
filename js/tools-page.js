@@ -1,4 +1,4 @@
-/* Страница «Каталог и магазин»: каталог типов, своя библиотека и визуальный магазин станка. */
+/* Страница «Магазин станка»: 24 ячейки ATC, мини-окно создания/правки инструмента. */
 (() => {
   'use strict';
 
@@ -13,31 +13,16 @@
   }[c]));
 
   const els = {
-    catalogSum: $('catalogSum'), ntGroups: $('ntGroups'), ntSubtypes: $('ntSubtypes'), ntInfo: $('ntInfo'),
-    ntPreview: $('ntPreview'), ntPreviewInfo: $('ntPreviewInfo'),
-    ntName: $('ntName'), ntD: $('ntD'), ntRc: $('ntRc'), ntFlutes: $('ntFlutes'), ntPitch: $('ntPitch'),
-    ntAngle: $('ntAngle'), ntTipAngle: $('ntTipAngle'), ntTipR: $('ntTipR'),
-    ntStick: $('ntStick'), ntHd: $('ntHd'), ntHl: $('ntHl'), ntCode: $('ntCode'),
-    ntAdd: $('ntAdd'), ntReset: $('ntReset'), ntMsg: $('ntMsg'),
-    librarySum: $('librarySum'), toolsOwn: $('toolsOwn'), addTool: $('addTool'), toolForm: $('toolForm'),
-    tfKind: $('tfKind'), tfName: $('tfName'), tfD: $('tfD'), tfRc: $('tfRc'), tfFlutes: $('tfFlutes'),
-    tfPitch: $('tfPitch'), tfAngle: $('tfAngle'), tfTipAngle: $('tfTipAngle'), tfTipR: $('tfTipR'),
-    tfStick: $('tfStick'), tfHd: $('tfHd'), tfHl: $('tfHl'), tfAdd: $('tfAdd'), tfCancel: $('tfCancel'),
     toolsSummary: $('toolsSummary'), magTopSum: $('magTopSum'),
     magBody: $('magBody'), magDrum: $('magDrum'), magPrev: $('magPrev'), magNext: $('magNext'),
-    magSlotLabel: $('magSlotLabel'), magPanelTitle: $('magPanelTitle'), magPreview: $('magPreview'),
-    magInfo: $('magInfo'), magUnplaced: $('magUnplaced'), magActions: $('magActions'),
-    magPicker: $('magPicker'), magEditor: $('magEditor')
+    magSlotLabel: $('magSlotLabel'), magInfo: $('magInfo'), magActions: $('magActions'),
+    magDlg: $('magDialog'), magDlgTitle: $('magDlgTitle'), magDlgBody: $('magDlgBody'), magDlgClose: $('magDlgClose')
   };
 
   const MAG_SLOTS = M.MAG_SLOTS;
   const MAG_STEP = 360 / MAG_SLOTS;
 
   let state = null;
-  /* каталог открывается на первом типе из справочника: 1 Метчик → 2 Сверло → 3 Фреза → 4 Резьбофреза */
-  let catalogGroup = T.TOOL_GROUPS[0] ? T.TOOL_GROUPS[0].id : 'tap';
-  let catalogSubtype = ((T.TOOL_TYPES.find(x => x.group === catalogGroup) || T.TOOL_TYPES[0] || {}).id) || '';
-  let catalogInitialized = false;
 
   /* ---------- состояние (общее с app.html через localStorage) ---------- */
 
@@ -56,354 +41,17 @@
     try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(_){}
   }
 
-  function renderAll(openToolId){
+  function renderAll(){
     renderSummary();
-    renderOwn(openToolId);
     renderMagazine();
-  }
-
-  function commit(openToolId){
-    saveLocal();
-    renderAll(openToolId);
   }
 
   function renderSummary(){
     if(!state) return;
     const plan = M.toolPlan(state);
-    const own = Array.isArray(state.tools) ? state.tools.length : 0;
     const magOcc = Array.isArray(state.magazine) ? state.magazine.filter(Boolean).length : 0;
-    els.toolsSummary.textContent = `В программе: ${plan.list.length} · своих: ${own} · в магазине: ${magOcc}/${MAG_SLOTS}`;
-    els.magTopSum.textContent = `Занято ${magOcc} из ${MAG_SLOTS}`;
-    els.librarySum.textContent = own ? `${own} шт.` : 'пусто';
-    if(els.catalogSum) els.catalogSum.textContent = `${T.TOOL_GROUPS.length} типа · ${T.TOOL_TYPES.length} подтипов`;
-  }
-
-  /* ---------- каталог типов ---------- */
-
-  function fillTemplateForm(tpl){
-    if(!tpl) return;
-    const def = tpl.defaults || {};
-    const fields = tpl.fields || [];
-    els.ntName.value = `${tpl.label} Ø${M.fmt(def.d != null ? def.d : 10)}`.slice(0, 60);
-    els.ntD.value = def.d != null ? def.d : 10;
-    els.ntRc.value = def.rc != null ? def.rc : 0;
-    els.ntFlutes.value = def.flutes != null ? def.flutes : 4;
-    els.ntPitch.value = def.pitch != null ? def.pitch : 1;
-    els.ntAngle.value = def.angle != null ? def.angle : 90;
-    els.ntTipAngle.value = def.tipAngle != null ? def.tipAngle : 118;
-    els.ntTipR.value = def.tipR != null ? def.tipR : 0;
-    els.ntStick.value = def.stickout != null ? def.stickout : 50;
-    els.ntHd.value = def.holderD != null ? def.holderD : 40;
-    els.ntHl.value = def.holderLen != null ? def.holderLen : 50;
-    els.ntCode.value = '';
-    document.querySelectorAll('#cardCatalog [data-nt]').forEach(el => {
-      el.classList.toggle('hidden', !fields.includes(el.dataset.nt));
-    });
-    document.querySelectorAll('#cardCatalog [data-ntl]').forEach(el => {
-      el.textContent = T.fieldLabel(tpl, el.dataset.ntl);
-    });
-    updateNtPreview(tpl);
-  }
-
-  /* Текущие параметры формы каталога → образ инструмента для предпросмотра. */
-  function catalogSample(tpl){
-    const def = tpl.defaults || {};
-    const num = (el, fb) => { const v = parseFloat(String(el.value).replace(',', '.')); return isFinite(v) ? v : fb; };
-    const meta = T.KIND_META[tpl.kind] || {};
-    const d = Math.max(0.1, num(els.ntD, def.d != null ? def.d : 10));
-    const s = { kind: tpl.kind, subtype: tpl.id, d, flutes: Math.round(num(els.ntFlutes, def.flutes != null ? def.flutes : 4)) };
-    if(meta.rc) s.rc = Math.max(0, Math.min(d / 2, num(els.ntRc, def.rc != null ? def.rc : 0)));
-    if(meta.pitch) s.pitch = num(els.ntPitch, def.pitch != null ? def.pitch : 1);
-    if(meta.angle) s.angle = Math.max(20, Math.min(160, num(els.ntAngle, def.angle != null ? def.angle : 90)));
-    if(meta.tip){
-      s.tipAngle = Math.max(20, Math.min(180, num(els.ntTipAngle, def.tipAngle != null ? def.tipAngle : 118)));
-      s.tipR = Math.max(0, Math.min(d / 2, num(els.ntTipR, def.tipR != null ? def.tipR : 0)));
-    }
-    return s;
-  }
-
-  function updateNtPreview(tpl){
-    tpl = tpl || T.getToolType(catalogSubtype);
-    if(!tpl || !els.ntPreview) return;
-    const sample = catalogSample(tpl);
-    els.ntPreview.innerHTML = T.toolSvg(sample, { size: 148, labels: true });
-    els.ntPreviewInfo.innerHTML = `<b>${esc(T.toolTypeLabel(sample))}</b><br><span class="tool-meta">${esc(T.describeTool(sample))}</span><br><span class="note" style="margin-top:4px">Вид схематичный, по текущим параметрам формы (не в масштабе).</span>`;
-  }
-
-  function renderCatalog(){
-    const tpl = T.getToolType(catalogSubtype) || T.TOOL_TYPES[0];
-    if(!tpl) return;
-    if(!T.TOOL_TYPES.some(x => x.group === catalogGroup)) catalogGroup = tpl.group;
-    els.ntGroups.innerHTML = T.TOOL_GROUPS.map(g =>
-      `<button type="button" class="nt-chip${g.id === catalogGroup ? ' active' : ''}" data-ntgroup="${esc(g.id)}" aria-pressed="${g.id === catalogGroup ? 'true' : 'false'}">${esc(g.label)}</button>`).join('');
-    els.ntGroups.querySelectorAll('[data-ntgroup]').forEach(b => b.addEventListener('click', () => {
-      const gid = b.dataset.ntgroup;
-      const first = T.TOOL_TYPES.find(x => x.group === gid);
-      if(!first) return;
-      catalogGroup = gid; catalogSubtype = first.id;
-      fillTemplateForm(first);
-      els.ntMsg.textContent = '';
-      renderCatalog();
-    }));
-    const list = T.TOOL_TYPES.filter(x => x.group === catalogGroup);
-    els.ntSubtypes.innerHTML = list.map(x =>
-      `<button type="button" class="nt-chip${x.id === catalogSubtype ? ' active' : ''}" data-ntsub="${esc(x.id)}" aria-pressed="${x.id === catalogSubtype ? 'true' : 'false'}">${esc(x.label)}</button>`).join('');
-    els.ntSubtypes.querySelectorAll('[data-ntsub]').forEach(b => b.addEventListener('click', () => {
-      const tt = T.getToolType(b.dataset.ntsub);
-      if(!tt) return;
-      catalogSubtype = tt.id; catalogGroup = tt.group;
-      fillTemplateForm(tt);
-      els.ntMsg.textContent = '';
-      renderCatalog();
-    }));
-    const labels = window.ZagCam.OP_LABELS || {};
-    const ops = (tpl.ops || []).map(o => labels[o] || o);
-    els.ntInfo.innerHTML = `
-      <div><b>${esc(T.groupLabel(tpl.group))} · ${esc(tpl.label)}</b><span class="nt-src">${esc(tpl.source || '')}</span></div>
-      <div>Материал / исполнение: ${esc(tpl.material || '—')}</div>
-      <div>Совместимые операции: ${ops.length ? esc(ops.join(', ')) : 'нет — резьбофрезерование пока не поддерживается'}</div>
-      <div class="nt-note">${esc(tpl.note || '')}</div>`;
-  }
-
-  function initCatalog(){
-    if(catalogInitialized) return;
-    const tpl = T.getToolType(catalogSubtype) || T.TOOL_TYPES[0];
-    if(tpl){ catalogGroup = tpl.group; catalogSubtype = tpl.id; fillTemplateForm(tpl); }
-    catalogInitialized = true;
-    renderCatalog();
-  }
-
-  function addToolFromCatalog(){
-    const tpl = T.getToolType(catalogSubtype);
-    if(!tpl) return;
-    const d = parseFloat(els.ntD.value.replace(',', '.'));
-    if(!(d >= 0.1 && d <= M.MAX_COORD)){ els.ntMsg.textContent = 'Ø должен быть от 0.1 до 100000 мм.'; els.ntD.focus(); return; }
-    const num = (el, fb) => { const v = parseFloat(String(el.value).replace(',', '.')); return isFinite(v) ? v : fb; };
-    const def = T.defaultsForKind(tpl.kind, tpl.id);
-    const meta = T.KIND_META[tpl.kind] || {};
-    const stickout = num(els.ntStick, def.stickout);
-    const holderD = num(els.ntHd, def.holderD);
-    const holderLen = num(els.ntHl, def.holderLen);
-    const flutes = Math.round(num(els.ntFlutes, def.flutes || 4));
-    const rc = num(els.ntRc, def.rc != null ? def.rc : 0);
-    const pitch = num(els.ntPitch, def.pitch != null ? def.pitch : 1);
-    const angle = num(els.ntAngle, def.angle != null ? def.angle : 90);
-    const tipAngle = num(els.ntTipAngle, def.tipAngle != null ? def.tipAngle : 118);
-    const tipR = num(els.ntTipR, def.tipR != null ? def.tipR : 0);
-    const shapeOk = (!meta.rc || (rc >= 0 && rc <= d / 2 + 1e-9)) &&
-      (!meta.pitch || (pitch >= 0.05 && pitch <= 20)) &&
-      (!meta.angle || (angle >= 20 && angle <= 160)) &&
-      (!meta.tip || ((tipAngle >= 20 && tipAngle <= 180) && tipR >= 0 && tipR <= d / 2 + 1e-9));
-    if(!(stickout >= 1 && stickout <= M.MAX_COORD) || !(holderD >= 0.1 && holderD <= M.MAX_COORD) ||
-       !(holderLen >= 0 && holderLen <= M.MAX_COORD) || !(flutes >= 1 && flutes <= 12) || !shapeOk){
-      els.ntMsg.textContent = 'Проверьте параметры: вылет (≥1), державка, зубья (1…12), R угла (0…Ø/2), угол (20…160°), угол при вершине (20…180°) и радиус при вершине (0…Ø/2).';
-      return;
-    }
-    const tools = state.tools = state.tools || [];
-    const id = L.nextOwnToolId(state);
-    const fields = tpl.fields || [];
-    const tool = {
-      id, kind: tpl.kind, subtype: tpl.id,
-      name: (els.ntName.value.trim() || `${tpl.label} Ø${M.fmt(d)}`).slice(0, 60),
-      d, flutes, stickout, holderD, holderLen
-    };
-    if(fields.includes('rc')) tool.rc = rc;
-    if(fields.includes('pitch')) tool.pitch = pitch;
-    if(fields.includes('angle')) tool.angle = angle;
-    if(fields.includes('tipAngle')) tool.tipAngle = tipAngle;
-    if(fields.includes('tipR')) tool.tipR = tipR;
-    const code = els.ntCode.value.trim();
-    if(code) tool.code = code.slice(0, 60);
-    tools.push(tool);
-    saveLocal();
-    renderAll();
-    els.ntMsg.textContent = `Добавлено в «Мои инструменты»: ${tool.name} (${T.toolTypeLabel(tool)}).`;
-  }
-
-  /* ---------- мои инструменты ---------- */
-
-  function resetToolForm(){
-    els.tfKind.value = 'endmill';
-    els.tfName.value = '';
-    syncToolFormFields();
-  }
-
-  function syncToolFormFields(){
-    const kind = els.tfKind.value;
-    const meta = T.KIND_META[kind] || T.KIND_META.endmill;
-    els.toolForm.querySelectorAll('[data-tf]').forEach(el => {
-      const k = el.dataset.tf;
-      const show = (k === 'rc' && meta.rc) || (k === 'pitch' && meta.pitch) || (k === 'flutes' && !meta.pitch) ||
-        (k === 'angle' && meta.angle) || ((k === 'tipAngle' || k === 'tipR') && meta.tip);
-      el.classList.toggle('hidden', !show);
-    });
-    els.toolForm.querySelectorAll('[data-tfl]').forEach(el => {
-      el.textContent = T.fieldLabel({ kind }, el.dataset.tfl);
-    });
-    const sub = T.defaultSubtypeForKind(kind);
-    const def = T.defaultsForKind(kind, sub);
-    els.tfD.value = kind === 'facemill' ? 63 : kind === 'drill' ? 8.5 : kind === 'tap' ? 6 : 10;
-    els.tfRc.value = def.rc != null ? def.rc : 0;
-    els.tfFlutes.value = def.flutes || 4;
-    els.tfPitch.value = def.pitch != null ? def.pitch : 1;
-    els.tfAngle.value = def.angle != null ? def.angle : 90;
-    els.tfTipAngle.value = def.tipAngle != null ? def.tipAngle : 118;
-    els.tfTipR.value = def.tipR != null ? def.tipR : 0;
-    els.tfStick.value = def.stickout;
-    els.tfHd.value = def.holderD;
-    els.tfHl.value = def.holderLen;
-  }
-
-  function addOwnToolFromForm(){
-    const kind = els.tfKind.value;
-    const meta = T.KIND_META[kind];
-    if(!meta) return;
-    const d = parseFloat(els.tfD.value.replace(',', '.'));
-    if(!(d >= 0.1 && d <= M.MAX_COORD)){ els.tfD.focus(); return; }
-    const sub = T.defaultSubtypeForKind(kind);
-    const def = T.defaultsForKind(kind, sub);
-    const num = (el, fb) => { const v = parseFloat(String(el.value).replace(',', '.')); return isFinite(v) ? v : fb; };
-    const stickout = num(els.tfStick, def.stickout);
-    const holderD = num(els.tfHd, def.holderD);
-    const holderLen = num(els.tfHl, def.holderLen);
-    const flutes = Math.round(num(els.tfFlutes, def.flutes || 4));
-    const rc = num(els.tfRc, def.rc != null ? def.rc : 0);
-    const pitch = num(els.tfPitch, def.pitch != null ? def.pitch : 1);
-    const angle = num(els.tfAngle, def.angle != null ? def.angle : 90);
-    const tipAngle = num(els.tfTipAngle, def.tipAngle != null ? def.tipAngle : 118);
-    const tipR = num(els.tfTipR, def.tipR != null ? def.tipR : 0);
-    const shapeOk = (!meta.rc || (rc >= 0 && rc <= d / 2 + 1e-9)) &&
-      (!meta.pitch || (pitch >= 0.05 && pitch <= 20)) &&
-      (!meta.angle || (angle >= 20 && angle <= 160)) &&
-      (!meta.tip || ((tipAngle >= 20 && tipAngle <= 180) && tipR >= 0 && tipR <= d / 2 + 1e-9));
-    if(!(stickout >= 1 && stickout <= M.MAX_COORD) || !(holderD >= 0.1 && holderD <= M.MAX_COORD) ||
-       !(holderLen >= 0 && holderLen <= M.MAX_COORD) || !(flutes >= 1 && flutes <= 12) || !shapeOk) return;
-    const tools = state.tools = state.tools || [];
-    const id = L.nextOwnToolId(state);
-    const tool = {
-      id, kind, subtype: sub,
-      name: (els.tfName.value.trim() || `${meta.label} Ø${M.fmt(d)}`).slice(0, 60),
-      d, flutes, stickout, holderD, holderLen
-    };
-    if(meta.rc) tool.rc = rc;
-    if(meta.pitch) tool.pitch = pitch;
-    if(meta.angle) tool.angle = angle;
-    if(meta.tip){ tool.tipAngle = tipAngle; tool.tipR = tipR; }
-    tools.push(tool);
-    els.toolForm.classList.add('hidden');
-    commit(id);
-    const det = els.toolsOwn.querySelector(`.tool-edit[data-tool-id="${id}"]`);
-    if(det && det.scrollIntoView) det.scrollIntoView({ block: 'nearest' });
-  }
-
-  function renderOwn(openToolId){
-    const own = Array.isArray(state.tools) ? state.tools : [];
-    const plan = M.toolPlan(state);
-    const openIds = new Set();
-    els.toolsOwn.querySelectorAll('.tool-edit[open]').forEach(d => openIds.add(d.dataset.toolId));
-    if(openToolId) openIds.add(openToolId);
-    els.toolsOwn.innerHTML = '';
-    if(!own.length){
-      const d = document.createElement('div');
-      d.className = 'note';
-      d.textContent = 'Своих инструментов нет. «+ Инструмент» добавит фрезу, сверло или метчик с нужными Ø, R, вылетом и державкой — потом его можно выбрать в операции.';
-      els.toolsOwn.appendChild(d);
-      return;
-    }
-    own.forEach(u => {
-      const meta = T.KIND_META[u.kind] || T.KIND_META.endmill;
-      const entry = plan.list.find(e => e.key === 'lib:' + u.id);
-      const det = document.createElement('details');
-      det.className = 'tool-edit';
-      det.dataset.toolId = u.id;
-      if(openIds.has(u.id)) det.open = true;
-      const lab = (k, fb) => {
-        const l = T.fieldLabel({ kind: u.kind, subtype: u.subtype }, k);
-        return l && l !== k ? l : fb;
-      };
-      const fields = [
-        ['name', 'Название', 'text', u.name, { maxlength: 60 }],
-        ['d', 'Ø, мм', 'number', u.d, { min: 0.1, step: 0.5 }]
-      ];
-      if(meta.rc) fields.push(['rc', lab('rc', 'R угла, мм'), 'number', u.rc != null ? u.rc : 0, { min: 0, step: 0.05 }]);
-      if(meta.angle) fields.push(['angle', lab('angle', 'Угол фаски, °'), 'number', u.angle != null ? u.angle : 90, { min: 20, max: 160, step: 1 }]);
-      if(meta.tip){
-        fields.push(['tipAngle', lab('tipAngle', 'Угол при вершине, °'), 'number', u.tipAngle != null ? u.tipAngle : 118, { min: 20, max: 180, step: 1 }]);
-        fields.push(['tipR', lab('tipR', 'Радиус при вершине, мм'), 'number', u.tipR != null ? u.tipR : 0, { min: 0, step: 0.05 }]);
-      }
-      if(meta.pitch) fields.push(['pitch', 'Шаг резьбы, мм', 'number', u.pitch != null ? u.pitch : 1, { min: 0.05, step: 0.05 }]);
-      fields.push(['flutes', 'Зубьев', 'number', u.flutes, { min: 1, max: 12, step: 1 }]);
-      const advFields = [
-        ['stickout', 'Вылет, мм', 'number', u.stickout, { min: 1, step: 5 }],
-        ['holderD', 'Ø державки, мм', 'number', u.holderD, { min: 0.1, step: 1 }],
-        ['holderLen', 'Длина державки, мм', 'number', u.holderLen, { min: 0, step: 5 }]
-      ];
-      const fieldHtml = ([key, label, type, val, attrs]) =>
-        `<div class="fld"><label>${label}</label><input data-uk="${key}" type="${type}" value="${esc(String(val))}"${Object.entries(attrs).map(([a, v]) => ` ${a}="${v}"`).join('')} aria-label="${esc(label)}: ${esc(u.name)}"></div>`;
-      const ownKinds = T.USER_KINDS.includes(u.kind) ? T.USER_KINDS : T.USER_KINDS.concat([u.kind]);
-      const kindOpts = ownKinds.map(k =>
-        `<option value="${k}"${k === u.kind ? ' selected' : ''}>${esc(T.KIND_META[k].label)}</option>`).join('');
-      const stateText = entry ? `T${entry.tno} · ${entry.ops.map(i => 'оп. ' + (i + 1)).join(', ')}` : 'не используется';
-      det.innerHTML = `
-        <summary>
-          <span class="tool-ico">${T.toolSvg(u, { size: 34 })}</span>
-          <span class="tool-name">${esc(u.name)}</span>
-          <span class="tool-tag own">${esc(meta.label)}</span>
-          <span class="tool-state">${esc(stateText)}</span>
-        </summary>
-        <div class="tool-preview">
-          <div class="tool-preview-img">${T.toolSvg(u, { size: 118, labels: true })}</div>
-          <div class="tool-preview-info">
-            <b>${esc(T.toolTypeLabel(u))}</b><br>
-            <span class="tool-meta">${esc(T.describeTool(u))}${u.code ? ' · ' + esc(u.code) : ''}</span>
-          </div>
-        </div>
-        <div class="grid2 tool-edit-grid">
-          <div class="fld"><label>Тип</label><select data-uk="kind" aria-label="Тип инструмента: ${esc(u.name)}">${kindOpts}</select></div>
-          ${fields.map(fieldHtml).join('')}
-        </div>
-        <details class="adv-params">
-          <summary>Вылет и державка</summary>
-          <div class="grid2 tool-edit-grid">${advFields.map(fieldHtml).join('')}</div>
-        </details>
-        <div class="tool-edit-foot">
-          <span class="tool-meta">${esc(T.describeTool(u))}${u.code ? ' · ' + esc(u.code) : ''} · ${esc(T.toolTypeLabel(u))}</span>
-          <button class="mini danger" type="button" data-tudel title="${entry ? 'Удалить; операции будут переведены на замену (резьба — ближайший метчик каталога)' : 'Удалить инструмент'}">Удалить</button>
-        </div>`;
-      det.querySelectorAll('[data-uk]').forEach(inp => {
-        inp.addEventListener('change', () => {
-          const k = inp.dataset.uk;
-          if(k === 'kind'){
-            if(T.KIND_META[inp.value] && inp.value !== u.kind){
-              L.changeUserToolKind(state, u, inp.value);
-              commit(u.id);
-            }
-            return;
-          }
-          const raw = inp.value.trim();
-          if(k === 'name'){
-            if(raw) u.name = raw.slice(0, 60);
-            else inp.value = u.name;
-          } else {
-            const v = parseFloat(raw.replace(',', '.'));
-            const ok = L.normUserField(u, k, v);
-            if(ok === null) inp.value = String(u[k] == null ? '' : u[k]);
-            else u[k] = ok;
-            if(k === 'd'){
-              if(u.rc != null && u.rc > u.d / 2) u.rc = u.d / 2;
-              if(u.tipR != null && u.tipR > u.d / 2) u.tipR = u.d / 2;
-            }
-          }
-          commit(u.id);
-        });
-      });
-      const delBtn = det.querySelector('[data-tudel]');
-      if(delBtn) delBtn.addEventListener('click', () => {
-        if(!L.deleteUserTool(state, u, entry)) return;
-        commit();
-      });
-      els.toolsOwn.appendChild(det);
-    });
+    if(els.toolsSummary) els.toolsSummary.textContent = `В программе: ${plan.list.length} · в магазине: ${magOcc}/${MAG_SLOTS}`;
+    if(els.magTopSum) els.magTopSum.textContent = `Занято ${magOcc} из ${MAG_SLOTS}`;
   }
 
   /* ---------- магазин станка: цилиндр Ø300 × 100 в прямоугольной диметрии, 24 паза ----------
@@ -415,7 +63,6 @@
   let magRot = 180;    /* целевой угол поворота кольца пазов (накапливается); 180° — выбранный паз внизу */
   let magShown = 180;  /* показанный угол при анимации */
   let magRaf = 0;
-  let magDialog = null;   /* null | 'add' | 'edit' */
   let magMoveFrom = null; /* ячейка-источник в режиме «Переставить» */
 
   const MG = {
@@ -684,29 +331,6 @@
     magRaf = requestAnimationFrame(tick);
   }
 
-  function fillMagPanel(plan){
-    els.magPanelTitle.textContent = `Ячейка ${magSel + 1}`;
-    els.magSlotLabel.textContent = `Ячейка ${magSel + 1}`;
-    const curKey = state.magazine[magSel] || '';
-    const info = curKey ? M.toolByKey(state, curKey, plan) : null;
-    els.magInfo.innerHTML = '';
-    if(!curKey || !info){
-      els.magInfo.textContent = 'Ячейка свободна.';
-      if(els.magPreview) els.magPreview.innerHTML = '<div class="mag-preview-empty">Пусто — нажмите «Добавить инструмент».</div>';
-      return;
-    }
-    const entry = plan.map.get(curKey);
-    const tText = entry
-      ? `T${entry.tno}${entry.manualTno ? ' (вручную)' : ' (авто)'} · ${entry.ops.map(i => 'оп. ' + (i + 1)).join(', ')}`
-      : 'не используется в программе — номер T появится, когда добавите операцию';
-    els.magInfo.innerHTML = `${esc(T.toolTypeLabel(info))} · Ø${M.fmt(info.d)}<br>${esc(tText)}` +
-      (curKey.startsWith('custom:') ? '<br>Разовый «свой по диаметру».' : '');
-    if(els.magPreview){
-      els.magPreview.innerHTML = `<div class="mag-preview-img">${T.toolSvg(info, { size: 118, labels: true })}</div>` +
-        `<div class="mag-preview-info"><b>${esc(info.name)}</b><br><span class="tool-meta">${esc(T.describeTool(info))}</span></div>`;
-    }
-  }
-
   function updateMagSelection(){
     if(!els.magDrum) return;
     els.magDrum.querySelectorAll('.mag-slot').forEach(b => {
@@ -714,8 +338,8 @@
       b.classList.toggle('selected', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
-    fillMagPanel(M.toolPlan(state));
-    renderMagActions();
+    fillMagInfo(M.toolPlan(state));
+    renderActions();
   }
 
   function renderMagazine(){
@@ -754,35 +378,23 @@
       b.addEventListener('click', () => onSlotClick(slot));
       els.magDrum.appendChild(b);
     }
-    fillMagPanel(plan);
-    renderMagActions();
-    renderUnplaced(plan);
+    fillMagInfo(plan);
+    renderActions();
   }
 
-  function renderUnplaced(plan){
-    const inMag = new Set(state.magazine.filter(Boolean));
-    const missing = plan.list.filter(t => !inMag.has(t.key));
-    if(!plan.list.length){
-      els.magUnplaced.innerHTML = '<div class="note">В программе пока нет инструментов — добавьте операции на странице обработки или создайте инструменты в каталоге.</div>';
-    } else if(!missing.length){
-      els.magUnplaced.innerHTML = '<div class="note">Все инструменты программы размещены в магазине.</div>';
-    } else {
-      els.magUnplaced.innerHTML = missing.map(t =>
-        `<div class="mag-unplaced-row"><span><b>T${t.tno}</b> · ${esc(t.name)}</span><button class="mini" type="button" data-magplace="${esc(t.key)}">В свободную ячейку</button></div>`).join('');
-      els.magUnplaced.querySelectorAll('[data-magplace]').forEach(btn => btn.addEventListener('click', () => {
-        const key = btn.dataset.magplace;
-        const free = state.magazine.findIndex(k => !k);
-        if(free < 0){ window.alert(`Все ${MAG_SLOTS} ячеек магазина заняты — освободите ячейку.`); return; }
-        state.magazine[free] = key;
-        magSel = free;
-        magRot = targetAngle(free);
-        magDialog = null;
-        magMoveFrom = null;
-        saveLocal();
-        renderAll();
-        animateDrum(magRot);
-      }));
-    }
+  function fillMagInfo(plan){
+    if(!els.magSlotLabel) return;
+    els.magSlotLabel.textContent = `Ячейка ${magSel + 1}`;
+    if(!els.magInfo) return;
+    const key = (state.magazine && state.magazine[magSel]) || '';
+    const info = key ? M.toolByKey(state, key, plan) : null;
+    if(!info){ els.magInfo.textContent = 'Ячейка свободна.'; return; }
+    const entry = plan.map.get(key);
+    const tText = entry
+      ? `T${entry.tno}${entry.manualTno ? ' (вручную)' : ' (авто)'} · ${entry.ops.map(i => 'оп. ' + (i + 1)).join(', ')}`
+      : 'не используется в программе';
+    const cut = info.cutLen != null ? ` · L реж. ${M.fmt(info.cutLen)}` : '';
+    els.magInfo.textContent = `${info.name} — ${T.toolTypeLabel(info)} · Ø${M.fmt(info.d)}${cut} · ${tText}`;
   }
 
   function rotateToSlot(slot){
@@ -801,7 +413,6 @@
   function onSlotClick(slot){
     slot = ((Math.round(slot) % MAG_SLOTS) + MAG_SLOTS) % MAG_SLOTS;
     if(magMoveFrom != null){ handleMoveTarget(slot); return; }
-    magDialog = null;
     rotateToSlot(slot);
   }
 
@@ -816,162 +427,9 @@
     renderAll();
   }
 
-  /* Кандидаты «Добавить инструмент»: программа, свои, затем готовый каталог VMC1160. */
-  function pickerCandidates(plan){
-    const base = L.magazineCandidates(state, plan);
-    const seen = new Set(base.map(c => c.key));
-    const cat = [];
-    T.CATALOG.forEach(t => {
-      const key = 'cat:' + t.id;
-      if(seen.has(key)) return;
-      seen.add(key);
-      const info = M.toolByKey(state, key, plan);
-      if(info) cat.push({ key, info, group: 'catalog', tno: null });
-    });
-    return base.concat(cat);
-  }
-
-  function renderPicker(){
-    if(!els.magPicker) return;
-    if(magDialog !== 'add'){ els.magPicker.classList.add('hidden'); els.magPicker.innerHTML = ''; return; }
-    els.magPicker.classList.remove('hidden');
-    const plan = M.toolPlan(state);
-    const cands = pickerCandidates(plan);
-    const groupHtml = (g, title) => {
-      const rows = cands.filter(c => c.group === g);
-      if(!rows.length) return '';
-      return `<div class="mag-pick-group">${title}</div>` + rows.map(c => {
-        const info = c.info;
-        return `<button type="button" class="mag-pick-row" data-magpick="${esc(c.key)}">` +
-          `<span class="tool-ico">${T.toolSvg(info, { size: 32 })}</span>` +
-          `<span class="mag-pick-name">${esc(info.name)}</span>` +
-          `<span class="mag-pick-meta">${c.tno ? 'T' + c.tno + ' · ' : ''}${esc(T.toolTypeLabel(info))}</span></button>`;
-      }).join('');
-    };
-    els.magPicker.innerHTML = `<div class="mag-pop-head"><b>Добавить инструмент в ячейку ${magSel + 1}</b>` +
-      `<button class="icon-btn" type="button" id="magPickClose" title="Закрыть" aria-label="Закрыть выбор инструмента">✕</button></div>` +
-      `<div class="mag-pick-list">${groupHtml('program', 'В программе')}${groupHtml('own', 'Мои инструменты')}${groupHtml('catalog', 'Каталог VMC1160')}</div>`;
-    const close = $('magPickClose');
-    if(close) close.addEventListener('click', () => { magDialog = null; renderMagActions(); });
-    els.magPicker.querySelectorAll('[data-magpick]').forEach(btn => btn.addEventListener('click', () => {
-      const key = btn.dataset.magpick;
-      magDialog = null;
-      magMoveFrom = null;
-      setMagazineSlot(magSel, key);
-    }));
-  }
-
-  function editFieldHtml(id, label, type, value, attrs){
-    return `<div class="fld"><label>${label}</label><input id="${id}" type="${type}" value="${esc(String(value))}"${attrs || ''}></div>`;
-  }
-
-  function renderEditor(){
-    if(!els.magEditor) return;
-    if(magDialog !== 'edit'){ els.magEditor.classList.add('hidden'); els.magEditor.innerHTML = ''; return; }
-    const key = state.magazine[magSel];
-    const plan = M.toolPlan(state);
-    const info = key ? M.toolByKey(state, key, plan) : null;
-    if(!info){ magDialog = null; els.magEditor.classList.add('hidden'); els.magEditor.innerHTML = ''; return; }
-    els.magEditor.classList.remove('hidden');
-    const meta = T.KIND_META[info.kind] || T.KIND_META.endmill;
-    const copyNote = key.startsWith('lib:')
-      ? 'Параметры своего инструмента обновятся для всех операций.'
-      : 'Инструмент из каталога/разовый: при сохранении будет создана своя копия в «Моих инструментах» (каталог не меняется).';
-    const rows = [];
-    rows.push(editFieldHtml('meName', 'Название', 'text', info.name, ' maxlength="60"'));
-    rows.push(editFieldHtml('meD', 'Ø, мм', 'number', info.d, ' min="0.1" step="0.5"'));
-    if(meta.rc) rows.push(editFieldHtml('meRc', T.fieldLabel({ kind: info.kind, subtype: info.subtype }, 'rc'), 'number', info.rc != null ? info.rc : 0, ' min="0" step="0.05"'));
-    if(meta.angle) rows.push(editFieldHtml('meAngle', T.fieldLabel({ kind: info.kind, subtype: info.subtype }, 'angle'), 'number', info.angle != null ? info.angle : 90, ' min="20" max="160" step="1"'));
-    if(meta.tip){
-      rows.push(editFieldHtml('meTipAngle', T.fieldLabel({ kind: info.kind, subtype: info.subtype }, 'tipAngle'), 'number', info.tipAngle != null ? info.tipAngle : 118, ' min="20" max="180" step="1"'));
-      rows.push(editFieldHtml('meTipR', T.fieldLabel({ kind: info.kind, subtype: info.subtype }, 'tipR'), 'number', info.tipR != null ? info.tipR : 0, ' min="0" step="0.05"'));
-    }
-    if(meta.pitch) rows.push(editFieldHtml('mePitch', 'Шаг резьбы, мм', 'number', info.pitch != null ? info.pitch : 1, ' min="0.05" step="0.05"'));
-    rows.push(editFieldHtml('meFlutes', 'Зубьев / пластин', 'number', info.flutes || 4, ' min="1" max="12" step="1"'));
-    const advRows = [
-      editFieldHtml('meStick', 'Вылет, мм', 'number', info.stickout != null ? info.stickout : 50, ' min="1" step="5"'),
-      editFieldHtml('meHd', 'Ø державки, мм', 'number', info.holderD != null ? info.holderD : 40, ' min="0.1" step="1"'),
-      editFieldHtml('meHl', 'Длина державки, мм', 'number', info.holderLen != null ? info.holderLen : 50, ' min="0" step="5"')
-    ];
-    els.magEditor.innerHTML = `<div class="mag-pop-head"><b>Изменить инструмент в ячейке ${magSel + 1}</b>` +
-      `<button class="icon-btn" type="button" id="magEditClose" title="Закрыть" aria-label="Закрыть редактирование">✕</button></div>` +
-      `<div class="tune-hint">${esc(copyNote)}</div>` +
-      `<div class="grid2 tool-edit-grid mag-edit-grid">${rows.join('')}</div>` +
-      `<details class="adv-params"><summary>Вылет и державка</summary><div class="grid2 tool-edit-grid">${advRows.join('')}</div></details>` +
-      `<div class="mag-edit-actions"><button class="mini primary" type="button" id="meSave">Сохранить</button>` +
-      `<button class="mini" type="button" id="meCancel">Отмена</button>` +
-      `<button class="mini danger" type="button" id="meRemove" title="Убрать инструмент из ячейки; в библиотеке и программе он останется">Удалить из ячейки</button></div>` +
-      `<div id="meMsg" class="tune-hint" role="status"></div>`;
-    const cancel = () => { magDialog = null; renderMagActions(); };
-    $('magEditClose').addEventListener('click', cancel);
-    $('meCancel').addEventListener('click', cancel);
-    $('meRemove').addEventListener('click', () => {
-      magDialog = null;
-      setMagazineSlot(magSel, null);
-    });
-    $('meSave').addEventListener('click', saveMagEditor);
-  }
-
-  function saveMagEditor(){
-    const key = state.magazine[magSel];
-    if(!key) return;
-    const plan = M.toolPlan(state);
-    const info = M.toolByKey(state, key, plan);
-    if(!info) return;
-    const meta = T.KIND_META[info.kind] || T.KIND_META.endmill;
-    const val = id => { const el = $(id); return el ? parseFloat(String(el.value).replace(',', '.')) : NaN; };
-    const msg = m => { const el = $('meMsg'); if(el) el.textContent = m; };
-    const name = ($('meName').value || '').trim().slice(0, 60);
-    const d = val('meD');
-    if(!(d >= 0.1 && d <= M.MAX_COORD)){ msg('Ø должен быть от 0.1 мм.'); return; }
-    const flutes = Math.round(val('meFlutes'));
-    if(!(flutes >= 1 && flutes <= 12)){ msg('Число зубьев/пластин — от 1 до 12.'); return; }
-    const stickout = val('meStick'), holderD = val('meHd'), holderLen = val('meHl');
-    if(!(stickout >= 1 && stickout <= M.MAX_COORD) || !(holderD >= 0.1 && holderD <= M.MAX_COORD) || !(holderLen >= 0 && holderLen <= M.MAX_COORD)){
-      msg('Проверьте вылет (≥1) и державку.'); return;
-    }
-    const shape = {};
-    if(meta.rc){ const v = val('meRc'); if(!(v >= 0 && v <= d / 2 + 1e-9)){ msg('R скругления — от 0 до Ø/2.'); return; } shape.rc = v; }
-    if(meta.angle){ const v = val('meAngle'); if(!(v >= 20 && v <= 160)){ msg('Угол фаски — от 20 до 160°.'); return; } shape.angle = v; }
-    if(meta.tip){
-      const ta = val('meTipAngle'), tr = val('meTipR');
-      if(!(ta >= 20 && ta <= 180)){ msg('Угол при вершине — от 20 до 180°.'); return; }
-      if(!(tr >= 0 && tr <= d / 2 + 1e-9)){ msg('Радиус при вершине — от 0 до Ø/2.'); return; }
-      shape.tipAngle = ta; shape.tipR = tr;
-    }
-    if(meta.pitch){ const v = val('mePitch'); if(!(v >= 0.05 && v <= 20)){ msg('Шаг резьбы — от 0.05 до 20 мм.'); return; } shape.pitch = v; }
-
-    let newKey = key;
-    let u = null;
-    if(key.startsWith('lib:')){
-      const id = key.slice(4);
-      u = (state.tools || []).find(t => t.id === id) || null;
-    }
-    if(!u){
-      /* каталог или разовый «свой по диаметру»: делаем свою копию и переводим на неё операции и ячейку */
-      const newId = L.copyToolToLibrary(state, info);
-      u = (state.tools || []).find(t => t.id === newId) || null;
-      newKey = 'lib:' + newId;
-      state.magazine[magSel] = newKey;
-    }
-    if(!u){ msg('Не удалось изменить инструмент.'); return; }
-    u.name = name || u.name;
-    u.d = d;
-    u.flutes = flutes;
-    u.stickout = stickout;
-    u.holderD = holderD;
-    u.holderLen = holderLen;
-    ['rc', 'angle', 'tipAngle', 'tipR', 'pitch'].forEach(k => { delete u[k]; });
-    Object.assign(u, shape);
-    magDialog = null;
-    saveLocal();
-    renderAll();
-  }
-
-  function renderMagActions(){
+  function renderActions(){
     if(!els.magActions) return;
-    renderPicker();
-    renderEditor();
+    renderDialog();
     const key = (state.magazine && state.magazine[magSel]) || null;
     const plan = M.toolPlan(state);
     const info = key ? M.toolByKey(state, key, plan) : null;
@@ -981,28 +439,28 @@
       els.magActions.innerHTML = `<div class="mag-move-hint">Переставить «${esc(fromInfo ? fromInfo.name : 'инструмент')}»: выберите другую ячейку на барабане. Если она занята — поменяем инструменты местами.</div>` +
         `<button class="mini" type="button" id="magMoveCancel">Отмена</button>`;
       const c = $('magMoveCancel');
-      if(c) c.addEventListener('click', () => { magMoveFrom = null; renderMagActions(); });
+      if(c) c.addEventListener('click', () => { magMoveFrom = null; renderActions(); });
       return;
     }
     if(info){
       els.magActions.innerHTML = `<button class="mini primary" type="button" id="magEditTool">Изменить инструмент</button>` +
         `<button class="mini" type="button" id="magMoveTool">Переставить</button>`;
-      $('magEditTool').addEventListener('click', () => { magDialog = 'edit'; magMoveFrom = null; renderMagActions(); });
-      $('magMoveTool').addEventListener('click', () => { magMoveFrom = magSel; magDialog = null; renderMagActions(); });
+      $('magEditTool').addEventListener('click', openEditDialog);
+      $('magMoveTool').addEventListener('click', () => { magMoveFrom = magSel; magDlg = null; renderActions(); });
     } else {
       els.magActions.innerHTML = `<button class="mini primary" type="button" id="magAddTool">Добавить инструмент</button>`;
-      $('magAddTool').addEventListener('click', () => { magDialog = 'add'; magMoveFrom = null; renderMagActions(); });
+      $('magAddTool').addEventListener('click', openAddDialog);
     }
   }
 
   function handleMoveTarget(dst){
     if(magMoveFrom == null) return;
     const src = magMoveFrom;
-    if(dst === src){ magMoveFrom = null; renderMagActions(); return; }
+    if(dst === src){ magMoveFrom = null; renderActions(); return; }
     if(!Array.isArray(state.magazine)) return;
     const plan = M.toolPlan(state);
     const srcKey = state.magazine[src] || null;
-    if(!srcKey){ magMoveFrom = null; renderMagActions(); return; }
+    if(!srcKey){ magMoveFrom = null; renderActions(); return; }
     const dstKey = state.magazine[dst] || null;
     if(dstKey){
       const dstInfo = M.toolByKey(state, dstKey, plan);
@@ -1015,7 +473,6 @@
       state.magazine[src] = null;
     }
     magMoveFrom = null;
-    magDialog = null;
     magSel = dst;
     magRot = targetAngle(dst);
     saveLocal();
@@ -1023,43 +480,295 @@
     animateDrum(magRot);
   }
 
-  /* ---------- инициализация и обработчики ---------- */
+  /* ---------- мини-окно «Добавить / Изменить инструмент»: тип → подтип → параметры ---------- */
 
-  const cardCatalog = $('cardCatalog');
-  if(cardCatalog){
-    cardCatalog.addEventListener('input', e => {
-      if(e.target && e.target.closest && e.target.closest('.nt-form')) updateNtPreview();
-    });
+  let magDlg = null;  /* { mode:'add'|'edit', step:1|2|3, group, subtype, values, orig? } */
+
+  const DLG_FIELD_ATTRS = {
+    d: ' min="0.1" step="0.5"',
+    cutLen: ' min="0.1" step="1"',
+    flutes: ' min="1" max="12" step="1"',
+    rc: ' min="0" step="0.05"',
+    pitch: ' min="0.05" step="0.05"',
+    angle: ' min="20" max="160" step="1"',
+    tipAngle: ' min="20" max="180" step="1"',
+    tipR: ' min="0" step="0.05"',
+    stickout: ' min="1" step="5"',
+    holderD: ' min="0.1" step="1"',
+    holderLen: ' min="0" step="5"'
+  };
+
+  function toolDefaults(tpl){
+    const kindDef = T.defaultsForKind(tpl.kind, tpl.id);
+    const d = Object.assign({}, tpl.defaults || {}, kindDef);
+    return {
+      name: '',
+      d: d.d != null ? d.d : 10,
+      cutLen: d.cutLen != null ? d.cutLen : 25,
+      flutes: d.flutes != null ? d.flutes : 4,
+      rc: d.rc != null ? d.rc : 0,
+      pitch: d.pitch != null ? d.pitch : 1,
+      angle: d.angle != null ? d.angle : 90,
+      tipAngle: d.tipAngle != null ? d.tipAngle : 118,
+      tipR: d.tipR != null ? d.tipR : 0,
+      stickout: d.stickout != null ? d.stickout : 50,
+      holderD: d.holderD != null ? d.holderD : 40,
+      holderLen: d.holderLen != null ? d.holderLen : 50,
+      code: ''
+    };
   }
-  els.ntAdd.addEventListener('click', addToolFromCatalog);
-  els.ntReset.addEventListener('click', () => {
-    const tpl = T.getToolType(catalogSubtype);
-    if(tpl) fillTemplateForm(tpl);
-    els.ntMsg.textContent = '';
-  });
 
-  els.addTool.addEventListener('click', () => {
-    els.toolForm.classList.toggle('hidden');
-    if(!els.toolForm.classList.contains('hidden')){
-      resetToolForm();
-      els.tfName.focus();
+  function valuesFromInfo(info){
+    const tpl = T.getToolType(info.subtype) || null;
+    const base = tpl ? toolDefaults(tpl) : toolDefaults({ kind: info.kind, id: info.subtype, defaults: {} });
+    return {
+      name: info.name || '',
+      d: info.d != null ? info.d : base.d,
+      cutLen: info.cutLen != null ? info.cutLen : base.cutLen,
+      flutes: info.flutes != null ? info.flutes : base.flutes,
+      rc: info.rc != null ? info.rc : base.rc,
+      pitch: info.pitch != null ? info.pitch : base.pitch,
+      angle: info.angle != null ? info.angle : base.angle,
+      tipAngle: info.tipAngle != null ? info.tipAngle : base.tipAngle,
+      tipR: info.tipR != null ? info.tipR : base.tipR,
+      stickout: info.stickout != null ? info.stickout : base.stickout,
+      holderD: info.holderD != null ? info.holderD : base.holderD,
+      holderLen: info.holderLen != null ? info.holderLen : base.holderLen,
+      code: info.code || ''
+    };
+  }
+
+  function defaultToolName(tpl, v){
+    if(tpl.kind === 'tap') return `Метчик M${M.fmt(v.d)}×${M.fmt(v.pitch)}`;
+    if(tpl.kind === 'threadmill') return `Резьбофреза Ø${M.fmt(v.d)}`;
+    return `${tpl.label} Ø${M.fmt(v.d)}`;
+  }
+
+  function dlgFieldHtml(k, label, value, attrs){
+    return `<div class="fld"><label for="dlg_${k}">${esc(label)}</label>` +
+      `<input id="dlg_${k}" data-dlg="${k}" type="number" value="${esc(String(value))}"${attrs || ''}></div>`;
+  }
+
+  function captureDlg(){
+    if(!magDlg || magDlg.step !== 3) return;
+    const vals = Object.assign({}, magDlg.values || {});
+    els.magDlgBody.querySelectorAll('[data-dlg]').forEach(inp => {
+      const k = inp.dataset.dlg;
+      if(k === 'name' || k === 'code'){ vals[k] = inp.value; return; }
+      const num = parseFloat(String(inp.value).replace(',', '.'));
+      if(isFinite(num)) vals[k] = num;
+    });
+    magDlg.values = vals;
+  }
+
+  function readDlgForm(){
+    const v = {};
+    els.magDlgBody.querySelectorAll('[data-dlg]').forEach(inp => {
+      const k = inp.dataset.dlg;
+      if(k === 'name' || k === 'code'){ v[k] = inp.value.trim(); return; }
+      v[k] = parseFloat(String(inp.value).replace(',', '.'));
+    });
+    return v;
+  }
+
+  function validateDlgValues(v, tpl){
+    const meta = T.KIND_META[tpl.kind] || {};
+    if(!(v.d >= 0.1 && v.d <= M.MAX_COORD)) return `Ø должен быть от 0.1 до ${M.MAX_COORD} мм.`;
+    if(!(v.cutLen >= 0.1 && v.cutLen <= M.MAX_COORD)) return `Длина режущей части — от 0.1 до ${M.MAX_COORD} мм.`;
+    if(v.flutes != null && !(v.flutes >= 1 && v.flutes <= 12)) return 'Число зубьев / пластин — от 1 до 12.';
+    if(meta.rc && !(v.rc >= 0 && v.rc <= v.d / 2 + 1e-9)) return 'R скругления — от 0 до Ø/2.';
+    if(meta.pitch && !(v.pitch >= 0.05 && v.pitch <= 20)) return 'Шаг резьбы — от 0.05 до 20 мм.';
+    if(meta.angle && !(v.angle >= 20 && v.angle <= 160)) return 'Угол фаски — от 20 до 160°.';
+    if(meta.tip){
+      if(!(v.tipAngle >= 20 && v.tipAngle <= 180)) return 'Угол при вершине — от 20 до 180°.';
+      if(!(v.tipR >= 0 && v.tipR <= v.d / 2 + 1e-9)) return 'Радиус при вершине — от 0 до Ø/2.';
     }
-  });
-  els.tfCancel.addEventListener('click', () => els.toolForm.classList.add('hidden'));
-  els.tfKind.addEventListener('change', syncToolFormFields);
-  els.tfAdd.addEventListener('click', addOwnToolFromForm);
+    if(!(v.stickout >= 1 && v.stickout <= M.MAX_COORD)) return 'Вылет — не меньше 1 мм.';
+    if(!(v.holderD >= 0.1 && v.holderD <= M.MAX_COORD)) return 'Ø державки — от 0.1 мм.';
+    if(!(v.holderLen >= 0 && v.holderLen <= M.MAX_COORD)) return 'Длина державки — от 0 мм.';
+    return '';
+  }
+
+  function closeDlg(){
+    magDlg = null;
+    renderActions();
+  }
+
+  function openAddDialog(){
+    magMoveFrom = null;
+    magDlg = { mode: 'add', step: 1, group: '', subtype: '', values: null };
+    renderActions();
+  }
+
+  function openEditDialog(){
+    const key = (state.magazine && state.magazine[magSel]) || '';
+    const info = key ? M.toolByKey(state, key, M.toolPlan(state)) : null;
+    const tpl = info ? (T.getToolType(info.subtype) || T.TOOL_TYPES.find(x => x.kind === info.kind) || null) : null;
+    if(!info || !tpl){ magDlg = null; renderActions(); return; }
+    const values = valuesFromInfo(info);
+    magMoveFrom = null;
+    magDlg = {
+      mode: 'edit', step: 3, group: tpl.group, subtype: tpl.id,
+      values: Object.assign({}, values),
+      orig: { subtype: tpl.id, values: Object.assign({}, values) }
+    };
+    renderActions();
+  }
+
+  function renderDialog(){
+    if(!els.magDlg) return;
+    if(!magDlg){ els.magDlg.classList.add('hidden'); els.magDlgBody.innerHTML = ''; return; }
+    els.magDlg.classList.remove('hidden');
+    const mode = magDlg.mode;
+    if(magDlg.step === 1){
+      els.magDlgTitle.textContent = (mode === 'edit' ? 'Сменить тип' : 'Добавить инструмент') + ` · ячейка ${magSel + 1}`;
+      els.magDlgBody.innerHTML =
+        `<div class="dlg-step">Шаг 1 из 3 · тип инструмента</div>` +
+        `<div class="dlg-list">` + T.TOOL_GROUPS.map(g => {
+          const cnt = T.TOOL_TYPES.filter(x => x.group === g.id).length;
+          const word = cnt === 1 ? 'подтип' : (cnt < 5 ? 'подтипа' : 'подтипов');
+          return `<button type="button" class="dlg-choice${magDlg.group === g.id ? ' active' : ''}" data-dlg-group="${esc(g.id)}">` +
+            `<b>${esc(g.label)}</b><span>${cnt} ${word}</span></button>`;
+        }).join('') +
+        `</div>` +
+        `<div class="dlg-foot"><button class="mini" type="button" data-dlg-cancel>Отмена</button></div>`;
+      els.magDlgBody.querySelectorAll('[data-dlg-group]').forEach(b => b.addEventListener('click', () => {
+        magDlg.group = b.dataset.dlgGroup;
+        magDlg.subtype = '';
+        magDlg.values = null;
+        magDlg.step = 2;
+        renderDialog();
+      }));
+    } else if(magDlg.step === 2){
+      els.magDlgTitle.textContent = `${T.groupLabel(magDlg.group)} · уточните тип`;
+      const subs = T.TOOL_TYPES.filter(x => x.group === magDlg.group);
+      els.magDlgBody.innerHTML =
+        `<div class="dlg-step">Шаг 2 из 3 · подтип инструмента</div>` +
+        `<div class="dlg-list">` + subs.map(x =>
+          `<button type="button" class="dlg-choice${magDlg.subtype === x.id ? ' active' : ''}" data-dlg-sub="${esc(x.id)}">` +
+          `<b>${esc(x.label)}</b><span>${esc(x.material || '')}</span></button>`).join('') +
+        `</div>` +
+        `<div class="dlg-foot"><button class="mini" type="button" data-dlg-back>← Назад</button>` +
+        `<button class="mini" type="button" data-dlg-cancel>Отмена</button></div>`;
+      els.magDlgBody.querySelectorAll('[data-dlg-sub]').forEach(b => b.addEventListener('click', () => {
+        const tpl = T.getToolType(b.dataset.dlgSub);
+        if(!tpl) return;
+        magDlg.subtype = tpl.id;
+        const sameAsOrig = mode === 'edit' && magDlg.orig && magDlg.orig.subtype === tpl.id;
+        magDlg.values = sameAsOrig ? Object.assign({}, magDlg.orig.values) : toolDefaults(tpl);
+        magDlg.step = 3;
+        renderDialog();
+      }));
+      const back = els.magDlgBody.querySelector('[data-dlg-back]');
+      if(back) back.addEventListener('click', () => { magDlg.step = 1; magDlg.subtype = ''; magDlg.values = null; renderDialog(); });
+    } else {
+      const tpl = T.getToolType(magDlg.subtype);
+      if(!tpl){ closeDlg(); return; }
+      if(!magDlg.values) magDlg.values = toolDefaults(tpl);
+      const v = magDlg.values;
+      els.magDlgTitle.textContent = `${T.groupLabel(tpl.group)} · ${tpl.label} · ячейка ${magSel + 1}`;
+      const fields = (tpl.fields || ['d', 'cutLen']).slice();
+      if(!fields.includes('cutLen')) fields.splice(1, 0, 'cutLen');
+      const advKeys = ['stickout', 'holderD', 'holderLen'];
+      const basic = fields.filter(k => !advKeys.includes(k));
+      const defName = defaultToolName(tpl, v);
+      els.magDlgBody.innerHTML =
+        `<div class="dlg-step">Шаг 3 из 3 · параметры · ${esc(T.groupLabel(tpl.group))} · ${esc(tpl.label)}</div>` +
+        `<div class="fld dlg-name"><label for="dlg_name">Название</label>` +
+        `<input id="dlg_name" data-dlg="name" type="text" maxlength="60" value="${esc(v.name || '')}" placeholder="${esc(defName)}"></div>` +
+        `<div class="grid2 dlg-grid">` + basic.map(k => dlgFieldHtml(k, T.fieldLabel(tpl, k), v[k], DLG_FIELD_ATTRS[k])).join('') + `</div>` +
+        `<details class="adv-params"><summary>Вылет и державка</summary><div class="grid2 dlg-grid">` +
+        advKeys.map(k => dlgFieldHtml(k, T.fieldLabel(tpl, k), v[k], DLG_FIELD_ATTRS[k])).join('') +
+        `<div class="fld"><label for="dlg_code">Код / артикул</label><input id="dlg_code" data-dlg="code" type="text" maxlength="60" value="${esc(v.code || '')}"></div>` +
+        `</div></details>` +
+        `<div id="dlgMsg" class="dlg-msg" role="status"></div>` +
+        `<div class="dlg-foot">` +
+        `<button class="mini" type="button" data-dlg-back>← Назад</button>` +
+        (mode === 'edit' ? `<button class="mini danger" type="button" data-dlg-remove title="Убрать инструмент из ячейки; в библиотеке он останется">Удалить из ячейки</button>` : '') +
+        `<button class="mini primary" type="button" data-dlg-save>${mode === 'edit' ? 'Сохранить' : 'Добавить в ячейку ' + (magSel + 1)}</button>` +
+        `<button class="mini" type="button" data-dlg-cancel>Отмена</button></div>`;
+      const back = els.magDlgBody.querySelector('[data-dlg-back]');
+      if(back) back.addEventListener('click', () => { captureDlg(); magDlg.step = 2; renderDialog(); });
+      els.magDlgBody.querySelector('[data-dlg-save]').addEventListener('click', saveDialog);
+      const rem = els.magDlgBody.querySelector('[data-dlg-remove]');
+      if(rem) rem.addEventListener('click', () => {
+        magDlg = null;
+        renderActions();
+        setMagazineSlot(magSel, null);
+      });
+    }
+    const cancel = els.magDlgBody.querySelector('[data-dlg-cancel]');
+    if(cancel) cancel.addEventListener('click', closeDlg);
+  }
+
+  function saveDialog(){
+    if(!magDlg) return;
+    const tpl = T.getToolType(magDlg.subtype);
+    if(!tpl) return;
+    const v = readDlgForm();
+    const err = validateDlgValues(v, tpl);
+    const msg = t => { const el = $('dlgMsg'); if(el) el.textContent = t; };
+    if(err){ msg(err); return; }
+    const meta = T.KIND_META[tpl.kind] || {};
+    let u = null;
+    if(magDlg.mode === 'edit'){
+      const key = (state.magazine && state.magazine[magSel]) || '';
+      if(key.startsWith('lib:')){
+        const id = key.slice(4);
+        u = (state.tools || []).find(t => t.id === id) || null;
+      }
+      if(!u){
+        const info = key ? M.toolByKey(state, key, M.toolPlan(state)) : null;
+        if(!info){ msg('Инструмент не найден.'); return; }
+        const nid = L.copyToolToLibrary(state, info);
+        u = (state.tools || []).find(t => t.id === nid) || null;
+      }
+      if(!u){ msg('Не удалось сохранить инструмент.'); return; }
+      if(u.kind !== tpl.kind) L.changeUserToolKind(state, u, tpl.kind);
+    } else {
+      state.tools = state.tools || [];
+      u = { id: L.nextOwnToolId(state) };
+      state.tools.push(u);
+    }
+    u.kind = tpl.kind;
+    u.subtype = tpl.id;
+    u.name = (v.name || defaultToolName(tpl, v)).slice(0, 60);
+    const def = T.defaultsForKind(tpl.kind, tpl.id);
+    u.d = v.d;
+    u.cutLen = v.cutLen;
+    u.flutes = Math.round(isFinite(v.flutes) ? v.flutes : (def.flutes || 1));
+    u.stickout = v.stickout;
+    u.holderD = v.holderD;
+    u.holderLen = v.holderLen;
+    delete u.rc; delete u.pitch; delete u.angle; delete u.tipAngle; delete u.tipR;
+    if(meta.rc) u.rc = v.rc;
+    if(meta.pitch) u.pitch = v.pitch;
+    if(meta.angle) u.angle = v.angle;
+    if(meta.tip){ u.tipAngle = v.tipAngle; u.tipR = v.tipR; }
+    if(v.code) u.code = v.code.slice(0, 60); else delete u.code;
+    state.magazine[magSel] = 'lib:' + u.id;
+    magDlg = null;
+    saveLocal();
+    renderAll();
+  }
+
+  /* ---------- инициализация и обработчики ---------- */
 
   els.magPrev.addEventListener('click', () => stepMagazine(-1));
   els.magNext.addEventListener('click', () => stepMagazine(1));
+  els.magDlgClose.addEventListener('click', closeDlg);
+  els.magDlg.addEventListener('click', e => {
+    if(e.target === els.magDlg) closeDlg();
+  });
 
   window.addEventListener('keydown', e => {
-    if(e.key === 'Escape' && (magDialog || magMoveFrom != null)){
-      magDialog = null;
+    if(e.key === 'Escape' && (magDlg || magMoveFrom != null)){
+      magDlg = null;
       magMoveFrom = null;
-      renderMagActions();
+      renderActions();
       return;
     }
-    if(magDialog) return;
+    if(magDlg) return;
     if(e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const t = e.target;
     if(t && t.closest && t.closest('input, select, textarea')) return;
@@ -1070,19 +779,18 @@
   window.addEventListener('pageshow', e => {
     if(!e.persisted) return;
     state = loadState();
-    magDialog = null;
+    magDlg = null;
     magMoveFrom = null;
     renderAll();
   });
   window.addEventListener('storage', e => {
     if(e.key !== KEY) return;
     state = loadState();
-    magDialog = null;
+    magDlg = null;
     magMoveFrom = null;
     renderAll();
   });
 
   state = loadState();
-  initCatalog();
   renderAll();
 })();
