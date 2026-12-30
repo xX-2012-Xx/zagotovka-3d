@@ -335,6 +335,21 @@
     return clipped;
   }
 
+  function stockPerimeter(g){
+    if(g.shape === 'box') return M.roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, 5);
+    if(g.shape === 'hex') return M.hexPoints(g.cx, g.cy, g.S);
+    if(g.shape === 'prism') return g.points;
+    if(g.shape === 'revolve') return g.footprint;
+    if(g.shape === 'cyl') return M.circlePoints(g.cx, g.cy, g.R, 64);
+    return null;
+  }
+  function stockTopPath(ctx, map, g, z){
+    const per = stockPerimeter(g);
+    if(!per) return false;
+    polygonPath(ctx, per.map(p => map(p.x, p.y, z)));
+    return true;
+  }
+
   function drawHole3D(ctx, P, g, hole, color, fill, label, topZ){
     const secs = holeSections(hole, g, topZ);
     if(!secs.length) return;
@@ -364,7 +379,7 @@
       ctx.restore();
       polygonPath(ctx, top);
       if(si === 0){
-        ctx.fillStyle = `rgba(${fill},.16)`;
+        ctx.fillStyle = 'rgba(3,7,20,.88)';
         ctx.fill();
         ctx.strokeStyle = color;
         ctx.lineWidth = 1.8;
@@ -422,9 +437,12 @@
       if(zTop <= zBot + 1e-6) return; /* вырез полностью срезан торцеванием */
       const top = per.map(p => P({ x: p.x, y: p.y, z: zTop }));
       const bot = per.map(p => P({ x: p.x, y: p.y, z: zBot }));
+      ctx.save();
+      if(stockTopPath(ctx, (x, y, z) => P({ x, y, z }), g, zTop)) ctx.clip();
       polygonPath(ctx, top);
-      ctx.fillStyle = `rgba(${fill},.10)`;
+      ctx.fillStyle = 'rgba(3,7,20,.88)';
       ctx.fill();
+      ctx.restore();
       ctx.save();
       ctx.setLineDash([5, 4]);
       ctx.strokeStyle = col;
@@ -448,15 +466,16 @@
     }
   }
 
-  function drawElementTop(ctx, T, el, label, bad, hovered){
+  function drawElementTop(ctx, T, el, label, bad, hovered, g){
     const per = M.elementFootprint(el, 40);
     const isBoss = el.kind === 'boss';
     const col = bad ? COL.bad : (isBoss ? COL.boss : COL.cut);
     const fill = bad ? COL.badFill : (isBoss ? COL.bossFill : COL.cutFill);
     ctx.save();
     if(!isBoss) ctx.setLineDash([5, 4]);
+    if(!isBoss && stockTopPath(ctx, (x, y) => T(x, y), g, 0)) ctx.clip();
     polygonPath(ctx, per.map(p => T(p.x, p.y)));
-    ctx.fillStyle = hovered ? `rgba(${fill},.28)` : `rgba(${fill},.12)`;
+    ctx.fillStyle = isBoss ? (hovered ? `rgba(${fill},.28)` : `rgba(${fill},.12)`) : (hovered ? 'rgba(40,32,8,.9)' : 'rgba(3,7,20,.86)');
     ctx.fill();
     ctx.strokeStyle = hovered ? '#f5d0fe' : col;
     ctx.lineWidth = hovered ? 2.4 : 1.7;
@@ -728,13 +747,19 @@
           ctx.stroke();
         }
         polygonPath(ctx, bot);
-        ctx.fillStyle = `rgba(${fill},.16)`;
+        ctx.fillStyle = 'rgba(3,7,20,.92)';
         ctx.fill();
         ctx.strokeStyle = col;
         ctx.lineWidth = 1.7;
         ctx.stroke();
         ctx.save();
         ctx.setLineDash([5, 4]);
+        ctx.save();
+        if(stockTopPath(ctx, (x, y, z) => P({ x, y, z }), g, zTop)) ctx.clip();
+        polygonPath(ctx, top);
+        ctx.fillStyle = 'rgba(3,7,20,.84)';
+        ctx.fill();
+        ctx.restore();
         polygonPath(ctx, top);
         ctx.strokeStyle = `rgba(${fill},.55)`;
         ctx.lineWidth = 1.2;
@@ -762,6 +787,13 @@
         }
       } else if(op.type === 'slot'){
         const z = zBotOp;
+        const slotR = Math.max(0.5, (M.toolFor(op, state.tools).d || 10) / 2);
+        ctx.save();
+        if(stockTopPath(ctx, (x, y, z) => P({ x, y, z }), g, zTop)) ctx.clip();
+        polygonPath(ctx, [P({ x: g.x0, y: op.y - slotR, z: zTop }), P({ x: g.x1, y: op.y - slotR, z: zTop }), P({ x: g.x1, y: op.y + slotR, z: zTop }), P({ x: g.x0, y: op.y + slotR, z: zTop })]);
+        ctx.fillStyle = 'rgba(3,7,20,.84)';
+        ctx.fill();
+        ctx.restore();
         const a1 = P({ x: g.x0, y: op.y, z: zTop }), b1 = P({ x: g.x1, y: op.y, z: zTop });
         const a2 = P({ x: g.x0, y: op.y, z }), b2 = P({ x: g.x1, y: op.y, z });
         ctx.strokeStyle = col;
@@ -1078,7 +1110,7 @@
     stockEls.forEach((be, i) => {
       const bad = !!(elementIssues[i] && elementIssues[i].length);
       const hov = !!(hover && hover.kind === 'el' && hover.index === i);
-      drawElementTop(ctx, T, be, M.elementLabel(stockEls, i), bad, hov);
+      drawElementTop(ctx, T, be, M.elementLabel(stockEls, i), bad, hov, g);
     });
 
     /* готовые отверстия заготовки */
@@ -1097,7 +1129,7 @@
         ctx.beginPath();
         ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
         if(si === 0){
-          ctx.fillStyle = hov ? 'rgba(94,234,212,.25)' : `rgba(${fill},.14)`;
+          ctx.fillStyle = hov ? 'rgba(16,58,60,.92)' : 'rgba(3,7,20,.86)';
           ctx.fill();
           ctx.strokeStyle = hov ? '#99f6e4' : col;
           ctx.lineWidth = hov ? 2.4 : 1.7;
@@ -1132,7 +1164,7 @@
         const y = oy - (op.y + op.h / 2) * scale;
         const w = op.w * scale, h = op.h * scale;
         roundRectPath(ctx, x, y, w, h, rr * scale);
-        ctx.fillStyle = hov ? 'rgba(253,230,138,.2)' : `rgba(${fill},.11)`;
+        ctx.fillStyle = hov ? 'rgba(60,50,10,.9)' : 'rgba(3,7,20,.82)';
         ctx.fill();
         ctx.strokeStyle = ccol;
         ctx.lineWidth = hov ? 2.4 : 1.7;
@@ -1161,6 +1193,12 @@
         haloText(ctx, String(i + 1), tl.x + 8, tl.y + 14, ccol, BOLD);
       } else if(op.type === 'slot'){
         const R = (M.toolFor(op, state.tools).d / 2) * scale;
+        ctx.save();
+        if(stockTopPath(ctx, (x, y) => T(x, y), g, 0)) ctx.clip();
+        const sa = T(g.x0, op.y + R / scale), sb = T(g.x1, op.y - R / scale);
+        ctx.fillStyle = hov ? 'rgba(60,50,10,.9)' : 'rgba(3,7,20,.82)';
+        ctx.fillRect(sa.x, sa.y, sb.x - sa.x, sb.y - sa.y);
+        ctx.restore();
         const a = T(g.x0, op.y), b = T(g.x1, op.y);
         ctx.save();
         ctx.strokeStyle = ccol;
@@ -1196,7 +1234,7 @@
         const rp = Math.max(4, op.stepD / 2 * scale);
         ctx.beginPath();
         ctx.arc(p.x, p.y, rp, 0, Math.PI * 2);
-        ctx.fillStyle = hov ? 'rgba(253,230,138,.2)' : `rgba(${fill},.14)`;
+        ctx.fillStyle = hov ? 'rgba(60,50,10,.9)' : 'rgba(3,7,20,.82)';
         ctx.fill();
         ctx.strokeStyle = ccol;
         ctx.lineWidth = hov ? 2.4 : 1.7;
@@ -1217,7 +1255,7 @@
         const rp = Math.max(3, d / 2 * scale);
         ctx.beginPath();
         ctx.arc(p.x, p.y, rp, 0, Math.PI * 2);
-        ctx.fillStyle = hov ? 'rgba(253,230,138,.22)' : `rgba(${fill},.16)`;
+        ctx.fillStyle = hov ? 'rgba(60,50,10,.92)' : 'rgba(3,7,20,.86)';
         ctx.fill();
         ctx.strokeStyle = ccol;
         ctx.lineWidth = hov ? 2.4 : 1.7;
