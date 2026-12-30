@@ -139,23 +139,31 @@
 
           <div class="note" id="shapeNote">Выберите форму заготовки или создайте её по эскизу.</div>
 
-          <div id="stockHolesBlock">
-            <div class="subhead">
-              <span>Уже есть в заготовке</span>
-              <button class="mini" id="addStockHole" type="button">+ Отверстие</button>
-            </div>
-            <div id="stockHoles"></div>
-            <div class="note">Готовые отверстия — часть заготовки: видны на видах, учитываются в проверках и не входят в обработку.</div>
-          </div>
+          <div class="model-tree" id="modelTree">
+            <div class="tree-title">Дерево построения заготовки</div>
+            <div class="tree-root"><span class="tree-dot"></span><span class="tree-kind">Основа</span><b id="treeBaseLabel">—</b></div>
+            <div class="tree-children">
+              <div id="stockHolesBlock">
+                <div class="subhead">
+                  <span>Отверстия</span>
+                  <button class="mini" id="addStockHole" type="button">+ Отверстие</button>
+                </div>
+                <div id="stockHoles"></div>
+                <div class="note">Готовые отверстия — часть заготовки: видны на видах, учитываются в проверках и не входят в обработку.</div>
+              </div>
 
-          <div id="stockElementsBlock">
-            <div class="subhead">
-              <span>Элементы заготовки</span>
-              <button class="mini" id="addBoss" type="button" title="Выступ цилиндром вверх от верхней грани">+ Выступ</button>
-              <button class="mini" id="addCutout" type="button" title="Вырез бруском вниз в тело заготовки">+ Вырез</button>
+              <div id="stockElementsBlock">
+                <div class="subhead">
+                  <span>Выступы и вырезы</span>
+                  <button class="mini" id="addBoss" type="button" title="Выступ цилиндром вверх от верхней грани">+ Выступ</button>
+                  <button class="mini" id="addCutout" type="button" title="Вырез бруском вниз в тело заготовки">+ Вырез</button>
+                  <button class="mini" id="addContourBoss" type="button" title="Выступ по замкнутому контуру вверх от верхней грани">+ Контур↑</button>
+                  <button class="mini" id="addContourCut" type="button" title="Вырез по замкнутому контуру вниз в тело заготовки">+ Контур↓</button>
+                </div>
+                <div id="stockElements"></div>
+                <div class="note">Выступы и вырезы — выдавливание от верхней грани: выступ вверх, вырез вниз в тело; контур задаётся точками X,Y. Двойной клик по грани на 3D-виде или виде сверху открывает меню: обработка или элемент заготовки.</div>
+              </div>
             </div>
-            <div id="stockElements"></div>
-            <div class="note">Выступы и вырезы — выдавливание от верхней грани: выступ вверх, вырез вниз в тело. Двойной клик по грани на 3D-виде или виде сверху открывает меню: обработка или элемент заготовки.</div>
           </div>
 
           <div class="stock-footer" id="removeStockWrap">

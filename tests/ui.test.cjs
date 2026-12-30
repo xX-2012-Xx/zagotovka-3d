@@ -2112,6 +2112,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
+  await test('дерево заготовки: основа, вырез по контуру и правка точек', async () => {
+    await click('#preset'); await click('#clear');
+    await click('#projectSteps button[data-step="stock"]'); await sleep(80);
+    assert((await text('#modelTree')).includes('Дерево построения заготовки'));
+    assert((await text('#treeBaseLabel')).includes('Брусок 100×60×12'));
+    await click('#addContourCut'); await sleep(120);
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    let el = st.stock.elements[0];
+    assert(el && el.shape === 'prism' && el.kind === 'cut' && el.points.length === 4, JSON.stringify(el));
+    assert((await text('#stockElements')).includes('Контур: X,Y'), await text('#stockElements'));
+    await evaluate(`(() => { const ta = document.querySelector('#stockElements textarea[data-k="points"]'); ta.value = '20, 20; 80, 20; 80, 40; 20, 40'; ta.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(100);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    el = st.stock.elements[0];
+    assert.strictEqual(el.points[2].x, 80);
+    assert.strictEqual(el.points[2].y, 40);
+    assert((await canvasInk('c3d')) > 20);
+    await evaluate('document.querySelector("#stockElements [data-del]").click()'); await sleep(100);
+    assert.strictEqual(await elCards(), 0);
+    await click('#preset');
+  });
+
   await test('зажим: отдельный экран, диметрия тисков, поворот X/Y/Z и рисование прижимов', async () => {
     await click('#preset'); await click('#clear');
     await click('#projectSteps button[data-step="fixture"]'); await sleep(120);

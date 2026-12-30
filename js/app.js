@@ -22,7 +22,7 @@
     prismH: $('prismH'), prismPts: $('prismPts'), redrawPrism: $('redrawPrism'),
     revolveAxis: $('revolveAxis'), revolveR: $('revolveR'), redrawRevolve: $('redrawRevolve'),
     shapeNote: $('shapeNote'), stockSum: $('stockSum'), opsSum: $('opsSum'),
-    stockHoles: $('stockHoles'), addStockHole: $('addStockHole'),
+    stockHoles: $('stockHoles'), addStockHole: $('addStockHole'), treeBaseLabel: $('treeBaseLabel'), addContourBoss: $('addContourBoss'), addContourCut: $('addContourCut'),
     stockElementsBlock: $('stockElementsBlock'), stockElements: $('stockElements'), addBoss: $('addBoss'), addCutout: $('addCutout'),
     wcs: $('wcs'), oxy: $('oxy'), oz: $('oz'),
     ops: $('ops'), opsPlay: $('opsPlay'), opsMotion: $('opsMotion'), addHole: $('addHole'), addThread: $('addThread'), addPocket: $('addPocket'),
@@ -253,6 +253,7 @@
     }
     els.startHint.classList.toggle('hidden', has || sketch.active);
     els.stockSum.textContent = stockLabel();
+    if(els.treeBaseLabel) els.treeBaseLabel.textContent = stockLabel();
     els.opsSum.textContent = `операций: ${state.ops ? state.ops.length : 0}`;
     els.cardFixture.classList.toggle('hidden', !has);
     els.cardCoords.classList.toggle('hidden', !has);
@@ -485,8 +486,7 @@
     state.stock.elements = Array.isArray(state.stock.elements) ? state.stock.elements : [];
     const list = state.stock.elements;
     const isRev = state.stock.shape === 'revolve';
-    if(els.addBoss) els.addBoss.disabled = isRev;
-    if(els.addCutout) els.addCutout.disabled = isRev;
+    [els.addBoss, els.addCutout, els.addContourBoss, els.addContourCut].forEach(b => { if(b) b.disabled = isRev; });
     if(!list.length){
       const d = document.createElement('div');
       d.className = 'note';
@@ -512,7 +512,9 @@
       card.dataset.i = i;
       const dims = el.shape === 'cyl'
         ? `<div class="fld"><label>Ø, мм</label><input data-k="d" type="number" min="0.1" step="0.5" value="${el.d}" aria-label="Диаметр ${esc(label)}"></div>`
-        : `<div class="fld"><label>Ш, мм</label><input data-k="w" type="number" min="0.1" step="0.5" value="${el.w}" aria-label="Ширина ${esc(label)}"></div>
+        : el.shape === 'prism'
+          ? `<div class="fld" style="grid-column:1/-1"><label>Контур: X,Y; X,Y; …</label><textarea class="el-points" data-k="points" aria-label="Точки контура ${esc(label)}">${esc((el.points || []).map(p => `${p.x}, ${p.y}`).join('; '))}</textarea></div>`
+          : `<div class="fld"><label>Ш, мм</label><input data-k="w" type="number" min="0.1" step="0.5" value="${el.w}" aria-label="Ширина ${esc(label)}"></div>
            <div class="fld"><label>Дл, мм</label><input data-k="h" type="number" min="0.1" step="0.5" value="${el.h}" aria-label="Длина ${esc(label)}"></div>
            <div class="fld"><label>R угла</label><input data-k="r" type="number" min="0" step="0.5" value="${el.r || 0}" aria-label="Скругление ${esc(label)}"></div>`;
       card.innerHTML = `
@@ -529,6 +531,7 @@
           <div class="fld"><label>Форма</label><select data-k="shape" aria-label="Форма элемента ${esc(label)}">
             <option value="cyl"${el.shape === 'cyl' ? ' selected' : ''}>Цилиндр</option>
             <option value="box"${el.shape === 'box' ? ' selected' : ''}>Брусок</option>
+            <option value="prism"${el.shape === 'prism' ? ' selected' : ''}>Контур</option>
           </select></div>
         </div>
         <div class="el-dims">${dims}</div>
@@ -544,20 +547,23 @@
 
       const shapeSel = card.querySelector('[data-k="shape"]');
       shapeSel.addEventListener('change', () => {
-        const ns = shapeSel.value === 'box' ? 'box' : 'cyl';
+        const ns = shapeSel.value === 'box' ? 'box' : (shapeSel.value === 'prism' ? 'prism' : 'cyl');
         if(ns === el.shape) return;
-        if(ns === 'cyl'){
+        const fp = M.elementFootprint(el, 24);
+        const xs = fp.map(p => p.x), ys = fp.map(p => p.y);
+        const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+        if(ns === 'prism'){
+          el.shape = 'prism';
+          el.points = fp.map(p => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 }));
+          delete el.d; delete el.w; delete el.h; delete el.r;
+        } else if(ns === 'cyl'){
           el.shape = 'cyl';
-          const dd = Math.min(el.w || 16, el.h || 16);
-          el.d = el.d || Math.max(2, Math.round(dd * 2) / 2);
-          delete el.w; delete el.h; delete el.r;
+          el.d = Math.min(x1 - x0, y1 - y0);
+          delete el.w; delete el.h; delete el.r; delete el.points;
         } else {
           el.shape = 'box';
-          const dd = el.d || 16;
-          el.w = el.w || Math.max(4, Math.round(dd * 1.4 * 10) / 10);
-          el.h = el.h || Math.max(4, Math.round(dd * 0.8 * 10) / 10);
-          el.r = el.r || 0;
-          delete el.d;
+          el.w = x1 - x0; el.h = y1 - y0; el.r = el.r || 0;
+          delete el.d; delete el.points;
         }
         renderStockElements();
         refresh();
@@ -566,6 +572,17 @@
       card.querySelectorAll('[data-k]').forEach(inp => {
         const k = inp.dataset.k;
         if(k === 'shape') return;
+        if(k === 'points'){
+          inp.addEventListener('change', () => {
+            const pts = inp.value.split(/[;\n]+/).map(x => x.trim()).filter(Boolean).map(x => {
+              const m = x.match(/^(-?\d+(?:[.,]\d+)?)\s*[, ]\s*(-?\d+(?:[.,]\d+)?)$/);
+              return m ? { x: parseFloat(m[1].replace(',', '.')), y: parseFloat(m[2].replace(',', '.')) } : null;
+            }).filter(p => p && isFinite(p.x) && isFinite(p.y) && Math.abs(p.x) <= M.MAX_COORD && Math.abs(p.y) <= M.MAX_COORD);
+            if(pts.length >= 3){ el.points = pts; refresh(); }
+            else inp.value = (el.points || []).map(p => `${p.x}, ${p.y}`).join('; ');
+          });
+          return;
+        }
         if(inp.type === 'checkbox'){
           inp.addEventListener('change', () => {
             el.through = inp.checked;
@@ -2292,6 +2309,22 @@
     const last = els.stockElements.lastElementChild;
     if(last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
   }
+
+  function addContourFeature(kind){
+    if(!state.stock) return;
+    const c = stockCenter();
+    const r = v => Math.round(v * 10) / 10;
+    const pts = [{ x: c.x - 15, y: c.y - 10 }, { x: c.x + 15, y: c.y - 10 }, { x: c.x + 15, y: c.y + 10 }, { x: c.x - 15, y: c.y + 10 }]
+      .map(p => ({ x: r(p.x), y: r(p.y) }));
+    state.stock.elements = Array.isArray(state.stock.elements) ? state.stock.elements : [];
+    state.stock.elements.push({ kind, shape: 'prism', x: r(c.x), y: r(c.y), points: pts, depth: 3, through: false });
+    renderStockElements();
+    refresh();
+    const last = els.stockElements.lastElementChild;
+    if(last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
+  }
+  if(els.addContourBoss) els.addContourBoss.addEventListener('click', () => addContourFeature('boss'));
+  if(els.addContourCut) els.addContourCut.addEventListener('click', () => addContourFeature('cut'));
 
   els.addBoss.addEventListener('click', () => {
     if(!state.stock) return;

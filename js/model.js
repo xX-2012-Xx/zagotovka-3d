@@ -1,13 +1,11 @@
 /* Модель данных, геометрия и проверки «Заготовка 3D» (v4). */
 (() => {
   'use strict';
-
   const WCS_LIST = ['G54', 'G55', 'G56', 'G57', 'G58', 'G59'];
   const EPS = 1e-6;
   const MAX_COORD = 100000;
   const TOOL_TNO_MAX = 24; /* магазин ATC VMC1160 — 24 позиции */
   const MAG_SLOTS = 24;    /* ячеек магазина столько же */
-
   const ORIGIN_LABELS = {
     box: {
       bl: 'левый нижний угол',
@@ -42,7 +40,6 @@
   const HEX_ORIGINS = Object.keys(ORIGIN_LABELS.hex);
   const PRISM_ORIGINS = Object.keys(ORIGIN_LABELS.prism);
   const REVOLVE_ORIGINS = Object.keys(ORIGIN_LABELS.revolve);
-
   const num = (v, d) => {
     const n = parseFloat(String(v).replace(',', '.'));
     return isFinite(n) ? n : d;
@@ -55,9 +52,7 @@
   };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lim = (v, d, min, max) => clamp(num(v, d), min, max);
-
   /* ---------- состояния ---------- */
-
   function emptyState(){
     return {
       version: 4, stock: null, origin: null, wcs: null, ops: [],
@@ -70,7 +65,6 @@
       magazine: Array(MAG_SLOTS).fill(null)
     };
   }
-
   function newStock(shape){
     const base = {
       shape: 'box', x: 100, y: 60, z: 12, r: 6, dia: 60, s: 50,
@@ -82,7 +76,6 @@
     if(shape === 'revolve') return Object.assign(base, { shape: 'revolve', axis: 'x', z: 20 });
     return base;
   }
-
   function defaultState(){
     return {
       version: 4,
@@ -111,7 +104,6 @@
       ]
     };
   }
-
   const optNum = v => {
     if(v === null || v === undefined || v === '') return null;
     const n = parseFloat(String(v).replace(',', '.'));
@@ -125,7 +117,6 @@
     const n = optNum(v);
     return n !== null && n >= 1 ? Math.round(n) : null;
   };
-
   function normalizeClamp(c){
     if(!c || typeof c !== 'object') return null;
     return {
@@ -136,7 +127,6 @@
       zTop: lim(c.zTop, 0, -MAX_COORD, MAX_COORD)
     };
   }
-
   function normalizeParallel(z){
     if(!z || typeof z !== 'object') return null;
     return {
@@ -160,7 +150,6 @@
       parallels: Array.isArray(s.parallels) ? s.parallels.map(normalizeParallel).filter(Boolean) : [],
       clamps: Array.isArray(s.clamps) ? s.clamps.map(normalizeClamp).filter(Boolean) : [], vise: normalizeVise(s.vise) };
   }
-
   const MACHINE_LIMIT_KEYS = ['xMin', 'xMax', 'yMin', 'yMax', 'zMin', 'zMax', 'sMax', 'fMax', 'powerKw'];
   function normalizeMachine(m){
     const out = {};
@@ -455,7 +444,7 @@
   function normalizeStockElement(e){
     if(!e || typeof e !== 'object') return null;
     const kind = e.kind === 'cut' ? 'cut' : (e.kind === 'boss' ? 'boss' : null);
-    const shape = e.shape === 'cyl' ? 'cyl' : (e.shape === 'box' ? 'box' : null);
+    const shape = e.shape === 'cyl' ? 'cyl' : (e.shape === 'box' ? 'box' : (e.shape === 'prism' ? 'prism' : null));
     if(!kind || !shape) return null;
     const out = {
       kind, shape,
@@ -467,6 +456,9 @@
     if(kind === 'cut') out.through = !!e.through;
     if(shape === 'cyl'){
       out.d = lim(e.d, 16, 0.1, MAX_COORD);
+    } else if(shape === 'prism'){
+      out.points = normalizePoints(e.points);
+      if(out.points.length < 3) return null;
     } else {
       out.w = lim(e.w, 20, 0.1, MAX_COORD);
       out.h = lim(e.h, 12, 0.1, MAX_COORD);
@@ -1188,6 +1180,7 @@
   function elementFootprint(el, n){
     const cnt = Math.max(8, n || 32);
     if(el.shape === 'cyl') return circlePoints(el.x, el.y, el.d / 2, cnt);
+    if(el.shape === 'prism') return el.points.map(p => ({ x: p.x, y: p.y }));
     const rr = clamp(el.r || 0, 0, Math.min(el.w, el.h) / 2);
     return roundedRectPoints(el.x, el.y, el.w, el.h, rr, Math.max(1, Math.min(6, Math.round(cnt / 8))));
   }
@@ -1195,11 +1188,16 @@
   /* Расстояние со знаком до контура элемента внутрь (>0 — внутри). */
   function elementInsideDist(el, px, py){
     if(el.shape === 'cyl') return el.d / 2 - Math.hypot(px - el.x, py - el.y);
+    if(el.shape === 'prism') return polygonInsideDist(px, py, el.points);
     const rr = clamp(el.r || 0, 0, Math.min(el.w, el.h) / 2);
     return -roundRectSDF(px, py, el.x, el.y, el.w, el.h, rr);
   }
 
   function elementBounds(el){
+    if(el.shape === 'prism'){
+      const xs = el.points.map(p => p.x), ys = el.points.map(p => p.y);
+      return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    }
     if(el.shape === 'cyl'){
       const r = el.d / 2;
       return { x0: el.x - r, x1: el.x + r, y0: el.y - r, y1: el.y + r };
@@ -1311,14 +1309,16 @@
       if(el.kind === 'cut' && !el.through && el.depth > zH + EPS){
         add(`глубина ${fmt(el.depth)} мм больше высоты заготовки ${fmt(zH)} мм`);
       }
-      if(el.shape === 'box'){
+      if(el.shape === 'prism'){
+        /* контур проверяется по габариту/пересечениям ниже */
+      } else if(el.shape === 'box'){
         if(!(el.w > 0.1) || !(el.h > 0.1)) add('размеры бруска должны быть больше 0');
         const maxR = Math.min(el.w, el.h) / 2;
         if((el.r || 0) > maxR + EPS){
           /* как и у скругления заготовки: при расчёте ограничивается, УП не блокирует */
           warnings.push(`Элемент заготовки ${elementLabel(elements, ei)}: скругление R${fmt(el.r)} больше половины меньшей стороны — при расчёте ограничено до R${fmt(maxR)}`);
         }
-      } else if(!(el.d > 0.1)){
+      } else if(el.shape === 'cyl' && !(el.d > 0.1)){
         add('диаметр должен быть больше 0');
       }
       const fp = elementFootprint(el, 24);
@@ -1573,7 +1573,7 @@
       out.push('');
       out.push('Элементы заготовки (выступы и вырезы):');
       elements.forEach((el, i) => {
-        const dims = el.shape === 'cyl'
+        const dims = el.shape === 'prism' ? `${el.points.length} точек (контур)` : el.shape === 'cyl'
           ? `Ø${fmt(el.d)}`
           : `${fmt(el.w)}×${fmt(el.h)}${el.r > 0 ? ` R${fmt(el.r)}` : ''}`;
         if(el.kind === 'boss'){

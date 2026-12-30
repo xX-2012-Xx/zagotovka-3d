@@ -781,4 +781,19 @@ t('зажим: старые состояния без типа → прижим�
   assert.strictEqual(M.normalize(withFixture({ type: 'chuck' })).fixture.type, 'chuck');
 });
 
+t('элемент заготовки по контуру: нормализация, контур, проверка и сводка', () => {
+  const s = M.defaultState();
+  s.stock.elements = [{ kind: 'cut', shape: 'prism', depth: 3, points: [{ x: 15, y: 40 }, { x: 35, y: 40 }, { x: 35, y: 52 }, { x: 15, y: 52 }] }];
+  const n = M.normalize(JSON.parse(JSON.stringify(s)));
+  const el = n.stock.elements[0];
+  assert.strictEqual(el.shape, 'prism');
+  assert.strictEqual(el.points.length, 4);
+  assert.strictEqual(M.elementFootprint(el, 24).length, 4);
+  assert(M.elementInsideDist(el, 25, 46) > 0);
+  assert(M.elementInsideDist(el, 50, 46) < 0);
+  assert.deepStrictEqual(M.elementBounds(el), { x0: 15, x1: 35, y0: 40, y1: 52 });
+  assert(M.validate(n).elementIssues[0].length === 0);
+  assert(M.summary(n).includes('4 точек (контур)'));
+});
+
 console.log(ok + ' tests passed');
