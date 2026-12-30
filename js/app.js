@@ -86,6 +86,11 @@
     active: false, mode: 'prism', featureKind: null, axis: 'x', points: [], cursor: null,
     selected: null, snap: 1, tool: 'poly', draft: null
   };
+  const sketchDims = window.ZagSketchDims.create({
+    getSketch: () => sketch,
+    getT: () => sketchT,
+    redraw: pointsToo => { if(pointsToo !== false) renderSketchPoints(); syncSketchUI(); redrawSketch(); }
+  });
   const sketchView = { zoom: 1, panX: 0, panY: 0 };
   let sketchT = null;
   let sketchDrag = null;
@@ -1587,7 +1592,7 @@
     sketch.draft = null;
     sketch.tool = 'poly';
     sketch.snap = 1;
-    sketch.axis = prefill && prefill.axis === 'y' ? 'y' : 'x';
+    sketch.axis = prefill && prefill.axis === 'y' ? 'y' : 'x'; sketch.dims = []; sketch.cons = []; sketch.selLine = -1; sketch.selPoint = -1;
     sketchView.zoom = 1;
     sketchView.panX = 0;
     sketchView.panY = 0;
@@ -1597,6 +1602,7 @@
     els.sketchAxis.value = sketch.axis;
     els.sketchTool.value = 'poly';
     els.sketchSnap.value = '1';
+    sketchDims.reset();
     hover = null;
     els.tip.style.display = 'none';
     els.sketchTitle.textContent = sketch.mode === 'prism' ? 'Эскиз → вытяжка' : (sketch.mode === 'revolve' ? 'Эскиз → вращение' : (sketch.featureKind === 'boss' ? 'Выступ по контуру' : 'Вырез по контуру'));

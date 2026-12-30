@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20261230b">
+<link rel="stylesheet" href="css/site.css?v=20261231a">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -217,6 +217,20 @@
             <button class="mini primary" id="sketchCreate" type="button">Создать заготовку</button>
             <button class="mini" id="sketchUndo" type="button">Убрать точку</button>
             <button class="mini" id="sketchCancel" type="button">Отмена</button>
+          </div>
+          <div class="sk-tools" id="skTools">
+            <div class="sk-tools-row">
+              <button class="mini" id="skDimTool" type="button" title="Размер: клик по линии, потяните в сторону (гориз./верт./параллельно) или кликните две линии для угла">↔ Размер</button>
+              <button class="mini" id="skConsH" type="button" title="Горизонтальная линия">— Гориз.</button>
+              <button class="mini" id="skConsV" type="button" title="Вертикальная линия">│ Верт.</button>
+              <button class="mini" id="skConsX" type="button" title="Точка на оси X (y=0)">На оси X</button>
+              <button class="mini" id="skConsY" type="button" title="Точка на оси Y (x=0)">На оси Y</button>
+              <button class="mini" id="skConsFix" type="button" title="Зафиксировать точку">Фикс.</button>
+              <button class="mini" id="skClearCons" type="button" title="Удалить все размеры и связи">Очистить связи</button>
+            </div>
+            <div id="skDefined" class="sk-defined">Связей: 0</div>
+            <div id="skDimList" class="sk-dim-list"></div>
+            <div class="tune-hint">Кнопка «↔ Размер»: клик по линии — выбрать; потяните в сторону — горизонтальный (тянуть вбок), вертикальный (тянуть вверх/вниз) или параллельный размер; клик по двум разным линиям — угол. Для связей выберите линию или точку кликом в режиме размера и нажмите кнопку связи.</div>
           </div>
           <div class="note">Клик — точка (или первая точка прямоугольника/круга), клик по точке — выбрать, перетаскивание — двигать. Колесо — масштаб, ПКМ или Shift+перетаскивание — сдвиг. Enter — создать, Delete/Backspace — убрать выбранную точку, Esc — отмена.</div>
         </div>
@@ -470,20 +484,21 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20261230b"></script>
-<script src="js/tools.js?v=20261230b"></script>
-<script src="js/model.js?v=20261230b"></script>
-<script src="js/fixture.js?v=20261230b"></script>
-<script src="js/fixture-draw.js?v=20261230b"></script>
-<script src="js/fixture-view.js?v=20261230b"></script>
-<script src="js/fixture-ui.js?v=20261230b"></script>
-<script src="js/views.js?v=20261230b"></script>
-<script src="js/face-path.js?v=20261230b"></script>
-<script src="js/cam.js?v=20261230b"></script>
-<script src="js/tool-library.js?v=20261230b"></script>
-<script src="js/replay.js?v=20261230b"></script>
-<script src="js/exporters.js?v=20261230b"></script>
-<script src="js/projects.js?v=20261230b"></script>
-<script src="js/app.js?v=20261230b"></script>
+<script src="js/bg.js?v=20261231a"></script>
+<script src="js/tools.js?v=20261231a"></script>
+<script src="js/model.js?v=20261231a"></script>
+<script src="js/fixture.js?v=20261231a"></script>
+<script src="js/fixture-draw.js?v=20261231a"></script>
+<script src="js/fixture-view.js?v=20261231a"></script>
+<script src="js/fixture-ui.js?v=20261231a"></script>
+<script src="js/views.js?v=20261231a"></script>
+<script src="js/face-path.js?v=20261231a"></script>
+<script src="js/cam.js?v=20261231a"></script>
+<script src="js/tool-library.js?v=20261231a"></script>
+<script src="js/replay.js?v=20261231a"></script>
+<script src="js/exporters.js?v=20261231a"></script>
+<script src="js/projects.js?v=20261231a"></script>
+<script src="js/sketch-dims.js?v=20261231a"></script>
+<script src="js/app.js?v=20261231a"></script>
 </body>
 </html>

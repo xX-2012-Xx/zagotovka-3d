@@ -2011,6 +2011,7 @@
       haloText(ctx, `точек: ${pts.length}`, W - 14, 24, COL.muted, '11.5px ' + UI_FONT, 'right');
     }
 
+    if(window.ZagSketchDims) window.ZagSketchDims.draw(ctx, T, sketch);
     return tr;
   }
 

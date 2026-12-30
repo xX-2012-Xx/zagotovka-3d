@@ -456,6 +456,50 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     }
   });
 
+  await test('эскиз: размеры и связи (КОМПАС-стиль)', async () => {
+    await click('#preset'); await click('#clear');
+    await click('#projectSteps button[data-step="stock"]');
+    await click('.shape-tiles .tile[data-shape="prism"]'); await sleep(120);
+    await setVal('sketchTool', 'rect', 'change');
+    await sketchClick(0, 0); await sketchClick(80, 40); await sleep(100);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#sketchPoints .pt-row").length'), 4);
+    await click('#skDimTool'); await sleep(60);
+    assert.strictEqual(await evaluate('document.getElementById("skDimTool").classList.contains("active")'), true);
+    /* тянем вниз от нижней линии (мир 40;0) — горизонтальный размер 80 */
+    const drag = await evaluate(`(() => {
+      const c = document.getElementById('ctop'); const r = c.getBoundingClientRect();
+      const scale = Math.max(0.8, Math.min(r.width, r.height) / 220);
+      return { x: r.left + r.width / 2 + 40 * scale, y: r.top + r.height / 2, dy: 34 };
+    })()`);
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x: drag.x, y: drag.y, button:'none' });
+    await send('Input.dispatchMouseEvent', { type:'mousePressed', x: drag.x, y: drag.y, button:'left', clickCount:1 });
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x: drag.x, y: drag.y + drag.dy, button:'left', buttons:1 });
+    await send('Input.dispatchMouseEvent', { type:'mouseReleased', x: drag.x, y: drag.y + drag.dy, button:'left', clickCount:1 });
+    await sleep(120);
+    assert((await text('#skDimList')).includes('Гориз. размер'), await text('#skDimList'));
+    assert.strictEqual(await evaluate('document.querySelector("#skDimList .sk-dim-val").value'), '80');
+    assert((await text('#skDefined')).includes('Недостаточно связей'), await text('#skDefined'));
+    /* применяем размер 100 — точка 2 сдвигается по X */
+    await evaluate(`(() => { const el = document.querySelector('#skDimList .sk-dim-val'); el.value = '100'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await sleep(100);
+    const xs = await evaluate('[...document.querySelectorAll("#sketchPoints .pt-row input[data-px=x]")].map(i => i.value)');
+    assert.strictEqual(xs[1], '100', 'горизонтальный размер должен менять X: ' + xs.join(','));
+    /* связь «вертикально» для левой линии: клик по линии, затем кнопка */
+    await sketchClick(0, 20); await sleep(60);
+    await click('#skConsV'); await sleep(80);
+    assert((await text('#skDimList')).includes('Вертикально'), await text('#skDimList'));
+    /* угол между нижней и левой линиями: два клика без перетаскивания */
+    await sketchClick(40, 0); await sleep(60);
+    await sketchClick(0, 20); await sleep(80);
+    assert((await text('#skDimList')).includes('Угол'), await text('#skDimList'));
+    /* очистка связей и размеров */
+    await click('#skClearCons'); await sleep(80);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#skDimList .sk-dim-row").length'), 0);
+    assert((await text('#skDefined')).includes('0 из 8'), await text('#skDefined'));
+    await click('#sketchCancel'); await sleep(80);
+    await click('#preset');
+  });
+
   await test('Пример и Очистить: заготовка и готовые отверстия остаются', async () => {
     await click('#preset');
     assert.strictEqual(await cards(), 5);
