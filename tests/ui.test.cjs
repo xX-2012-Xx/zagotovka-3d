@@ -82,6 +82,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await sleep(150);
   }
   await sleep(500);
+  if(await evaluate('!document.getElementById("projectStart").classList.contains("hidden")')){
+    await evaluate('document.getElementById("newProject").click()');
+    await sleep(150);
+  }
 
   let passed = 0;
   const test = async (name, fn) => {
@@ -561,6 +565,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#cardStock .acc-head');
     assert.strictEqual(await evaluate('document.getElementById("cardStock").classList.contains("open")'), true);
     assert(await evaluate('document.getElementById("stockBody").offsetHeight') > 0);
+    await click('#projectSteps button[data-step="machining"]');
     await click('#cardOps .acc-head');
     assert.strictEqual(await evaluate('document.getElementById("cardOps").classList.contains("open")'), false);
     assert.strictEqual(await evaluate('document.getElementById("opsBody").offsetHeight'), 0);
@@ -568,6 +573,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.getElementById("cardOps").classList.contains("open")'), true);
     assert(await evaluate('document.getElementById("opsBody").offsetHeight') > 0);
     assert.strictEqual(await cards(), 5);
+    await click('#projectSteps button[data-step="stock"]');
   });
 
   await test('подсказки на виде сверху: операция, карман, готовое отверстие', async () => {
@@ -603,10 +609,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.getElementById("tip").style.display'), 'none');
   });
 
-  await test('резьба (метчик) и экспорт STEP/DXF', async () => {
+  await test('резьба (метчик) и выгрузка модели STEP', async () => {
     await click('#preset');
     assert.strictEqual(await hidden('#exportStep'), false);
-    assert.strictEqual(await hidden('#exportDxf'), false);
+    assert.strictEqual(await evaluate('!!document.getElementById("exportDxf")'), false, 'DXF в интерфейсе не нужен');
     await click('#addThread');
     assert.strictEqual(await cards(), 6);
     assert((await warn()).includes('уже есть в готовом отверстии Г1'), 'резьба в центре должна ловить готовое отверстие: ' + await warn());
@@ -645,14 +651,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       window.alert = msg => alerts.push(String(msg));
       try {
         document.getElementById('exportStep').click();
-        document.getElementById('exportDxf').click();
       } finally {
         HTMLAnchorElement.prototype.click = origClick;
         window.alert = origAlert;
       }
       return { n, alerts };
     })()`);
-    assert.strictEqual(clicks.n, 2, 'экспорт должен инициировать 2 скачивания');
+    assert.strictEqual(clicks.n, 1, 'выгрузка модели должна инициировать 1 скачивание');
     assert.deepStrictEqual(clicks.alerts, []);
     await click('#preset');
   });
@@ -1977,6 +1982,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#addHole');
     await opSet(0, 'x', '20'); await opSet(0, 'y', '15');
     await click('#addChamferHole'); await sleep(150);
+    await click('#projectSteps button[data-step="machining"]');
     assert.strictEqual(await cards(), 2);
     assert.strictEqual(await evaluate('document.querySelectorAll("#ops .op-card")[1].querySelector("select[data-k=holeRef]").value'), 'op:0');
     /* правка X отверстия-источника не должна пересоздавать карточки и терять фокус */
@@ -2002,6 +2008,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.deepStrictEqual(secsThr, [{ d:14, zTop:0, zBot:-12 }]);
 
     /* перерисовка заготовки по эскизу сохраняет готовые отверстия */
+    await click('#projectSteps button[data-step="stock"]');
     await click('#preset'); await click('#clear'); await sleep(100);
     await click('.shape-tiles .tile[data-shape="prism"]'); await sleep(120);
     await setVal('sketchTool', 'rect', 'change');
@@ -2091,6 +2098,62 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     /* сквозное отверстие — выбор режима глубины недоступен */
     await opSet(0, 'through', true); await sleep(120);
     assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=depthMode]").disabled'), true);
+    await click('#preset');
+  });
+
+  await test('проекты, шаги и тиски: список, файл проекта, поворот и зазор', async () => {
+    await click('#preset');
+    const clicks = await evaluate(`(() => {
+      const orig = HTMLAnchorElement.prototype.click; let n = 0;
+      HTMLAnchorElement.prototype.click = function(){ n++; };
+      try { document.getElementById('save').click(); } finally { HTMLAnchorElement.prototype.click = orig; }
+      return n;
+    })()`);
+    assert.strictEqual(clicks, 1, 'сохранение проекта файлом должно инициировать скачивание');
+    await click('#toProjects'); await sleep(100);
+    assert.strictEqual(await hidden('#projectStart'), false);
+    assert((await evaluate('document.querySelectorAll(".project-row").length')) >= 1);
+    await click('#newProject'); await sleep(150);
+    assert.strictEqual(await hidden('#projectStart'), true);
+    assert.strictEqual(await hidden('#cardFixture'), true, 'без заготовки шаг зажима скрыт');
+    await click('.shape-tiles .tile[data-shape="box"]'); await sleep(120);
+    assert.strictEqual(await hidden('#cardFixture'), false);
+    await click('#projectSteps button[data-step="fixture"]'); await sleep(80);
+    assert.strictEqual(await evaluate('document.getElementById("cardStock").classList.contains("step-off")'), true);
+    assert.strictEqual(await evaluate('document.getElementById("cardFixture").classList.contains("step-off")'), false);
+    assert.strictEqual(await hidden('#fixtureVise'), true);
+    assert.strictEqual(await hidden('#fixtureClamps'), false);
+    await click('#cardFixture [data-fixture="vise"]'); await sleep(100);
+    assert.strictEqual(await hidden('#fixtureVise'), false);
+    assert.strictEqual(await hidden('#fixtureClamps'), true);
+    const pv = await evaluate('document.getElementById("visePreview").textContent');
+    assert(pv.includes('Стол 400 × 700') && pv.includes('зажим вдоль X'), 'схема тисков: ' + pv);
+    await click('#viseRotate'); await sleep(80);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).fixture.vise.orientation'), 'y');
+    assert((await evaluate('document.getElementById("visePreview").textContent')).includes('зажим вдоль Y'));
+    await setVal('viseGap', '15'); await sleep(80);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).fixture.vise.gap'), 15);
+    assert((await evaluate('document.getElementById("visePreview").textContent')).includes('15'));
+    await setVal('projectName', 'Тиски тест'); await sleep(80);
+    await click('#toProjects'); await sleep(100);
+    const opened = await evaluate(`(() => {
+      const row = [...document.querySelectorAll('.project-row')].find(r => r.textContent.includes('Тиски тест'));
+      if(!row) return false;
+      row.querySelector('[data-project-open]').click();
+      return true;
+    })()`);
+    assert.strictEqual(opened, true, 'новый проект должен быть в списке');
+    await sleep(150);
+    assert.strictEqual(await hidden('#projectStart'), true);
+    assert.strictEqual(await evaluate('document.getElementById("projectName").value'), 'Тиски тест');
+    await click('#projectSteps button[data-step="program"]'); await sleep(80);
+    assert.strictEqual(await evaluate('document.getElementById("cardSummary").classList.contains("step-off")'), false);
+    assert.strictEqual(await evaluate('document.getElementById("cardCam").classList.contains("step-off")'), false);
+    assert.strictEqual(await evaluate('document.getElementById("cardStock").classList.contains("step-off")'), true);
+    await send('Page.reload'); await sleep(900);
+    assert.strictEqual(await hidden('#projectStart'), true, 'активный проект должен открыться после перезагрузки');
+    assert.strictEqual(await evaluate('document.getElementById("projectName").value'), 'Тиски тест');
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).fixture.vise.gap'), 15);
     await click('#preset');
   });
 

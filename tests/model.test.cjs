@@ -761,4 +761,24 @@ t('материал инструмента, длина режущей части
   assert.strictEqual(M.normalizeOp({ type: 'thread', x: 10, y: 10, d: 6, depth: 8, through: false }).depthMode, undefined, 'у резьбы нет режима глубины сверла');
 });
 
+t('зажим: старые состояния без типа → прижимы, тиски нормализуются', () => {
+  const withFixture = fixture => ({ stock: M.newStock('box'), origin: { xy: 'bl', z: 'top' }, fixture });
+  const old = M.normalize(withFixture({ onParallels: false, parallelH: 20 }));
+  assert.strictEqual(old.fixture.type, 'clamps');
+  assert.strictEqual(old.fixture.onParallels, false);
+  assert.strictEqual(old.fixture.vise.orientation, 'x');
+  assert.strictEqual(old.fixture.vise.jawL, 155);
+  const v = M.normalize(withFixture({ type: 'vise', vise: { orientation: 'y', gap: -5, jawW: 0, jawL: 200, jawH: 60, platformH: 15 } }));
+  assert.strictEqual(v.fixture.type, 'vise');
+  assert.strictEqual(v.fixture.vise.orientation, 'y');
+  assert.strictEqual(v.fixture.vise.gap, 0);
+  assert.strictEqual(v.fixture.vise.jawW, 1);
+  assert.strictEqual(v.fixture.vise.jawL, 200);
+  assert.strictEqual(v.fixture.vise.jawH, 60);
+  assert.strictEqual(v.fixture.vise.platformH, 15);
+  assert.strictEqual(v.fixture.vise.tableX, 400);
+  assert.strictEqual(v.fixture.vise.tableY, 700);
+  assert.strictEqual(M.normalize(withFixture({ type: 'chuck' })).fixture.type, 'chuck');
+});
+
 console.log(ok + ' tests passed');

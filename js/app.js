@@ -11,6 +11,7 @@
   const $ = id => document.getElementById(id);
 
   const els = {
+    cardFixture: $('cardFixture'), viseRotate: $('viseRotate'), viseGap: $('viseGap'),
     startHint: $('startHint'),
     cardCoords: $('cardCoords'), cardOps: $('cardOps'), cardSummary: $('cardSummary'), cardStock: $('cardStock'),
     stockNormal: $('stockNormal'), stockHolesBlock: $('stockHolesBlock'), removeStockWrap: $('removeStockWrap'), removeStock: $('removeStock'),
@@ -27,7 +28,7 @@
     ops: $('ops'), addHole: $('addHole'), addThread: $('addThread'), addPocket: $('addPocket'),
     addFace: $('addFace'), addSlot: $('addSlot'), addChamferOuter: $('addChamferOuter'), addChamferHole: $('addChamferHole'), addStep: $('addStep'),
     summary: $('summary'), warn: $('warn'), copy: $('copy'),
-    exportStep: $('exportStep'), exportDxf: $('exportDxf'),
+    exportStep: $('exportStep'),
     cardTools: $('cardTools'), toolsSum: $('toolsSum'), toolsList: $('toolsList'),
     toolsEmpty: $('toolsEmpty'), toolsMagSum: $('toolsMagSum'),
     progNo: $('progNo'), progName: $('progName'),
@@ -40,7 +41,7 @@
     replayPlay: $('replayPlay'), replayPrev: $('replayPrev'), replayNext: $('replayNext'),
     replaySpeed: $('replaySpeed'), replayScope: $('replayScope'), replayPos: $('replayPos'),
     replayInfo: $('replayInfo'), replayTool: $('replayTool'),
-    preset: $('preset'), clear: $('clear'), save: $('save'), load: $('load'), loadBtn: $('loadBtn'),
+    preset: $('preset'), clear: $('clear'),
     c3d: $('c3d'), ctop: $('ctop'), view3d: $('view3d'), viewTop: $('viewTop'), tip: $('tip'), faceMenu: $('faceMenu'),
     viewBtn: $('viewBtn'), viewBtnLabel: $('viewBtnLabel'), viewHint2d: $('viewHint2d'),
     sketchBadge: $('sketchBadge'), emptyBadge: $('emptyBadge'),
@@ -99,6 +100,11 @@
     els, getCam: () => camResult, redraw: () => drawAll()
   });
 
+  const projects = window.ZagProjects.create({
+    getState: () => state,
+    applyState: next => applyState(next)
+  });
+
   /* ---------- состояние ---------- */
 
   function loadState(){
@@ -113,7 +119,7 @@
   }
 
   function saveLocal(){
-    try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(_){}
+    try{ localStorage.setItem(KEY, JSON.stringify(state)); projects.sync(state); }catch(_){}
   }
 
   /* ---------- подписи и поля ---------- */
@@ -190,6 +196,7 @@
     els.startHint.classList.toggle('hidden', has || sketch.active);
     els.stockSum.textContent = stockLabel();
     els.opsSum.textContent = `операций: ${state.ops ? state.ops.length : 0}`;
+    els.cardFixture.classList.toggle('hidden', !has);
     els.cardCoords.classList.toggle('hidden', !has);
     els.cardTools.classList.toggle('hidden', !has);
     els.cardOps.classList.toggle('hidden', !has);
@@ -234,9 +241,9 @@
       els.post.value = state.post || 'fanuc-0i-mf';
       if(els.progNo) els.progNo.value = state.programNo != null ? state.programNo : 1;
       if(els.progName) els.progName.value = state.programName != null ? state.programName : 'ZAGOTOVKA 3D';
-      els.onParallels.checked = !!state.fixture.onParallels;
+      els.onParallels.checked = state.fixture.type !== 'vise' && !!state.fixture.onParallels;
       els.parallelH.value = state.fixture.parallelH;
-      els.parallelH.disabled = !state.fixture.onParallels;
+      els.parallelH.disabled = !(state.fixture.type !== 'vise' && state.fixture.onParallels);
       if(els.rigidTap) els.rigidTap.checked = !!(state.machine && state.machine.tapRigid === true);
       renderParallels();
       renderClamps();
@@ -254,6 +261,7 @@
       els.oz.innerHTML = '';
       els.oz.disabled = true;
     }
+    window.ZagFixture.renderFixture(state);
     if(sketch.active){
       els.cardStock.classList.add('open');
       const head = els.cardStock.querySelector('.acc-head');
@@ -1079,6 +1087,8 @@
     });
   }
 
+  /* ---------- зажим: стол, тиски, прижимы ---------- */
+
   function updateTuneHints(){
     const ZC = window.ZagCam;
     const mat = ZC.getMaterial(state.material);
@@ -1324,6 +1334,7 @@
       els.warn.textContent = '';
       els.warn.classList.add('hidden');
       els.tip.style.display = 'none';
+      window.ZagFixture.renderFixture(state);
       drawAll();
       saveLocal();
       return;
@@ -1416,6 +1427,7 @@
     }
     els.tip.style.display = 'none';
 
+    window.ZagFixture.renderFixture(state);
     drawAll();
     saveLocal();
   }
@@ -2473,48 +2485,37 @@
     refresh();
   });
 
-  els.save.addEventListener('click', () => {
-    const payload = Object.assign(
-      { tool: 'zagotovka-3d', version: 4 },
-      state
-    );
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    const url = URL.createObjectURL(blob);
-    a.href = url;
-    a.download = 'заготовка-3d.json';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  /* ---------- зажим: тиски / прижимы ---------- */
+
+  if(els.cardFixture) els.cardFixture.querySelectorAll('[data-fixture]').forEach(b => {
+    b.addEventListener('click', () => {
+      const t = b.dataset.fixture;
+      if(t === 'chuck' || (t !== 'vise' && t !== 'clamps')) return;
+      state.fixture.type = t;
+      window.ZagFixture.renderFixture(state);
+      refresh();
+    });
   });
-
-  els.loadBtn.addEventListener('click', () => { els.load.click(); });
-
-  els.load.addEventListener('change', e => {
-    const inp = e.target;
-    const f = inp.files && inp.files[0];
-    if(!f) return;
-    const rd = new FileReader();
-    rd.onload = () => {
-      try{
-        const text = String(rd.result).replace(/^\uFEFF/, '');
-        const o = JSON.parse(text);
-        if(!o || (!o.stock && !Array.isArray(o.ops) && !Array.isArray(o.holes) && !Array.isArray(o.pockets))){
-          throw new Error('не похоже на файл Заготовка 3D');
-        }
-        applyState(M.normalize(o));
-      }catch(err){
-        alert('Не получилось прочитать JSON: ' + err.message);
+  if(els.viseRotate) els.viseRotate.addEventListener('click', () => {
+    const v = state.fixture.vise || (state.fixture.vise = { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10 });
+    v.orientation = v.orientation === 'y' ? 'x' : 'y';
+    window.ZagFixture.renderFixture(state);
+    refresh();
+  });
+  if(els.viseGap) {
+    els.viseGap.addEventListener('input', () => {
+      const v = state.fixture.vise;
+      const val = parseFloat(els.viseGap.value.replace(',', '.'));
+      if(v && isFinite(val) && val >= 0 && val <= M.MAX_COORD){
+        v.gap = val;
+        refresh();
       }
-      inp.value = '';
-    };
-    rd.onerror = () => {
-      alert('Не удалось прочитать файл');
-      inp.value = '';
-    };
-    rd.readAsText(f);
-  });
+    });
+    els.viseGap.addEventListener('blur', () => {
+      const v = state.fixture.vise;
+      if(v) els.viseGap.value = v.gap;
+    });
+  }
 
   els.copy.addEventListener('click', async () => {
     const done = () => {
@@ -2565,16 +2566,6 @@
       }
     }catch(err){
       alert('Не удалось собрать STEP: ' + err.message);
-    }
-  });
-
-  els.exportDxf.addEventListener('click', () => {
-    if(!state.stock) return;
-    try{
-      const res = window.ZagExport.dxfText(state);
-      downloadText(res.fileName, res.text, 'image/vnd.dxf');
-    }catch(err){
-      alert('Не удалось собрать DXF: ' + err.message);
     }
   });
 
@@ -3047,8 +3038,11 @@
 
   /* ---------- старт ---------- */
 
+  projects.bind();
+
   function reloadState(){
     state = loadState();
+    projects.boot(state);
     syncUI();
     renderStockHoles();
     renderStockElements();

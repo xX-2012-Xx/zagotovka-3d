@@ -63,7 +63,7 @@
       version: 4, stock: null, origin: null, wcs: null, ops: [],
       material: 'steel3', post: 'fanuc-0i-mf',
       programNo: 1, programName: 'ZAGOTOVKA 3D',
-      fixture: { onParallels: true, parallelH: 10, parallels: [], clamps: [] },
+      fixture: { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 400, tableY: 700 } },
       machine: {},
       tools: [],
       toolTno: {},
@@ -97,7 +97,7 @@
       material: 'steel3',
       post: 'fanuc-0i-mf',
       programNo: 1, programName: 'ZAGOTOVKA 3D',
-      fixture: { onParallels: true, parallelH: 10, parallels: [], clamps: [] },
+      fixture: { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 400, tableY: 700 } },
       machine: {},
       tools: [],
       toolTno: {},
@@ -146,15 +146,19 @@
       d: lim(z.d, 12, 0.1, MAX_COORD)
     };
   }
-
+  const VISE_DEFAULTS = { jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 400, tableY: 700 };
+  function normalizeVise(v){
+    const s = v && typeof v === 'object' ? v : {}, D = VISE_DEFAULTS;
+    return { orientation: s.orientation === 'y' ? 'y' : 'x', gap: lim(s.gap, 0, 0, MAX_COORD),
+      jawW: lim(s.jawW, D.jawW, 1, MAX_COORD), jawL: lim(s.jawL, D.jawL, 1, MAX_COORD), jawH: lim(s.jawH, D.jawH, 1, MAX_COORD),
+      platformH: lim(s.platformH, D.platformH, 0, MAX_COORD), tableX: D.tableX, tableY: D.tableY };
+  }
   function normalizeFixture(f){
-    const src = f && typeof f === 'object' ? f : {};
-    return {
-      onParallels: src.onParallels !== false,
-      parallelH: lim(src.parallelH, 10, 0, MAX_COORD),
-      parallels: Array.isArray(src.parallels) ? src.parallels.map(normalizeParallel).filter(Boolean) : [],
-      clamps: Array.isArray(src.clamps) ? src.clamps.map(normalizeClamp).filter(Boolean) : []
-    };
+    const s = f && typeof f === 'object' ? f : {};
+    return { type: s.type === 'vise' || s.type === 'chuck' ? s.type : 'clamps',
+      onParallels: s.onParallels !== false, parallelH: lim(s.parallelH, 10, 0, MAX_COORD),
+      parallels: Array.isArray(s.parallels) ? s.parallels.map(normalizeParallel).filter(Boolean) : [],
+      clamps: Array.isArray(s.clamps) ? s.clamps.map(normalizeClamp).filter(Boolean) : [], vise: normalizeVise(s.vise) };
   }
 
   const MACHINE_LIMIT_KEYS = ['xMin', 'xMax', 'yMin', 'yMax', 'zMin', 'zMax', 'sMax', 'fMax', 'powerKw'];

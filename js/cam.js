@@ -185,19 +185,7 @@
   }
 
   function fixtureInfo(state, g){
-    const fx = state.fixture || { onParallels: true, parallelH: 10, parallels: [], clamps: [] };
-    const onPar = fx.onParallels !== false;
-    /* высота подкладок не важна для проверки зон; для стола/перебега достаточно ≥1.5 мм при наличии подкладок */
-    const parallelH = onPar ? Math.max(Math.max(0, Number(fx.parallelH) || 0), 1.5) : 0;
-    const tableZ = g.z0 - parallelH;
-    const clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
-    const parallels = onPar && Array.isArray(fx.parallels) ? fx.parallels : [];
-    let top = Math.max(g.z1, g.zMax != null ? g.zMax : g.z1);
-    clamps.forEach(c => { if(c.zTop > top) top = c.zTop; });
-    const safeZ = r3(top + MACHINE.clearance);
-    const available = onPar ? Math.max(0, g.z0 - tableZ - 0.5) : 0;
-    const breakthrough = Math.min(MACHINE.breakthrough, available);
-    return { tableZ, clamps, parallels, safeZ, breakthrough, onParallels: onPar, parallelH };
+    return window.ZagFixture.fixtureInfo(state, g, MACHINE.clearance, MACHINE.breakthrough);
   }
 
   /* ---------- построение траекторий ---------- */
@@ -786,7 +774,8 @@
           pushErr(`выход за лимиты ходов (${fmt(p.x, 2)}; ${fmt(p.y, 2)}; ${fmt(p.z, 2)})`);
         }
         if(p.z < fi.tableZ + 0.1 - 1e-6){
-          pushErr(`инструмент ниже стола/подкладок (Z ${fmt(p.z, 2)} < ${fmt(fi.tableZ, 2)})`);
+          if(fi.vise) pushErr(`инструмент ниже платформы тисков (Z ${fmt(p.z, 2)} < ${fmt(fi.tableZ, 2)}) — проверьте зазор под деталью`);
+          else pushErr(`инструмент ниже стола/подкладок (Z ${fmt(p.z, 2)} < ${fmt(fi.tableZ, 2)})`);
         }
       };
       const testClamps = (a, b) => {
@@ -805,6 +794,11 @@
         });
       };
 
+      const testVise = (a, b) => {
+        const msg = window.ZagFixture.testViseSegment(fi, a, b, res.toolR, res.tool.d);
+        if(msg) pushErr(msg);
+      };
+
       /* державка/цанга/шпиндель: цилиндр радиуса holderD/2 от верха фрезы (z + вылет) и выше */
       const stick = Math.max(0.5, Number(res.tool.stickout) || 50);
       const holderR = Math.max(0.1, (Number(res.tool.holderD) || res.tool.d * 2) / 2);
@@ -815,7 +809,9 @@
       let holderMaxTop = stockTop;
       fi.clamps.forEach(c => { if(c.zTop > holderMaxTop) holderMaxTop = c.zTop; });
       bosses.forEach(o => { if(o.top > holderMaxTop) holderMaxTop = o.top; });
+      if(fi.vise && fi.vise.jawTop > holderMaxTop) holderMaxTop = fi.vise.jawTop;
       const reportedHolderClamp = new Set(), reportedHolderBoss = new Set(), reportedHolderParallel = new Set();
+      const reportedHolderVise = new Set();
       let reportedHolderStock = false;
       const testHolder = (a, b) => {
         if(!hasHolder) return;
@@ -852,6 +848,7 @@
               pushErr(`державка/шпиндель Ø${fmt(holderR * 2)} задевает подкладку №${pi + 1} — увеличьте вылет инструмента (${fmt(stick)} мм) или сдвиньте подкладку`);
             }
           });
+          window.ZagFixture.holderViseHits(fi, p, hb, holderR, stick, reportedHolderVise).forEach(pushErr);
         }
       };
 
@@ -885,6 +882,7 @@
           }
         }
         testClamps(seg.a, seg.b);
+        testVise(seg.a, seg.b);
         testHolder(seg.a, seg.b);
         testParallels(seg.a, seg.b);
       });

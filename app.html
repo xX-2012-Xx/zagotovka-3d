@@ -21,14 +21,39 @@
   <div class="header-tools">
     <button class="mini" id="preset" title="Заполнить примером">Пример</button>
     <button class="mini" id="clear" title="Оставить заготовку без операций">Очистить</button>
-    <button class="mini" id="save">Сохранить JSON</button>
-    <button class="mini" id="loadBtn" type="button">Загрузить</button>
-    <input id="load" class="sr-only" type="file" accept=".json,application/json" tabindex="-1" aria-label="Загрузить JSON">
+    <button class="mini" id="save" title="Сохранить проект файлом">Файл проекта</button>
+    <button class="mini" id="loadBtn" type="button" title="Загрузить проект из файла">Загрузить</button>
+    <input id="load" class="sr-only" type="file" accept=".json,application/json" tabindex="-1" aria-label="Загрузить файл проекта">
   </div>
 </header>
 
+<section class="project-start" id="projectStart" aria-labelledby="projectStartTitle">
+  <div class="project-start-card">
+    <div class="tools-kicker">Заготовка 3D · VMC1160 · Fanuc 0i-MF Plus</div>
+    <h1 id="projectStartTitle">Проекты</h1>
+    <p class="note">Новый проект: заготовка → зажим → координаты → обработка → программа. Проекты хранятся в браузере; можно сохранить проект файлом и загрузить обратно.</p>
+    <div class="project-start-actions">
+      <button class="btn primary" type="button" id="newProject">+ Новый проект</button>
+      <button class="btn ghost" type="button" id="loadProjectBtn">Загрузить проект из файла</button>
+      <input id="loadProjectFile" class="sr-only" type="file" accept=".json,application/json" tabindex="-1" aria-label="Загрузить проект из файла">
+    </div>
+    <div id="projectList" class="project-list"></div>
+  </div>
+</section>
+
 <main class="app-shell">
   <aside class="sidebar">
+    <div class="project-bar" id="projectBar">
+      <button class="mini" type="button" id="toProjects" title="К списку проектов">← Проекты</button>
+      <input id="projectName" class="project-name" type="text" maxlength="60" value="Проект" aria-label="Название проекта">
+    </div>
+    <nav class="project-steps" id="projectSteps" aria-label="Шаги проекта">
+      <button type="button" data-step="stock">1 Заготовка</button>
+      <button type="button" data-step="fixture">2 Зажим</button>
+      <button type="button" data-step="coords">3 Координаты</button>
+      <button type="button" data-step="machining">4 Обработка</button>
+      <button type="button" data-step="program">5 Программа</button>
+    </nav>
 
     <section class="card start-hint" id="startHint">
       <h2>С чего начать</h2>
@@ -36,7 +61,7 @@
       <p class="note">2. После этого появятся система координат, готовые отверстия заготовки и обработка.</p>
     </section>
 
-    <section class="card acc open" id="cardStock">
+    <section class="card acc open" id="cardStock" data-step="stock">
       <button class="acc-head" type="button" aria-expanded="true" aria-controls="stockBody">
         <span class="acc-title"><span class="step-no">1</span>Заготовка</span>
         <span class="acc-sum" id="stockSum">не создана</span>
@@ -187,8 +212,39 @@
       </div>
     </section>
 
-    <section class="card hidden" id="cardCoords">
-      <h2><span class="step-no">2</span>Система координат и ноль</h2>
+    <section class="card hidden" id="cardFixture" data-step="fixture">
+      <h2><span class="step-no">2</span>Зажим заготовки</h2>
+      <div class="fixture-types" role="group" aria-label="Способ зажима заготовки">
+        <button class="mini" type="button" data-fixture="vise">Тиски</button>
+        <button class="mini" type="button" data-fixture="clamps">Прижимы</button>
+        <button class="mini" type="button" data-fixture="chuck" disabled title="Модель патрона — позже">Патрон (скоро)</button>
+      </div>
+      <div id="fixtureVise" class="fixture-block hidden">
+        <p class="note" style="margin-top:8px">Стол 400 × 700 мм, тиски у левого края. Деталь прижата к одной губке, вторая подходит по её ширине. Губки 50 × 155 × 55 мм (высота от верха платформы), платформа сплошная толщиной 10 мм.</p>
+        <button class="mini" type="button" id="viseRotate" title="Повернуть тиски: зажим вдоль X или вдоль Y">⟳ Повернуть тиски: зажим вдоль X</button>
+        <div class="grid2" style="margin-top:8px">
+          <div class="fld"><label>От верха платформы до низа детали, мм</label><input id="viseGap" type="number" min="0" step="1" value="0" aria-label="Расстояние от верха платформы тисков до низа детали, мм"></div>
+        </div>
+        <div class="tune-hint">0 — деталь лежит на платформе (сквозные проходы вниз запрещены); больше 0 — на подкладках или «снизу воздух»: можно резать вниз до верха платформы.</div>
+        <div id="visePreview" class="vise-preview" aria-label="Схема стола и тисков"></div>
+      </div>
+      <div id="fixtureClamps" class="fixture-block">
+        <div class="note" style="margin-top:8px">Прижимы и подкладки зонами в плане: по ним проверяются столкновения и сквозные проходы.</div>
+        <label class="chk" style="margin-top:6px"><input type="checkbox" id="onParallels" checked> Деталь на подкладках</label>
+        <div class="fld" style="margin-top:6px"><label>Высота подкладок (зазор под деталью), мм</label><input id="parallelH" type="number" min="0" step="1" value="10" aria-label="Высота подкладок, мм"></div>
+        <div class="fld" style="margin-top:8px"><label>Подкладки — места в плане, мм (X, Y, ширина, глубина)</label></div>
+        <div id="parallels"></div>
+        <button class="addbtn" id="addParallel" type="button">+ Подкладка</button>
+        <div class="note">У подкладок важны места, а не высота: по зонам подкладок нельзя сверлить/резать насквозь и ниже дна заготовки. Пусто — подкладки не заданы, проверка по зонам не выполняется; высота нужна только для зазора под деталью и перебега.</div>
+        <div class="fld" style="margin-top:8px"><label>Прижимы и зоны оснастки (Z верха от G54, мм)</label></div>
+        <div id="clamps"></div>
+        <button class="addbtn" id="addClamp" type="button">+ Прижим / зона</button>
+        <div class="note">Прижим задаётся прямоугольником в плане и высотой верха (Z в G54). Инструмент, державка и шпиндель не имеют права заходить в него и ниже стола/подкладок; вылет и державка берутся из инструмента.</div>
+      </div>
+    </section>
+
+    <section class="card hidden" id="cardCoords" data-step="coords">
+      <h2><span class="step-no">3</span>Система координат и ноль</h2>
       <div class="fields-row" style="margin-top:9px">
         <div class="fld">
           <label>Система координат</label>
@@ -209,9 +265,9 @@
       <div class="note">X → вправо, Y ↑ вверх (вид сверху), Z ↑ вверх. Координаты задаются от выбранного нуля.</div>
     </section>
 
-    <section class="card acc open hidden" id="cardTools">
+    <section class="card acc open hidden" id="cardTools" data-step="machining">
       <button class="acc-head" type="button" aria-expanded="true" aria-controls="toolsBody">
-        <span class="acc-title"><span class="step-no">3</span>Инструменты</span>
+        <span class="acc-title"><span class="step-no">4</span>Инструменты</span>
         <span class="acc-sum" id="toolsSum">—</span>
         <span class="acc-chev" aria-hidden="true">▾</span>
       </button>
@@ -224,7 +280,7 @@
       </div>
     </section>
 
-    <section class="card acc open hidden" id="cardOps">
+    <section class="card acc open hidden" id="cardOps" data-step="machining">
       <button class="acc-head" type="button" aria-expanded="true" aria-controls="opsBody">
         <span class="acc-title"><span class="step-no">4</span>Обработка</span>
         <span class="acc-sum" id="opsSum">операций: 0</span>
@@ -250,7 +306,7 @@
       </div>
     </section>
 
-    <section class="card acc open hidden" id="cardCam">
+    <section class="card acc open hidden" id="cardCam" data-step="program">
       <button class="acc-head" type="button" aria-expanded="true" aria-controls="camBody">
         <span class="acc-title"><span class="step-no">5</span>CAM и УП</span>
         <span class="acc-sum" id="camSum">Fanuc 0i-MF Plus</span>
@@ -282,17 +338,6 @@
           <div class="tune-hint">Ориентировочные значения для проверки ходов и режимов. Пустое поле — значение по умолчанию (подсказка в поле). Уточните по паспорту станка.</div>
           <div class="tune-hint">M29 S… — жёсткое нарезание резьбы: стойка сама синхронизирует шпиндель и подачу по шагу резьбы; нужны опция на станке и жёсткий патрон. По умолчанию выключено: в комплекте VMC1160 компенсационный патрон BT40-M3-M14, метчик «плавает» по оси сам, и пост-спека с валидатором задают G84 без M29. Включайте только для станка с жёстким нарезанием — с компенсационным патроном возможен срыв резьбы.</div>
         </details>
-        <div class="subhead"><span>Оснастка и зажим</span></div>
-        <label class="chk" style="margin-top:6px"><input type="checkbox" id="onParallels" checked> Деталь на подкладках</label>
-        <div class="fld" style="margin-top:6px"><label>Высота подкладок (зазор под деталью), мм</label><input id="parallelH" type="number" min="0" step="1" value="10" aria-label="Высота подкладок, мм"></div>
-        <div class="fld" style="margin-top:8px"><label>Подкладки — места в плане, мм (X, Y, ширина, глубина)</label></div>
-        <div id="parallels"></div>
-        <button class="addbtn" id="addParallel" type="button">+ Подкладка</button>
-        <div class="note">У подкладок важны места, а не высота: по зонам подкладок нельзя сверлить/резать насквозь и ниже дна заготовки. Пусто — подкладки не заданы, проверка по зонам не выполняется; высота нужна только для зазора под деталью и перебега.</div>
-        <div class="fld" style="margin-top:8px"><label>Прижимы и зоны оснастки (Z верха от G54, мм)</label></div>
-        <div id="clamps"></div>
-        <button class="addbtn" id="addClamp" type="button">+ Прижим / зона</button>
-        <div class="note">Прижим задаётся прямоугольником в плане и высотой верха (Z в G54). Инструмент, державка и шпиндель не имеют права заходить в него и ниже стола/подкладок; вылет и державка берутся из инструмента.</div>
         <div class="cam-actions">
           <button class="mini primary" id="camGenerate" type="button">Сгенерировать УП</button>
           <button class="mini" id="camDownload" type="button" disabled>Скачать .nc</button>
@@ -332,7 +377,7 @@
       </div>
     </section>
 
-    <section class="card hidden" id="cardSummary">
+    <section class="card hidden" id="cardSummary" data-step="program">
       <div class="cardhead">
         <h2>Итог</h2>
         <button class="mini" id="copy">Копировать</button>
@@ -340,10 +385,9 @@
       <pre id="summary" class="summary"></pre>
       <div id="warn" class="warnbox hidden" role="status" aria-live="polite"></div>
       <div class="export-row">
-        <button class="mini" id="exportStep" type="button" title="Сохранить объёмную заготовку в STEP для КОМПАС-3D">STEP для КОМПАС</button>
-        <button class="mini" id="exportDxf" type="button" title="Сохранить вид сверху с операциями в DXF для КОМПАС-3D">DXF для КОМПАС</button>
+        <button class="mini" id="exportStep" type="button" title="Выгрузить объёмную модель заготовки в STEP">Выгрузить модель STEP</button>
       </div>
-      <div class="note">STEP — объёмная модель: заготовка, готовые отверстия и операции (пересекающиеся элементы пропускаются; для тел вращения — только заготовка). DXF — вид сверху со всеми операциями. Оба открываются в КОМПАС-3D (Файл → Открыть), там же можно сохранить модель в .m3d / .cdw.</div>
+      <div class="note">STEP — объёмная модель: заготовка, готовые отверстия и операции (пересекающиеся элементы пропускаются; для тел вращения — только заготовка). Открывается в КОМПАС-3D и других КАД/КАМ (Файл → Открыть).</div>
     </section>
 
   </aside>
@@ -378,11 +422,13 @@
 <script src="js/bg.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/model.js"></script>
+<script src="js/fixture.js"></script>
 <script src="js/views.js"></script>
 <script src="js/cam.js"></script>
 <script src="js/tool-library.js"></script>
 <script src="js/replay.js"></script>
 <script src="js/exporters.js"></script>
+<script src="js/projects.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

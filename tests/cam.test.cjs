@@ -10,6 +10,7 @@ function load(file){
 }
 load('tools.js');
 load('model.js');
+load('fixture.js');
 load('cam.js');
 const M = window.ZagModel;
 const C = window.ZagCam;
@@ -43,7 +44,10 @@ t('emptyState: материал, пост, оснастка по умолчан�
   assert.strictEqual(s.material, 'steel3');
   assert.strictEqual(s.post, 'fanuc-0i-mf');
   assert.strictEqual(C.MACHINE.clearance, 20, 'безопасная высота по умолчанию — 20 мм');
-  assert.deepStrictEqual(s.fixture, { onParallels: true, parallelH: 10, parallels: [], clamps: [] });
+  assert.deepStrictEqual(s.fixture, {
+    type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [],
+    vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 400, tableY: 700 }
+  });
   const r = C.generate(s, 'fanuc-0i-mf');
   assert.strictEqual(r.ok, false);
   assert(r.errors[0].includes('Заготовка не создана'));
@@ -1301,6 +1305,37 @@ t('CAM: глубина глухого отверстия — по низу ди�
   s.ops[0].depthMode = 'tip';
   const ro = C.generate(s);
   assert.strictEqual(ro.ok, true, JSON.stringify(ro.errors));
+});
+
+t('тиски: зазор 0 запрещает сквозной проход вниз, подъём разрешает до платформы; губки ловят фрезу', () => {
+  const s = boxState(100, 60, 12);
+  s.fixture.type = 'vise';
+  s.fixture.vise.gap = 0;
+  s.ops = [M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5' })];
+  const r0 = C.generate(s);
+  assert.strictEqual(r0.ok, false);
+  assert(r0.errors.some(e => e.includes('перебег невозможен')), JSON.stringify(r0.errors));
+  s.fixture.vise.gap = 10;
+  const r1 = C.generate(s);
+  assert.strictEqual(r1.ok, true, JSON.stringify(r1.errors));
+  assert.strictEqual(r1.results[0].cycle.z, -13);
+  assert.strictEqual(r1.breakthrough, 1);
+  assert.strictEqual(r1.safeZ, 53, 'безопасная высота выше губок: платформа -22 + 55 + 20');
+  s.fixture.vise.gap = 1.2;
+  const r2 = C.generate(s);
+  assert.strictEqual(r2.ok, true, JSON.stringify(r2.errors));
+  assert.strictEqual(r2.results[0].cycle.z, -12.7);
+
+  const s2 = boxState(100, 60, 12);
+  s2.fixture.type = 'vise';
+  s2.ops = [Object.assign(M.normalizeOp({ type: 'slot', y: 30, depth: 4, toolId: 'mill-10' }), { s: null, f: null, ap: null, passes: null })];
+  const rs = C.generate(s2);
+  assert.strictEqual(rs.ok, false);
+  assert(rs.errors.some(e => e.includes('задевает губку тисков')), JSON.stringify(rs.errors));
+
+  s2.fixture.vise.orientation = 'y';
+  const ry = C.generate(s2);
+  assert.strictEqual(ry.ok, true, JSON.stringify(ry.errors));
 });
 
 console.log(ok + ' tests passed');

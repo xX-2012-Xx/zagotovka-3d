@@ -6,14 +6,14 @@
       "pct": 84.01
     },
     "js/model.js": {
-      "covered": 1423,
-      "total": 1500,
-      "pct": 94.87
+      "covered": 1428,
+      "total": 1505,
+      "pct": 94.88
     },
     "js/cam.js": {
-      "covered": 1084,
-      "total": 1133,
-      "pct": 95.68
+      "covered": 1082,
+      "total": 1131,
+      "pct": 95.67
     },
     "js/exporters.js": {
       "covered": 584,
@@ -22,8 +22,8 @@
     }
   },
   "overall": {
-    "covered": 3506,
-    "total": 3740,
-    "pct": 93.74
+    "covered": 3509,
+    "total": 3743,
+    "pct": 93.75
   }
 }

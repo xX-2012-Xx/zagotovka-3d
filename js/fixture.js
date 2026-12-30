@@ -1,0 +1,173 @@
+/* Зажим: геометрия тисков, проверки столкновений с губками/платформой и схема стола. */
+(() => {
+  'use strict';
+
+  const fmt = (v, n) => {
+    if(!isFinite(v)) return '0';
+    const r = Math.round(v * Math.pow(10, n)) / Math.pow(10, n);
+    return (Object.is(r, -0) ? 0 : r).toFixed(n);
+  };
+  const distBox = (p, bx) => Math.hypot(
+    Math.max(bx.x0 - p.x, 0, p.x - bx.x1),
+    Math.max(bx.y0 - p.y, 0, p.y - bx.y1)
+  );
+
+  /* orientation 'x' — зажим вдоль X (губки слева/справа, длиной вдоль Y);
+     orientation 'y' — зажим вдоль Y (губки сверху/снизу, длиной вдоль X);
+     gap — расстояние от верха платформы до низа детали. */
+  function viseGeometry(v, g){
+    const jawW = Math.max(1, Number(v.jawW) || 50);
+    const jawL = Math.max(1, Number(v.jawL) || 155);
+    const jawH = Math.max(1, Number(v.jawH) || 55);
+    const platformH = Math.max(0, Number(v.platformH) || 10);
+    const gap = Math.max(0, Number(v.gap) || 0);
+    const platformTop = g.z0 - gap;
+    const platformBottom = platformTop - platformH;
+    const jawTop = platformTop + jawH;
+    const cx = (g.x0 + g.x1) / 2, cy = (g.y0 + g.y1) / 2;
+    const jaws = [];
+    let platform;
+    if(v.orientation === 'y'){
+      const jx0 = cx - jawL / 2, jx1 = cx + jawL / 2;
+      jaws.push({ name: 'верхняя', x0: jx0, x1: jx1, y0: g.y0 - jawW, y1: g.y0, z0: platformTop, z1: jawTop });
+      jaws.push({ name: 'нижняя', x0: jx0, x1: jx1, y0: g.y1, y1: g.y1 + jawW, z0: platformTop, z1: jawTop });
+      platform = { x0: jx0, x1: jx1, y0: g.y0 - jawW, y1: g.y1 + jawW, z0: platformBottom, z1: platformTop };
+    } else {
+      const jy0 = cy - jawL / 2, jy1 = cy + jawL / 2;
+      jaws.push({ name: 'левая', x0: g.x0 - jawW, x1: g.x0, y0: jy0, y1: jy1, z0: platformTop, z1: jawTop });
+      jaws.push({ name: 'правая', x0: g.x1, x1: g.x1 + jawW, y0: jy0, y1: jy1, z0: platformTop, z1: jawTop });
+      platform = { x0: g.x0 - jawW, x1: g.x1 + jawW, y0: jy0, y1: jy1, z0: platformBottom, z1: platformTop };
+    }
+    return { jaws, platform, platformTop, platformBottom, jawTop, gap };
+  }
+
+  function testViseSegment(fi, a, b, toolR, toolD){
+    if(!fi.vise) return null;
+    const v = fi.vise;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const steps = Math.max(1, Math.min(200, Math.ceil(len / 0.5)));
+    for(let k = 0; k <= steps; k++){
+      const t = k / steps;
+      const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+      if(p.z >= v.jawTop - 0.01) continue;
+      for(const j of v.jaws){
+        if(distBox(p, j) < Math.max(0, toolR - 0.02)){
+          return `инструмент Ø${fmt(toolD, 2)} задевает губку тисков (${j.name}) — поднимите деталь выше губок, разведите тиски или уменьшите заход в стороны`;
+        }
+      }
+    }
+    return null;
+  }
+
+  function holderViseHits(fi, p, hb, holderR, stick, reported){
+    const out = [];
+    if(!fi.vise) return out;
+    const v = fi.vise;
+    if(hb < v.jawTop - 0.01){
+      v.jaws.forEach((j, ji) => {
+        const key = 'j' + ji;
+        if(reported.has(key)) return;
+        if(distBox(p, j) < Math.max(0, holderR - 0.02)){
+          reported.add(key);
+          out.push(`державка/цанга Ø${fmt(holderR * 2)} задевает губку тисков (${j.name}) — увеличьте вылет инструмента (${fmt(stick)} мм) или поднимите деталь выше губок`);
+        }
+      });
+    }
+    if(hb < v.platformTop - 0.01 && !reported.has('platform') && distBox(p, v.platform) < Math.max(0, holderR - 0.02)){
+      reported.add('platform');
+      out.push(`державка/цанга Ø${fmt(holderR * 2)} задевает платформу тисков — увеличьте вылет инструмента (${fmt(stick)} мм)`);
+    }
+    return out;
+  }
+
+
+  function renderFixture(state){
+    const card = document.getElementById('cardFixture');
+    if(!card) return;
+    const fx = state && state.fixture ? state.fixture : { type: 'clamps', vise: { orientation: 'x', gap: 0 } };
+    const type = fx.type === 'vise' ? 'vise' : 'clamps';
+    card.querySelectorAll('[data-fixture]').forEach(b => {
+      const on = b.dataset.fixture === type;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const wrapVise = document.getElementById('fixtureVise');
+    const wrapClamps = document.getElementById('fixtureClamps');
+    if(wrapVise) wrapVise.classList.toggle('hidden', type !== 'vise');
+    if(wrapClamps) wrapClamps.classList.toggle('hidden', type === 'vise');
+    const v = fx.vise || {};
+    const gapInput = document.getElementById('viseGap');
+    if(gapInput && document.activeElement !== gapInput) gapInput.value = v.gap != null ? v.gap : 0;
+    const rot = document.getElementById('viseRotate');
+    if(rot) rot.textContent = '⟳ Повернуть тиски: зажим вдоль ' + (v.orientation === 'y' ? 'Y' : 'X');
+    const pv = document.getElementById('visePreview');
+    if(pv) pv.innerHTML = type === 'vise' ? visePreviewSvg(state) : '';
+  }
+
+  const r3 = v => Math.round(v * 1000) / 1000;
+  function fixtureInfo(state, g, clearance, breakthroughMax){
+    const fx = state.fixture || { onParallels: true, parallelH: 10, parallels: [], clamps: [] };
+    const type = fx.type === 'vise' ? 'vise' : (fx.type === 'chuck' ? 'chuck' : 'clamps');
+    const onPar = fx.onParallels !== false;
+    let parallelH, tableZ, clamps, parallels, vise = null;
+    if(type === 'vise' && fx.vise){
+      vise = viseGeometry(fx.vise, g);
+      clamps = []; parallels = []; parallelH = 0;
+      tableZ = vise.platformTop;
+    } else {
+      /* высота подкладок не важна для проверки зон; для стола/перебега достаточно ≥1.5 мм при наличии подкладок */
+      parallelH = onPar ? Math.max(Math.max(0, Number(fx.parallelH) || 0), 1.5) : 0;
+      tableZ = g.z0 - parallelH;
+      clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
+      parallels = onPar && Array.isArray(fx.parallels) ? fx.parallels : [];
+    }
+    let top = Math.max(g.z1, g.zMax != null ? g.zMax : g.z1);
+    clamps.forEach(c => { if(c.zTop > top) top = c.zTop; });
+    if(vise && vise.jawTop > top) top = vise.jawTop;
+    const safeZ = r3(top + clearance);
+    const available = vise ? Math.max(0, vise.gap - 0.5) : (onPar ? Math.max(0, g.z0 - tableZ - 0.5) : 0);
+    const breakthrough = Math.min(breakthroughMax, available);
+    return { type, tableZ, clamps, parallels, vise, safeZ, breakthrough, onParallels: onPar, parallelH };
+  }
+
+  function visePreviewSvg(state){
+    const M = window.ZagModel;
+    const v = state && state.fixture && state.fixture.vise ? state.fixture.vise : { orientation: 'x', gap: 0, jawW: 50, jawL: 155 };
+    const TX = 400, TY = 700;
+    const jawW = Math.max(1, Number(v.jawW) || 50);
+    const jawL = Math.max(1, Number(v.jawL) || 155);
+    const gap = Math.max(0, Number(v.gap) || 0);
+    let stockW = 40, stockH = 40, hasStock = false;
+    if(state && state.stock){
+      try{ const g = M.geom(state); stockW = Math.max(1, g.x1 - g.x0); stockH = Math.max(1, g.y1 - g.y0); hasStock = true; }catch(_){}
+    }
+    const tx = 16, ty = 16, cy = ty + TY / 2;
+    const parts = [];
+    parts.push(`<rect x="${tx}" y="${ty}" width="${TX}" height="${TY}" rx="8" fill="#0b1030" stroke="#4c3f9e" stroke-width="2"/>`);
+    const platformFill = 'fill="#171b47" stroke="#6d5bd0" stroke-width="1.5"';
+    const jawFill = 'fill="#2a2f66" stroke="#a79bff" stroke-width="2"';
+    const stockFill = 'fill="rgba(96,165,250,.32)" stroke="#60a5fa" stroke-width="2"';
+    if(v.orientation === 'y'){
+      const jx = tx + 14;
+      const jyTop = cy - stockH / 2 - jawW, jyBot = cy + stockH / 2 + jawW;
+      parts.push(`<rect x="${jx}" y="${jyTop}" width="${jawL}" height="${(jyBot - jyTop).toFixed(1)}" rx="3" ${platformFill}/>`);
+      parts.push(`<rect x="${jx}" y="${jyTop}" width="${jawL}" height="${jawW}" rx="3" ${jawFill}/>`);
+      parts.push(`<rect x="${jx}" y="${(cy + stockH / 2).toFixed(1)}" width="${jawL}" height="${jawW}" rx="3" ${jawFill}/>`);
+      if(hasStock) parts.push(`<rect x="${(jx + jawL / 2 - stockW / 2).toFixed(1)}" y="${(cy - stockH / 2).toFixed(1)}" width="${stockW}" height="${stockH}" rx="2" ${stockFill}/>`);
+      parts.push(`<text x="${jx + 4}" y="${jyTop - 5}" font-size="11" fill="#c4b5fd">зажим вдоль Y · губки ${jawL} мм</text>`);
+    } else {
+      const jx0 = tx + 14, jx1 = jx0 + jawW;
+      const sx1 = jx1 + stockW;
+      const jy0 = cy - jawL / 2;
+      parts.push(`<rect x="${jx0}" y="${jy0}" width="${(jawW * 2 + stockW).toFixed(1)}" height="${jawL}" rx="3" ${platformFill}/>`);
+      parts.push(`<rect x="${jx0}" y="${jy0}" width="${jawW}" height="${jawL}" rx="3" ${jawFill}/>`);
+      parts.push(`<rect x="${sx1.toFixed(1)}" y="${jy0}" width="${jawW}" height="${jawL}" rx="3" ${jawFill}/>`);
+      if(hasStock) parts.push(`<rect x="${jx1}" y="${(cy - stockH / 2).toFixed(1)}" width="${stockW}" height="${stockH}" rx="2" ${stockFill}/>`);
+      parts.push(`<text x="${jx0 + 4}" y="${jy0 - 5}" font-size="11" fill="#c4b5fd">зажим вдоль X · губки ${jawL} мм</text>`);
+    }
+    parts.push(`<text x="${tx + TX / 2}" y="${ty + TY - 10}" text-anchor="middle" font-size="12" fill="#7f92bd">Стол ${TX} × ${TY} мм · зазор под деталью ${M.fmt(gap)} мм${hasStock ? '' : ' · заготовка не создана'}</text>`);
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 432 732" role="img" aria-label="Схема стола и тисков">${parts.join('')}</svg>`;
+  }
+
+  window.ZagFixture = { viseGeometry, fixtureInfo, testViseSegment, holderViseHits, visePreviewSvg, renderFixture };
+})();
