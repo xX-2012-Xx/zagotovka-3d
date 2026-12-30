@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20261231a">
+<link rel="stylesheet" href="css/site.css?v=20261231b">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -315,8 +315,12 @@
             <option value="bottom">Низ заготовки / стол (Z=0 снизу)</option>
           </select>
         </div>
+        <div class="fld">
+          <label>Сдвиг центра заготовки по Z, мм (+ вверх / − вниз)</label>
+          <input id="zShift" type="number" step="1" value="0" aria-label="Сдвиг заготовки по Z, мм (+ вверх, − вниз)">
+        </div>
       </div>
-      <div class="note">X → вправо, Y ↑ вверх (вид сверху), Z ↑ вверх. Координаты задаются от выбранного нуля.</div>
+      <div class="note">X → вправо, Y ↑ вверх (вид сверху), Z ↑ вверх. Координаты задаются от выбранного нуля. Сдвиг по Z двигает всю заготовку вверх (+) или вниз (−) относительно нуля; 10 мм = 1 см.</div>
     </section>
 
     <section class="card acc open hidden" id="cardTools" data-step="machining">
@@ -484,21 +488,21 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20261231a"></script>
-<script src="js/tools.js?v=20261231a"></script>
-<script src="js/model.js?v=20261231a"></script>
-<script src="js/fixture.js?v=20261231a"></script>
-<script src="js/fixture-draw.js?v=20261231a"></script>
-<script src="js/fixture-view.js?v=20261231a"></script>
-<script src="js/fixture-ui.js?v=20261231a"></script>
-<script src="js/views.js?v=20261231a"></script>
-<script src="js/face-path.js?v=20261231a"></script>
-<script src="js/cam.js?v=20261231a"></script>
-<script src="js/tool-library.js?v=20261231a"></script>
-<script src="js/replay.js?v=20261231a"></script>
-<script src="js/exporters.js?v=20261231a"></script>
-<script src="js/projects.js?v=20261231a"></script>
-<script src="js/sketch-dims.js?v=20261231a"></script>
-<script src="js/app.js?v=20261231a"></script>
+<script src="js/bg.js?v=20261231b"></script>
+<script src="js/tools.js?v=20261231b"></script>
+<script src="js/model.js?v=20261231b"></script>
+<script src="js/fixture.js?v=20261231b"></script>
+<script src="js/fixture-draw.js?v=20261231b"></script>
+<script src="js/fixture-view.js?v=20261231b"></script>
+<script src="js/fixture-ui.js?v=20261231b"></script>
+<script src="js/views.js?v=20261231b"></script>
+<script src="js/face-path.js?v=20261231b"></script>
+<script src="js/cam.js?v=20261231b"></script>
+<script src="js/tool-library.js?v=20261231b"></script>
+<script src="js/replay.js?v=20261231b"></script>
+<script src="js/exporters.js?v=20261231b"></script>
+<script src="js/projects.js?v=20261231b"></script>
+<script src="js/sketch-dims.js?v=20261231b"></script>
+<script src="js/app.js?v=20261231b"></script>
 </body>
 </html>

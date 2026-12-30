@@ -168,7 +168,6 @@
     if(m.tapRigid === true) out.tapRigid = true;
     return out;
   }
-
   /* ---------- своя библиотека инструмента ---------- */
 
   function normalizeTools(arr){
@@ -641,7 +640,7 @@
       stock,
       origin: {
         xy: validOrigins.includes(org.xy) ? org.xy : defaultOrigin,
-        z: originZ
+        z: originZ, ...(org.zShift ? { zShift: lim(org.zShift, 0, -MAX_COORD, MAX_COORD) } : {})
       },
       wcs: 'G54',
       material: typeof raw.material === 'string' ? raw.material : 'steel3',
@@ -761,14 +760,15 @@
     const st = s.stock;
     if(!st) return null;
     const origin = s.origin || { xy: 'center', z: 'top' };
+    const zs = origin.zShift || 0;
 
     if(st.shape === 'cyl'){
       const R = st.dia / 2;
       const top = origin.z === 'top';
       const edge = origin.xy === 'edge';
       const cx = edge ? R : 0, cy = 0;
-      const z0 = top ? -st.z : 0;
-      const z1 = top ? 0 : st.z;
+      const z0 = (top ? -st.z : 0) + zs;
+      const z1 = (top ? 0 : st.z) + zs;
       return { shape: 'cyl', cx, cy, R, dia: st.dia, H: st.z, x0: cx - R, x1: cx + R, y0: cy - R, y1: cy + R, z0, z1 };
     }
 
@@ -779,8 +779,8 @@
       const top = origin.z === 'top';
       const flat = origin.xy === 'flat';
       const cx = 0, cy = flat ? S / 2 : 0;
-      const z0 = top ? -H : 0;
-      const z1 = top ? 0 : H;
+      const z0 = (top ? -H : 0) + zs;
+      const z1 = (top ? 0 : H) + zs;
       return {
         shape: 'hex', cx, cy, S, R, H,
         x0: cx - R, x1: cx + R, y0: cy - S / 2, y1: cy + S / 2, z0, z1
@@ -803,8 +803,8 @@
       const bb = pointBounds(pts);
       const top = origin.z === 'top';
       const H = st.z;
-      const z0 = top ? -H : 0;
-      const z1 = top ? 0 : H;
+      const z0 = (top ? -H : 0) + zs;
+      const z1 = (top ? 0 : H) + zs;
       return {
         shape: 'prism', points: ensureCCW(pts), rawPoints: raw, H,
         x0: bb.x0, x1: bb.x1, y0: bb.y0, y1: bb.y1,
@@ -850,7 +850,7 @@
         x0: Math.min(x0, fb.x0), x1: Math.max(x1, fb.x1),
         y0: Math.min(y0, fb.y0), y1: Math.max(y1, fb.y1),
         cx: (x0 + x1) / 2, cy: (y0 + y1) / 2,
-        z0: -Rmax, z1: Rmax
+        z0: -Rmax + zs, z1: Rmax + zs
       };
     }
 
@@ -865,8 +865,8 @@
       default: x0 = 0; x1 = SX; y0 = 0; y1 = SY;
     }
     const top = origin.z === 'top';
-    const z0 = top ? -SZ : 0;
-    const z1 = top ? 0 : SZ;
+    const z0 = (top ? -SZ : 0) + zs;
+    const z1 = (top ? 0 : SZ) + zs;
     return {
       shape: 'box', x0, x1, y0, y1, z0, z1,
       cx: (x0 + x1) / 2, cy: (y0 + y1) / 2,

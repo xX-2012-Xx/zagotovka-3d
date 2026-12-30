@@ -243,7 +243,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
     await click('.shape-tiles .tile[data-shape="cyl"]');
     assert.strictEqual(await hidden('#cylFields'), false);
-    assert.strictEqual(await text('#stockSum'), 'Цилиндр Ø60×12');
+    assert.strictEqual(await text('#stockSum'), 'Цилиндр Ø60×40');
     assert.strictEqual(await evaluate('[...document.getElementById("oxy").options].map(o => o.value).join(",")'), 'center,edge');
     assert.strictEqual(await evaluate('document.getElementById("oxy").value'), 'center');
     await setVal('sdia', '80');
@@ -2161,6 +2161,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#projectSteps button[data-step="stock"]'); await sleep(80);
     assert((await text('#modelTree')).includes('Дерево построения заготовки'));
     assert((await text('#treeBaseLabel')).includes('Брусок 100×60×12'));
+    /* высота и сдвиг по Z обновляют дерево и модель */
+    await setVal('sz', '20'); await sleep(80);
+    assert((await text('#treeBaseLabel')).includes('×20'), await text('#treeBaseLabel'));
+    await click('#projectSteps button[data-step="coords"]');
+    await setVal('zShift', '10'); await sleep(100);
+    let zs = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(zs.origin.zShift, 10);
+    await setVal('zShift', '0'); await sleep(80);
+    zs = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(zs.origin.zShift, undefined);
+    await click('#projectSteps button[data-step="stock"]');
+    await setVal('sz', '12'); await sleep(60);
     await click('#addContourCut'); await sleep(120);
     assert.strictEqual(await hidden('#sketchPanel'), false, 'должен открыться эскиз контура');
     assert((await text('#sketchTitle')).includes('Вырез по контуру'));

@@ -1,15 +1,12 @@
 /* Интерфейс конструктора «Заготовка 3D» (v4: пустой старт, эскиз, вытяжка/вращение). */
 (() => {
   'use strict';
-
   const M = window.ZagModel;
   const V = window.ZagViews;
   const T = window.ZagTools;
   const L = window.ZagToolLib;
-
   const KEY = 'zagotovka3d-v4';
   const $ = id => document.getElementById(id);
-
   const els = {
     cardFixture: $('cardFixture'), viseRotate: $('viseRotate'), viseGap: $('viseGap'),
     startHint: $('startHint'),
@@ -24,7 +21,7 @@
     shapeNote: $('shapeNote'), stockSum: $('stockSum'), opsSum: $('opsSum'),
     stockHoles: $('stockHoles'), addStockHole: $('addStockHole'), treeBaseLabel: $('treeBaseLabel'), addContourBoss: $('addContourBoss'), addContourCut: $('addContourCut'),
     stockElementsBlock: $('stockElementsBlock'), stockElements: $('stockElements'), addBoss: $('addBoss'), addCutout: $('addCutout'),
-    wcs: $('wcs'), oxy: $('oxy'), oz: $('oz'),
+    wcs: $('wcs'), oxy: $('oxy'), oz: $('oz'), zShift: $('zShift'),
     ops: $('ops'), opsPlay: $('opsPlay'), opsMotion: $('opsMotion'), addHole: $('addHole'), addThread: $('addThread'), addPocket: $('addPocket'),
     addFace: $('addFace'), addSlot: $('addSlot'), addChamferOuter: $('addChamferOuter'), addChamferHole: $('addChamferHole'), addStep: $('addStep'),
     summary: $('summary'), warn: $('warn'), copy: $('copy'),
@@ -54,11 +51,9 @@
     sketchZoom: $('sketchZoom'), sketchZoomIn: $('sketchZoomIn'), sketchZoomOut: $('sketchZoomOut'), sketchZoomFit: $('sketchZoomFit')
   };
   const shapeTiles = Array.from(document.querySelectorAll('.shape-tiles .tile'));
-
   const EMPTY_3D = '<div class="es-ico">▦</div><h3>Заготовка ещё не создана</h3><p>Выберите форму в карточке «Заготовка» слева или нарисуйте эскиз — здесь появится объём.</p>';
   const EMPTY_2D = '<div class="es-ico">✎</div><h3>Пока пусто</h3><p>Создайте заготовку: выберите форму слева или нарисуйте контур по эскизу.</p>';
   const SKETCH_3D = '<div class="es-ico">✎</div><h3>Режим эскиза</h3><p>Нарисуйте контур в окне справа (вид сверху). После создания заготовки здесь появится 3D-вид.</p>';
-
   const view = { az: -55, el: 28, zoom: 1 };
   const VIEW_ORDER = ['top', 'front', 'left'];
   const VIEW_LABELS = { top: 'Вид сверху', front: 'Вид спереди', left: 'Вид слева' };
@@ -68,7 +63,6 @@
     left: 'Слева: Y ← влево · Z ↑ вверх · пунктир — полости'
   };
   const SKETCH_HINT = 'Клик — точка · тащи — двигать · ПКМ/Shift — сдвиг · колесо — масштаб';
-
   let state = null;
   let viewMode = 'top';
   let topT = null;
@@ -94,7 +88,6 @@
   const sketchView = { zoom: 1, panX: 0, panY: 0 };
   let sketchT = null;
   let sketchDrag = null;
-
   const round3 = v => Math.round(v * 1000) / 1000;
   const clampNum = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -300,6 +293,7 @@
       fillOriginOptions();
       syncOriginZ();
       els.wcs.value = state.wcs || 'G54';
+      if(els.zShift) els.zShift.value = state.origin.zShift != null ? state.origin.zShift : 0;
 
       els.material.value = state.material || 'steel3';
       els.post.value = state.post || 'fanuc-0i-mf';
@@ -1392,6 +1386,7 @@
     summaryCopy = baseSummary + (w.length ? '\n\nВНИМАНИЕ:\n' + w.map(x => '⚠ ' + x).join('\n') : '');
 
     els.stockSum.textContent = stockLabel();
+    if(els.treeBaseLabel) els.treeBaseLabel.textContent = stockLabel();
     els.opsSum.textContent = `операций: ${state.ops.length}`;
     if(state.stock.shape === 'revolve'){
       const g = M.geom(state);
@@ -1509,10 +1504,15 @@
       return;
     }
     if(state.stock.shape === shapeName) return;
-    state.stock.shape = shapeName;
-    ensureOriginDefaults(shapeName);
+    const keepZShift = state.origin && state.origin.zShift;
+    const fresh = M.newStock(shapeName);
+    ['shape', 'x', 'y', 'z', 'r', 'dia', 's', 'axis', 'points'].forEach(k => { state.stock[k] = fresh[k]; });
+    state.origin = { xy: shapeName === 'box' ? 'bl' : (shapeName === 'prism' || shapeName === 'revolve') ? 'sketch' : 'center', z: shapeName === 'revolve' ? 'axis' : 'top' };
+    if(keepZShift) state.origin.zShift = keepZShift;
     syncUI();
+    renderStockHoles();
     renderStockElements();
+    renderOps();
     refresh();
   }
   shapeTiles.forEach(btn => btn.addEventListener('click', () => onTileClick(btn.dataset.shape)));
@@ -1562,6 +1562,20 @@
 
   els.oxy.addEventListener('change', () => { state.origin.xy = els.oxy.value; refresh(); });
   els.oz.addEventListener('change', () => { state.origin.z = els.oz.value; refresh(); });
+  if(els.zShift){
+    els.zShift.addEventListener('input', () => {
+      if(!state.stock) return;
+      const v = parseFloat(els.zShift.value.replace(',', '.'));
+      if(isFinite(v) && Math.abs(v) <= M.MAX_COORD){
+        if(v) state.origin.zShift = v; else delete state.origin.zShift;
+        refresh();
+      }
+    });
+    els.zShift.addEventListener('blur', () => {
+      if(!state.stock) return;
+      els.zShift.value = state.origin.zShift != null ? state.origin.zShift : 0;
+    });
+  }
   els.wcs.addEventListener('change', () => { state.wcs = els.wcs.value; refresh(); });
 
   els.removeStock.addEventListener('click', () => {

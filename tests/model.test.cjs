@@ -796,4 +796,19 @@ t('элемент заготовки по контуру: нормализаци
   assert(M.summary(n).includes('4 точек (контур)'));
 });
 
+t('origin.zShift: заготовка сдвигается по Z вверх и вниз', () => {
+  const s = M.defaultState();
+  s.origin.zShift = 15;
+  let g = M.geom(s);
+  assert.strictEqual(g.z0, 3);
+  assert.strictEqual(g.z1, 15);
+  s.origin.zShift = -10;
+  g = M.geom(s);
+  assert.strictEqual(g.z0, -22);
+  assert.strictEqual(g.z1, -10);
+  const n = M.normalize(Object.assign({}, s, { origin: { xy: 'bl', z: 'top', zShift: 25 } }));
+  assert.strictEqual(n.origin.zShift, 25);
+  assert.strictEqual(M.normalize(M.defaultState()).origin.zShift, undefined);
+});
+
 console.log(ok + ' tests passed');
