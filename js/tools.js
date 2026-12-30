@@ -408,8 +408,7 @@
       const alpha = ang * Math.PI / 360;
       const tanA = Math.tan(alpha);
       const tipR = Math.max(0, Math.min(d / 2, Number(t.tipR) || 0));
-      let rv = Math.min(R * 0.85, tipR / (d / 2) * R);
-      const ty = tipY - rv + rv * Math.sin(alpha);          /* высота точки касания конуса */
+      const rv = Math.min(R * 0.85, tipR / (d / 2) * R);
       const tx = rv * Math.cos(alpha);
       const maxCone = tipY - (topY + 36);
       const hNeed = rv > 0 ? (R - tx) / tanA + rv * (1 - Math.sin(alpha)) : R / tanA;

@@ -595,7 +595,6 @@
   function dxfText(state){
     if(!state || !state.stock) throw new Error('Заготовка не создана');
     const g = M.geom(state);
-    const st = state.stock;
     const stock = state.stock;
     const stockHoles = Array.isArray(stock.holes) ? stock.holes : [];
     const elements = Array.isArray(stock.elements) ? stock.elements : [];

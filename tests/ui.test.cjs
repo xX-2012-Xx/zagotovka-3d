@@ -5,11 +5,16 @@ const assert = require('assert');
 const { pathToFileURL } = require('url');
 
 const os = require('os');
-const edgeCandidates = [process.argv[2], process.env.EDGE_PATH,
+const edgeCandidates = [process.argv[2], process.env.EDGE_PATH, process.env.CHROME_PATH,
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe'].filter(Boolean);
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'].filter(Boolean);
 const edgePath = edgeCandidates.find(p => fs.existsSync(p));
-if(!edgePath){ console.error('Edge not found: pass path as 1st arg or set EDGE_PATH'); process.exit(1); }
+if(!edgePath){ console.error('Браузер (Edge/Chrome) не найден: укажите путь 1-м аргументом или EDGE_PATH / CHROME_PATH'); process.exit(1); }
 const root = process.argv[3] || path.join(__dirname, '..');
 const profile = process.argv[4] || path.join(os.tmpdir(), 'zag-3d-ui-profile');
 const port = 9342;
@@ -17,13 +22,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
   fs.rmSync(profile, { recursive: true, force: true });
-  const proc = spawn(edgePath, [
+  const browserArgs = [
     '--headless=new', '--disable-gpu', '--hide-scrollbars',
     '--remote-debugging-port=' + port,
     '--user-data-dir=' + profile,
-    '--window-size=1500,980',
-    'about:blank'
-  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    '--window-size=1500,980'
+  ];
+  if(process.platform === 'linux') browserArgs.push('--no-sandbox', '--disable-dev-shm-usage');
+  browserArgs.push('about:blank');
+  const proc = spawn(edgePath, browserArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
 
   let stderr = '';
   proc.stderr.on('data', d => { stderr += String(d); });
@@ -90,7 +97,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const text = sel => evaluate(`document.querySelector(${JSON.stringify(sel)}).textContent`);
   const setVal = (id, value, evt = 'input') => evaluate(`(() => { const el = document.getElementById(${JSON.stringify(id)}); el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event(${JSON.stringify(evt)}, { bubbles:true })); return el.value; })()`);
   const setCheck = (id, checked) => evaluate(`(() => { const el = document.getElementById(${JSON.stringify(id)}); el.checked = ${checked ? 'true' : 'false'}; el.dispatchEvent(new Event('change', { bubbles:true })); return el.checked; })()`);
-  const click = sel => evaluate(`document.querySelector(${JSON.stringify(sel)}).click()`);
+  const click = sel => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if(!el) throw new Error(${JSON.stringify('Нет элемента: ' + sel)}); el.click(); })()`);
   const opSet = (i, k, value) => evaluate(`(() => {
     const card = document.querySelectorAll('#ops .op-card')[${i}];
     const el = card.querySelector('[data-k="${k}"]');
@@ -2020,6 +2027,41 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#viewBtn'); await sleep(150);
     assert.strictEqual(await evaluate('document.getElementById("viewBtnLabel").textContent'), 'Вид сверху');
     await click('#preset');
+  });
+
+  await test('безопасность: HTML в именах/программе из состояния экранируется (нет XSS)', async () => {
+    await click('#preset'); await sleep(120);
+    const payload = '<img src=x onerror="window.__xss=1">';
+    await evaluate(`(() => {
+      const k = 'zagotovka3d-v4';
+      const s = JSON.parse(localStorage.getItem(k));
+      s.programNo = 7;
+      s.programName = ${JSON.stringify(payload)};
+      s.tools = [{ id: 'u1', kind: 'endmill', subtype: 'mill-end-solid', name: ${JSON.stringify(payload)}, d: 10, flutes: 4, cutLen: 25, stickout: 60, holderD: 42, holderLen: 50, rc: 0.5, code: ${JSON.stringify(payload)} }];
+      s.ops[4].toolId = 'u1'; s.ops[4].toolD = 10;
+      s.magazine = Array(24).fill(null); s.magazine[0] = 'lib:u1';
+      localStorage.setItem(k, JSON.stringify(s));
+    })()`);
+    await send('Page.reload'); await sleep(900);
+    assert.strictEqual(await evaluate('window.__xss === undefined'), true, 'скрипт из имени не выполнился на странице обработки');
+    assert((await text('#toolsList')).includes('<img src=x'), 'имя показано текстом: ' + await text('#toolsList'));
+    assert.strictEqual(await evaluate('document.querySelectorAll("#toolsList img").length'), 0, 'в списке инструментов не появилось img из имени');
+    await click('#camGenerate'); await sleep(200);
+    assert.strictEqual(await evaluate('window.__xss === undefined'), true, 'скрипт не выполнился после генерации УП');
+    assert((await text('#gcodePreview')).includes('O0007'), 'шапка УП собрана: ' + (await text('#gcodePreview')).slice(0, 120));
+
+    await gotoTools();
+    assert.strictEqual(await evaluate('window.__xss === undefined'), true, 'скрипт из имени не выполнился в магазине');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#cardMagazine img").length'), 0, 'в магазине не появилось img из имени');
+    const slotTxt = await text('#magDrum .mag-slot[data-slot="0"]');
+    assert(slotTxt.includes('<img src=x'), 'имя в ячейке — текст: ' + slotTxt);
+    await click('#magEditTool'); await sleep(100);
+    assert.strictEqual(await evaluate('window.__xss === undefined'), true, 'скрипт не выполнился в мини-окне');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#magDlgBody img").length'), 0, 'в мини-окне не появилось img из имени');
+    assert((await evaluate('document.getElementById("dlg_name").value')).includes('<img src=x'));
+    await click('[data-dlg-cancel]'); await sleep(60);
+    await gotoApp();
+    await click('#preset'); await sleep(120);
   });
 
   await test('нет JS-исключений за весь прогон', async () => {

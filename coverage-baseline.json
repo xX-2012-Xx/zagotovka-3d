@@ -1,0 +1,29 @@
+{
+  "files": {
+    "js/tools.js": {
+      "covered": 397,
+      "total": 478,
+      "pct": 83.05
+    },
+    "js/model.js": {
+      "covered": 1417,
+      "total": 1491,
+      "pct": 95.04
+    },
+    "js/cam.js": {
+      "covered": 1023,
+      "total": 1066,
+      "pct": 95.97
+    },
+    "js/exporters.js": {
+      "covered": 584,
+      "total": 613,
+      "pct": 95.27
+    }
+  },
+  "overall": {
+    "covered": 3421,
+    "total": 3648,
+    "pct": 93.78
+  }
+}

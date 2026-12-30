@@ -1,11 +1,16 @@
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 const assert = require('assert');
 const root = process.argv[2] || path.join(__dirname, '..', 'js');
 global.window = global;
-eval(fs.readFileSync(path.join(root, 'tools.js'), 'utf8'));
-eval(fs.readFileSync(path.join(root, 'model.js'), 'utf8'));
-eval(fs.readFileSync(path.join(root, 'cam.js'), 'utf8'));
+function load(file){
+  const full = path.join(root, file);
+  vm.runInThisContext(fs.readFileSync(full, 'utf8'), { filename: full });
+}
+load('tools.js');
+load('model.js');
+load('cam.js');
 const M = window.ZagModel;
 const C = window.ZagCam;
 

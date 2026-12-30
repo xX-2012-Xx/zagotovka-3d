@@ -6,6 +6,12 @@
   "scripts": {
     "test": "node tests/run.cjs",
     "test:ui": "node tests/run.cjs --ui",
-    "test:all": "node tests/run.cjs --all"
+    "test:all": "node tests/run.cjs --all",
+    "lint": "eslint .",
+    "check": "node tests/check-syntax.cjs",
+    "coverage": "node tests/coverage.cjs"
+  },
+  "devDependencies": {
+    "eslint": "^10.16.0"
   }
 }

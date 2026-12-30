@@ -1,9 +1,14 @@
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const root = process.argv[2] || path.join(__dirname, '..', 'js');
 global.window = global;
-eval(fs.readFileSync(path.join(root, 'tools.js'), 'utf8'));
-eval(fs.readFileSync(path.join(root, 'model.js'), 'utf8'));
-eval(fs.readFileSync(path.join(root, 'exporters.js'), 'utf8'));
+const vm = require('vm');
+function load(file){
+  const full = path.join(root, file);
+  vm.runInThisContext(fs.readFileSync(full, 'utf8'), { filename: full });
+}
+load('tools.js');
+load('model.js');
+load('exporters.js');
 const M = window.ZagModel, E = window.ZagExport;
 let ok = 0;
 function t(name, fn){ try{ fn(); ok++; console.log('PASS', name); }catch(e){ console.log('FAIL', name, '::', e.message); process.exitCode = 1; } }
