@@ -115,7 +115,7 @@
     }
     fd.parallels.forEach((pr, pi) => drawBox(ctx, P, pr.x - pr.w / 2, pr.x + pr.w / 2, pr.y - pr.d / 2, pr.y + pr.d / 2,
       fd.baseZ, fd.padTop, {
-        fill: 'rgba(34,197,94,.30)', top: 'rgba(74,222,128,.38)', stroke: 'rgba(134,239,172,.95)', line: 1.4,
+        fill: 'rgba(34,197,94,.40)', top: 'rgba(74,222,128,.50)', stroke: 'rgba(134,239,172,.95)', line: 1.4,
         label: 'Под.' + (pi + 1), labelColor: '#bbf7d0'
       }));
   }
@@ -152,7 +152,7 @@
     fd.parallels.forEach((pr, pi) => {
       const a = T(pr.x - pr.w / 2, pr.y + pr.d / 2), b = T(pr.x + pr.w / 2, pr.y - pr.d / 2);
       ctx.setLineDash([6, 4]);
-      ctx.fillStyle = 'rgba(34,197,94,.18)';
+      ctx.fillStyle = 'rgba(34,197,94,.40)';
       ctx.strokeStyle = 'rgba(134,239,172,.95)';
       ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.fill(); ctx.stroke();
