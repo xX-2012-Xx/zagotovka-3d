@@ -13,7 +13,7 @@ function t(name, fn){
 
 function read(rel){ return fs.readFileSync(path.join(root, rel), 'utf8'); }
 function scriptsOf(html){
-  return [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)].map(m => m[1]);
+  return [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)].map(m => m[1].split(/[?#]/)[0]);
 }
 function idsOf(html){
   return [...html.matchAll(/<[^>]+\bid="([^"]+)"/g)].map(m => m[1]);

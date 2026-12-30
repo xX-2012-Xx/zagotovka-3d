@@ -10,7 +10,7 @@ for (const f of ['index.html', 'app.html', 'tools.html', 'help.html']) {
     const ref = m[1];
     if (/^(https?:|#|data:|mailto:)/.test(ref)) continue;
     checked++;
-    const p = path.join(root, ref.split('#')[0]);
+    const p = path.join(root, ref.split(/[?#]/)[0]);
     if (!fs.existsSync(p)) { console.log('MISSING', f, '->', ref); bad++; }
   }
 }
@@ -21,8 +21,9 @@ const scripts = {
 };
 for (const [page, list] of Object.entries(scripts)) {
   const html = fs.readFileSync(path.join(root, page), 'utf8');
+  const srcs = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1].split(/[?#]/)[0]);
   for (const s of list) {
-    if (!html.includes('src="js/' + s + '"')) { console.log('MISSING SCRIPT in ' + page + ':', s); bad++; }
+    if (!srcs.includes('js/' + s)) { console.log('MISSING SCRIPT in ' + page + ':', s); bad++; }
   }
 }
 
