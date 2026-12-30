@@ -2195,6 +2195,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(el.points[2].x, 80);
     assert.strictEqual(el.points[2].y, 40);
     assert((await canvasInk('c3d')) > 20);
+    /* выключение и включение элемента в дереве */
+    await click('#stockElements [data-etoggle]'); await sleep(100);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.stock.elements[0].disabled, true);
+    assert.strictEqual(await evaluate('document.querySelector("#stockElements .el-card").classList.contains("off")'), true);
+    await click('#stockElements [data-etoggle]'); await sleep(100);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.stock.elements[0].disabled, undefined);
     await evaluate('document.querySelector("#stockElements [data-del]").click()'); await sleep(100);
     assert.strictEqual(await elCards(), 0);
     await click('#preset');

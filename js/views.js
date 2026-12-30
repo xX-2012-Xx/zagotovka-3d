@@ -550,6 +550,7 @@
     }
     const els = Array.isArray(state.stock.elements) ? state.stock.elements : [];
     for(let i = els.length - 1; i >= 0; i--){
+      if(els[i].disabled) continue;
       if(M.elementInsideDist(els[i], wx, wy) >= -1e-9) return { kind: 'el', index: i, x: wx, y: wy, side: false };
     }
     if(M.stockInsideDist(g, wx, wy) >= -1e-9) return { kind: 'top', x: wx, y: wy };
@@ -637,7 +638,7 @@
     const fd = window.ZagFixtureDraw.plan(state, g);
     window.ZagFixtureDraw.fit3D(fd).forEach(p => fitPts.push(p));
     stockEls.forEach(be => {
-      if(be.kind !== 'boss') return;
+      if(be.kind !== 'boss' || be.disabled) return;
       M.elementFootprint(be, 12).forEach(p => {
         fitPts.push({ x: p.x, y: p.y, z: g.z1 });
         fitPts.push({ x: p.x, y: p.y, z: g.z1 + be.depth });
@@ -754,6 +755,7 @@
 
     /* ---- элементы заготовки: выступы и вырезы ---- */
     stockEls.forEach((be, i) => {
+      if(be.disabled) return;
       const bad = !!(elementIssues[i] && elementIssues[i].length);
       drawElement3D(ctx, P, g, be, M.elementLabel(stockEls, i), bad, ri ? ri.topZ : undefined, redrawBase);
     });
@@ -954,7 +956,7 @@
       /* выступы: силуэт = выпуклая оболочка проекций основания и верха */
       for(let i = els.length - 1; i >= 0; i--){
         const be = els[i];
-        if(be.kind !== 'boss') continue;
+        if(be.kind !== 'boss' || be.disabled) continue;
         const per = M.elementFootprint(be, 24);
         const zHi = g.z1 + be.depth;
         const hull = convexHull(
@@ -1154,6 +1156,7 @@
 
     /* элементы заготовки: выступы и вырезы */
     stockEls.forEach((be, i) => {
+      if(be.disabled) return;
       const bad = !!(elementIssues[i] && elementIssues[i].length);
       const hov = !!(hover && hover.kind === 'el' && hover.index === i);
       drawElementTop(ctx, T, be, M.elementLabel(stockEls, i), bad, hov, g);

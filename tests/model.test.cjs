@@ -811,4 +811,16 @@ t('origin.zShift: заготовка сдвигается по Z вверх и �
   assert.strictEqual(M.normalize(M.defaultState()).origin.zShift, undefined);
 });
 
+t('выключенный элемент дерева не участвует в проверках, геометрии и сводке', () => {
+  const s = M.defaultState();
+  s.stock.elements = [{ kind: 'cut', shape: 'prism', disabled: true, depth: 3, points: [{ x: 200, y: 200 }, { x: 220, y: 200 }, { x: 220, y: 210 }, { x: 200, y: 210 }] }];
+  const n = M.normalize(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(n.stock.elements[0].disabled, true);
+  assert.strictEqual(M.validate(n).elementIssues[0].length, 0, 'выключенный элемент не проверяется');
+  const g = M.geom(n);
+  assert.strictEqual(g.elements.length, 1);
+  assert.strictEqual(g.cuts.length, 0);
+  assert(!M.summary(n).includes('Вырез'));
+});
+
 console.log(ok + ' tests passed');

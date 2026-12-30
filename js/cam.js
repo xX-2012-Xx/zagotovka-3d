@@ -765,7 +765,7 @@
       const holderLen = Math.max(0, Number(res.tool.holderLen) || 0);
       const hasHolder = holderLen > 0.01;
       const stockTop = res.topZ != null ? res.topZ : g.z1;
-      const bosses = (g.bosses || []).map((be, bi) => ({ be, bi, top: g.z1 + be.depth }));
+      const bosses = (g.bosses || []).map(be => ({ be, bi: g.elements ? g.elements.indexOf(be) : 0, top: g.z1 + be.depth }));
       let holderMaxTop = stockTop;
       fi.clamps.forEach(c => { if(c.zTop > holderMaxTop) holderMaxTop = c.zTop; });
       bosses.forEach(o => { if(o.top > holderMaxTop) holderMaxTop = o.top; });

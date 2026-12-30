@@ -90,14 +90,12 @@
   let sketchDrag = null;
   const round3 = v => Math.round(v * 1000) / 1000;
   const clampNum = (v, a, b) => Math.max(a, Math.min(b, v));
-
   const esc = s => String(s).replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
   const replayCtl = window.ZagReplay.create({
     els, getCam: () => camResult, redraw: () => drawAll()
   });
-
   const projects = window.ZagProjects.create({
     getState: () => state,
     applyState: next => applyState(next),
@@ -110,9 +108,7 @@
   });
   function renderFixture(){ fixtureUi.render(state); }
   function renderFixtureLists(){ fixtureUi.renderLists(state); }
-
   /* ---------- состояние ---------- */
-
   function loadState(){
     try{
       const raw = localStorage.getItem(KEY);
@@ -123,13 +119,10 @@
     }catch(_){}
     return M.emptyState();
   }
-
   function saveLocal(){
     try{ localStorage.setItem(KEY, JSON.stringify(state)); projects.sync(state); }catch(_){}
   }
-
   /* ---------- подписи и поля ---------- */
-
   /* ---------- инструменты из магазина станка ---------- */
   function magArray(){
     if(!Array.isArray(state.magazine)) state.magazine = Array(M.MAG_SLOTS).fill(null);
@@ -194,7 +187,6 @@
     pieces.push(`<option value="custom"${selectedId === 'custom' && !matched ? ' selected' : ''}>Свой инструмент по диаметру…</option>`);
     return pieces.join('');
   }
-
   function fillOriginOptions(){
     if(!state.stock){ els.oxy.innerHTML = ''; return; }
     const shape = state.stock.shape;
@@ -207,7 +199,6 @@
     els.oxy.innerHTML = keys.map(k => `<option value="${k}">${esc(labels[k])}</option>`).join('');
     els.oxy.value = state.origin.xy;
   }
-
   function syncOriginZ(){
     const shape = state.stock ? state.stock.shape : null;
     if(shape === 'revolve'){
@@ -219,7 +210,6 @@
     }
     els.oz.disabled = !shape;
   }
-
   function stockLabel(){
     if(!state.stock) return 'не создана';
     const st = state.stock;
@@ -232,7 +222,6 @@
     }
     return `Брусок ${M.fmt(st.x)}×${M.fmt(st.y)}×${M.fmt(st.z)}${st.r > 0 ? ', R' + M.fmt(st.r) : ''}`;
   }
-
   function shapeNoteText(shape){
     if(shape === 'cyl') return 'Цилиндр: диаметр Ø и высота Z. Ноль можно поставить в центр (ось) или на левый край.';
     if(shape === 'hex') return 'Шестигранник: размер под ключ S (между гранями) и высота Z.';
@@ -241,7 +230,6 @@
     if(shape === 'box') return 'R — скругление наружных углов бруска (можно оставить 0).';
     return 'Выберите форму заготовки или создайте её по эскизу.';
   }
-
   function syncUI(){
     const has = !!state.stock;
     if(has){
@@ -264,7 +252,6 @@
     els.viewTop.classList.toggle('sketching', sketch.active);
     els.clear.disabled = !has;
     els.view3d.classList.toggle('sketching', sketch.active);
-
     if(has){
       const st = state.stock;
       shapeTiles.forEach(btn => {
@@ -275,7 +262,6 @@
       els.hexFields.classList.toggle('hidden', st.shape !== 'hex');
       els.prismFields.classList.toggle('hidden', st.shape !== 'prism');
       els.revolveFields.classList.toggle('hidden', st.shape !== 'revolve');
-
       els.sx.value = st.x; els.sy.value = st.y; els.sz.value = st.z; els.sr.value = st.r;
       els.sdia.value = st.dia; els.shz.value = st.z;
       els.ss.value = st.s; els.shzHex.value = st.z;
@@ -294,7 +280,6 @@
       syncOriginZ();
       els.wcs.value = state.wcs || 'G54';
       if(els.zShift) els.zShift.value = state.origin.zShift != null ? state.origin.zShift : 0;
-
       els.material.value = state.material || 'steel3';
       els.post.value = state.post || 'fanuc-0i-mf';
       if(els.progNo) els.progNo.value = state.programNo != null ? state.programNo : 1;
@@ -325,7 +310,6 @@
       if(head) head.setAttribute('aria-expanded', 'true');
     }
   }
-
   function validFieldValue(op, k, v){
     if(!isFinite(v)) return false;
     const MAX = M.MAX_COORD;
@@ -344,9 +328,7 @@
     if(k === 'finishAllowance') return v >= 0.01 && v <= MAX;
     return false;
   }
-
   /* ---------- готовые отверстия заготовки ---------- */
-
   function renderStockHoles(){
     els.stockHoles.innerHTML = '';
     if(!state.stock) return;
@@ -358,7 +340,6 @@
       els.stockHoles.appendChild(d);
       return;
     }
-
     holes.forEach((h, j) => {
       const card = document.createElement('div');
       card.className = 'op-card sh-card';
@@ -368,6 +349,8 @@
           <span class="op-no">Г${j + 1}</span>
           <span class="op-name">Готовое отверстие</span>
           <span class="op-type">часть заготовки</span>
+          <button class="icon-btn move" type="button" data-hup title="Выше" aria-label="Переместить отверстие Г${j + 1} выше"${j === 0 ? ' disabled' : ''}>↑</button>
+          <button class="icon-btn move" type="button" data-hdown title="Ниже" aria-label="Переместить отверстие Г${j + 1} ниже"${j === holes.length - 1 ? ' disabled' : ''}>↓</button>
           <button class="icon-btn" data-del title="Удалить готовое отверстие" aria-label="Удалить готовое отверстие Г${j + 1}">✕</button>
         </div>
         <div class="grid4">
@@ -383,7 +366,6 @@
           <div class="tune-hint">Цилиндрические ступени (цековки) от верхней грани: верхняя — самая большая по Ø, глубже — меньше; глубина ступени считается от верха заготовки.</div>
         </div>`;
       if(!Array.isArray(h.steps)) h.steps = [];
-
       const listEl = card.querySelector('.hole-steps-list');
       const renderSteps = () => {
         listEl.innerHTML = '';
@@ -422,7 +404,6 @@
         });
       };
       renderSteps();
-
       card.querySelector('[data-add-step]').addEventListener('click', () => {
         const g = M.geom(state);
         const H = g.z1 - g.z0;
@@ -439,7 +420,15 @@
         renderOps();
         refresh();
       });
-
+      const moveHole = dir => {
+        const k = j + dir;
+        if(k < 0 || k >= state.stock.holes.length) return;
+        const tmp = state.stock.holes[j]; state.stock.holes[j] = state.stock.holes[k]; state.stock.holes[k] = tmp;
+        remapHoleRefsForStockMove(j, k);
+        hover = null; renderStockHoles(); renderOps(); refresh();
+      };
+      card.querySelector('[data-hup]').addEventListener('click', () => moveHole(-1));
+      card.querySelector('[data-hdown]').addEventListener('click', () => moveHole(1));
       card.querySelector('[data-del]').addEventListener('click', () => {
         state.stock.holes.splice(j, 1);
         remapHoleRefsForStockDelete(j);
@@ -448,7 +437,6 @@
         renderOps();
         refresh();
       });
-
       card.querySelectorAll('[data-k]').forEach(inp => {
         const k = inp.dataset.k;
         const evt = inp.type === 'checkbox' ? 'change' : 'input';
@@ -472,13 +460,10 @@
           });
         }
       });
-
       els.stockHoles.appendChild(card);
     });
   }
-
   /* ---------- элементы заготовки: выступы и вырезы ---------- */
-
   function renderStockElements(){
     els.stockElements.innerHTML = '';
     if(!state.stock) return;
@@ -507,7 +492,7 @@
       const label = M.elementLabel(list, i);
       const isBoss = el.kind === 'boss';
       const card = document.createElement('div');
-      card.className = 'op-card sh-card el-card' + (isBoss ? '' : ' cut-el');
+      card.className = 'op-card sh-card el-card' + (isBoss ? '' : ' cut-el') + (el.disabled ? ' off' : '');
       card.dataset.i = i;
       const dims = el.shape === 'cyl'
         ? `<div class="fld"><label>Ø, мм</label><input data-k="d" type="number" min="0.1" step="0.5" value="${el.d}" aria-label="Диаметр ${esc(label)}"></div>`
@@ -521,6 +506,9 @@
           <span class="op-no">${esc(label)}</span>
           <span class="op-name">${isBoss ? 'Выступ' : 'Вырез'}</span>
           <span class="op-type">выдавливание</span>
+          <button class="icon-btn move" type="button" data-eup title="Выше" aria-label="Переместить элемент ${esc(label)} выше"${i === 0 ? ' disabled' : ''}>↑</button>
+          <button class="icon-btn move" type="button" data-edown title="Ниже" aria-label="Переместить элемент ${esc(label)} ниже"${i === list.length - 1 ? ' disabled' : ''}>↓</button>
+          <button class="icon-btn tree-eye" type="button" data-etoggle title="${el.disabled ? 'Включить элемент' : 'Выключить элемент'}" aria-label="${el.disabled ? 'Включить' : 'Выключить'} элемент ${esc(label)}">${el.disabled ? '○' : '●'}</button>
           <button class="icon-btn" data-del title="Удалить ${isBoss ? 'выступ' : 'вырез'}" aria-label="Удалить элемент ${esc(label)}">✕</button>
         </div>
         <div class="grid4">
@@ -536,14 +524,24 @@
         <div class="el-dims">${dims}</div>
         ${isBoss ? '' : `<label class="chk"><input type="checkbox" data-k="through"${el.through ? ' checked' : ''}> Сквозной (на всю высоту)</label>`}
         <div class="tune-hint">${isBoss ? 'Выступ поднят над верхней гранью на высоту; безопасная высота быстрых ходов учитывает его.' : 'Вырез уходит вниз от верхней грани; обработка, попадающая на выступ, блокируется проверкой.'}</div>`;
-
+      const moveEl = dir => {
+        const k = i + dir;
+        if(k < 0 || k >= list.length) return;
+        const tmp = state.stock.elements[i]; state.stock.elements[i] = state.stock.elements[k]; state.stock.elements[k] = tmp;
+        hover = null; renderStockElements(); refresh();
+      };
+      card.querySelector('[data-eup]').addEventListener('click', () => moveEl(-1));
+      card.querySelector('[data-edown]').addEventListener('click', () => moveEl(1));
+      card.querySelector('[data-etoggle]').addEventListener('click', () => {
+        if(el.disabled) delete el.disabled; else el.disabled = true;
+        hover = null; renderStockElements(); refresh();
+      });
       card.querySelector('[data-del]').addEventListener('click', () => {
         state.stock.elements.splice(i, 1);
         hover = null;
         renderStockElements();
         refresh();
       });
-
       const shapeSel = card.querySelector('[data-k="shape"]');
       shapeSel.addEventListener('change', () => {
         const ns = shapeSel.value === 'box' ? 'box' : (shapeSel.value === 'prism' ? 'prism' : 'cyl');
@@ -567,7 +565,6 @@
         renderStockElements();
         refresh();
       });
-
       card.querySelectorAll('[data-k]').forEach(inp => {
         const k = inp.dataset.k;
         if(k === 'shape') return;
@@ -603,9 +600,7 @@
       els.stockElements.appendChild(card);
     });
   }
-
   /* ---------- отверстия-источники для фасок и ступеней ---------- */
-
   function remapHoleRefsForOpDelete(delIdx){
     (state.ops || []).forEach(o => {
       if(!o || !o.holeRef || o.holeRef.kind !== 'op') return;
@@ -620,6 +615,13 @@
       else if(o.holeRef.index === j) o.holeRef.index = i;
     });
   }
+  function remapHoleRefsForStockMove(i, j){
+    (state.ops || []).forEach(o => {
+      if(!o || !o.holeRef || o.holeRef.kind !== 'stock') return;
+      if(o.holeRef.index === i) o.holeRef.index = j;
+      else if(o.holeRef.index === j) o.holeRef.index = i;
+    });
+  }
   function remapHoleRefsForStockDelete(delIdx){
     (state.ops || []).forEach(o => {
       if(!o || !o.holeRef || o.holeRef.kind !== 'stock') return;
@@ -627,7 +629,6 @@
       else if(o.holeRef.index > delIdx) o.holeRef.index--;
     });
   }
-
   /* Список отверстий-источников: готовые отверстия заготовки + подходящие предыдущие операции. */
   function availableHoleSources(opType, forOpIndex){
     const list = [];
@@ -655,7 +656,6 @@
     });
     return list;
   }
-
   function holeRefSelectHTML(op, i){
     const list = availableHoleSources(op.type, i);
     const cur = op.holeRef ? `${op.holeRef.kind}:${op.holeRef.index}` : '';

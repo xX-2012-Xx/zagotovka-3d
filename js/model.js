@@ -169,7 +169,6 @@
     return out;
   }
   /* ---------- своя библиотека инструмента ---------- */
-
   function normalizeTools(arr){
     const out = [];
     const used = new Set();
@@ -215,7 +214,6 @@
     });
     return out;
   }
-
   /* Явные номера T (1…TOOL_TNO_MAX) по ключу инструмента; остальные получают свободные по порядку. */
   function normalizeToolTno(raw){    const out = {};
     if(!raw || typeof raw !== 'object') return out;
@@ -228,7 +226,6 @@
     });
     return out;
   }
-
   /* Ячейки магазина: массив из MAG_SLOTS элементов — ключ инструмента или null.
      Один инструмент занимает одну ячейку; номер T и ячейка независимы. */
   function validMagazineKey(key, ownIds){
@@ -453,6 +450,7 @@
       through: false
     };
     if(kind === 'cut') out.through = !!e.through;
+    if(e.disabled) out.disabled = true;
     if(shape === 'cyl'){
       out.d = lim(e.d, 16, 0.1, MAX_COORD);
     } else if(shape === 'prism'){
@@ -882,8 +880,8 @@
     if(!g) return null;
     const els = s && s.stock && Array.isArray(s.stock.elements) ? s.stock.elements : [];
     g.elements = els;
-    g.bosses = els.filter(e => e.kind === 'boss');
-    g.cuts = els.filter(e => e.kind === 'cut');
+    g.bosses = els.filter(e => e.kind === 'boss' && !e.disabled);
+    g.cuts = els.filter(e => e.kind === 'cut' && !e.disabled);
     let top = g.z1;
     g.bosses.forEach(e => { if(e.depth > 0) top = Math.max(top, g.z1 + e.depth); });
     g.zMax = top;
@@ -1303,6 +1301,7 @@
 
     /* --- элементы заготовки: выступы (boss) и вырезы (cut) --- */
     elements.forEach((el, ei) => {
+      if(el.disabled) return;
       const add = msg => { elementIssues[ei].push(msg); };
       if(g.shape === 'revolve') add('элементы заготовки недоступны для тела вращения (верх не плоский)');
       if(!(el.depth > 0)) add('глубина должна быть больше 0');
@@ -1329,14 +1328,14 @@
         }
       });
       for(let k = 0; k < ei; k++){
-        if(elementsOverlap(el, elements[k])) add(`пересекается с элементом ${elementLabel(elements, k)}`);
+        if(!elements[k].disabled && elementsOverlap(el, elements[k])) add(`пересекается с элементом ${elementLabel(elements, k)}`);
       }
       elementIssues[ei].forEach(msg => warnings.push(`Элемент заготовки ${elementLabel(elements, ei)}: ${msg}`));
     });
 
     const addBossIssues = (add, fp) => {
       elements.forEach((el, ei) => {
-        if(el.kind !== 'boss') return;
+        if(el.kind !== 'boss' || el.disabled) return;
         if(polygonsOverlap(fp, elementFootprint(el, 24))){
           add(`задевает выступ заготовки ${elementLabel(elements, ei)} — уберите выступ или перенесите операцию`);
         }
@@ -1573,6 +1572,7 @@
       out.push('');
       out.push('Элементы заготовки (выступы и вырезы):');
       elements.forEach((el, i) => {
+        if(el.disabled) return;
         const dims = el.shape === 'prism' ? `${el.points.length} точек (контур)` : el.shape === 'cyl'
           ? `Ø${fmt(el.d)}`
           : `${fmt(el.w)}×${fmt(el.h)}${el.r > 0 ? ` R${fmt(el.r)}` : ''}`;
