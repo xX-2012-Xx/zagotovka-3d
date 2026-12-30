@@ -371,6 +371,24 @@
     punchCut(ctx, () => { polygonPath(ctx, M.circlePoints(hole.x, hole.y, r, 36).map(p => P({ x: p.x, y: p.y, z }))); }, through, redraw);
   }
 
+  function cavityWalls(ctx, top, bot, cTop, cBot){
+    const n = Math.min(top.length, bot.length);
+    if(n < 2) return;
+    const ys = top.concat(bot).map(p => p.y);
+    const y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const gr = ctx.createLinearGradient(0, y0, 0, y1);
+    gr.addColorStop(0, cTop); gr.addColorStop(1, cBot);
+    ctx.save();
+    polygonPath(ctx, top); ctx.clip();
+    ctx.fillStyle = gr;
+    for(let k = 0; k < n; k++){
+      const q = (k + 1) % n;
+      polygonPath(ctx, [top[k], top[q], bot[q], bot[k]]);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawHole3D(ctx, P, g, hole, color, fill, label, topZ){
     const secs = holeSections(hole, g, topZ);
     if(!secs.length) return;
@@ -379,6 +397,7 @@
       const r = Math.max(0.01, sec.d / 2);
       const top = M.circlePoints(hole.x, hole.y, r, 36).map(p => P({ x: p.x, y: p.y, z: sec.zTop }));
       const bot = M.circlePoints(hole.x, hole.y, r, 36).map(p => P({ x: p.x, y: p.y, z: sec.zBot }));
+      cavityWalls(ctx, top, bot, 'rgba(22,62,110,.82)', 'rgba(6,20,44,.94)');
       ctx.strokeStyle = `rgba(${fill},.36)`;
       ctx.lineWidth = 1;
       for(let k = 0; k < 4; k++){
@@ -459,6 +478,7 @@
       const top = per.map(p => P({ x: p.x, y: p.y, z: zTop }));
       const bot = per.map(p => P({ x: p.x, y: p.y, z: zBot }));
       punchCut(ctx, () => polygonPath(ctx, top), !!el.through, redraw, () => { stockTopPath(ctx, (x, y, z) => P({ x, y, z }), g, zTop); });
+      cavityWalls(ctx, top, bot, 'rgba(22,62,110,.82)', 'rgba(6,20,44,.94)');
       ctx.save();
       ctx.setLineDash([5, 4]);
       ctx.strokeStyle = col;
@@ -769,6 +789,7 @@
         polygonPath(ctx, bot);
         ctx.fillStyle = 'rgba(8,28,56,.35)';
         ctx.fill();
+        cavityWalls(ctx, top, bot, 'rgba(22,62,110,.82)', 'rgba(6,20,44,.94)');
         ctx.strokeStyle = col;
         ctx.lineWidth = 1.7;
         ctx.stroke();
@@ -803,6 +824,9 @@
         const z = zBotOp;
         const slotR = Math.max(0.5, (M.toolFor(op, state.tools).d || 10) / 2);
         punchCut(ctx, () => polygonPath(ctx, [P({ x: g.x0, y: op.y - slotR, z: zTop }), P({ x: g.x1, y: op.y - slotR, z: zTop }), P({ x: g.x1, y: op.y + slotR, z: zTop }), P({ x: g.x0, y: op.y + slotR, z: zTop })]), false, redrawBase, () => { stockTopPath(ctx, (x, y, z) => P({ x, y, z }), g, zTop); });
+        const sTop = [P({ x: g.x0, y: op.y - slotR, z: zTop }), P({ x: g.x1, y: op.y - slotR, z: zTop }), P({ x: g.x1, y: op.y + slotR, z: zTop }), P({ x: g.x0, y: op.y + slotR, z: zTop })];
+        const sBot = [P({ x: g.x0, y: op.y - slotR, z: z }), P({ x: g.x1, y: op.y - slotR, z: z }), P({ x: g.x1, y: op.y + slotR, z: z }), P({ x: g.x0, y: op.y + slotR, z: z })];
+        cavityWalls(ctx, sTop, sBot, 'rgba(22,62,110,.82)', 'rgba(6,20,44,.94)');
         const a1 = P({ x: g.x0, y: op.y, z: zTop }), b1 = P({ x: g.x1, y: op.y, z: zTop });
         const a2 = P({ x: g.x0, y: op.y, z }), b2 = P({ x: g.x1, y: op.y, z });
         ctx.strokeStyle = col;
