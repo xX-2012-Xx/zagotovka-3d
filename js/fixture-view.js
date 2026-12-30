@@ -111,7 +111,7 @@
 
     /* заготовка: повёрнутая призма/цилиндр */
     prismFaces(faces, stockBasePoints(g), g.z0, g.z1, type === 'vise' ? rotPt : null,
-      { top: 'rgba(56,189,248,.72)', side: 'rgba(2,132,199,.58)', stroke: '#bae6fd', line: 1.8, alpha: 0.97 });
+      { top: 'rgba(56,189,248,.80)', side: 'rgba(2,132,199,.68)', stroke: '#bae6fd', line: 1.8, alpha: 1 });
 
     /* камера как в основном 3D-виде */
     const az = view.az * Math.PI / 180;

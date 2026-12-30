@@ -258,10 +258,10 @@
   function drawStockFaces(ctx, per2d, g, P){
     const top = per2d.map(p => P({ x: p.x, y: p.y, z: g.z1 }));
     const bot = per2d.map(p => P({ x: p.x, y: p.y, z: g.z0 }));
-    const faces = [{ pts: top, alpha: 0.28 }, { pts: bot, alpha: 0.10 }];
+    const faces = [{ pts: top, alpha: 0.50 }, { pts: bot, alpha: 0.37 }];
     for(let i = 0; i < per2d.length; i++){
       const j = (i + 1) % per2d.length;
-      faces.push({ pts: [bot[i], bot[j], top[j], top[i]], alpha: 0.17 });
+      faces.push({ pts: [bot[i], bot[j], top[j], top[i]], alpha: 0.42 });
     }
     faces.forEach(f => { f.depth = f.pts.reduce((a, p) => a + p.d, 0) / f.pts.length; });
     faces.sort((a, b) => a.depth - b.depth);
@@ -633,7 +633,7 @@
       faces.sort((a, b) => a.depth - b.depth);
       faces.forEach(f => {
         polygonPath(ctx, f.pts);
-        ctx.fillStyle = `rgba(${COL.stockFill},.22)`;
+        ctx.fillStyle = `rgba(${COL.stockFill},.45)`;
         ctx.fill();
         ctx.strokeStyle = 'rgba(147,197,253,.25)';
         ctx.lineWidth = 0.7;
@@ -644,12 +644,12 @@
       const top = M.circlePoints(g.cx, g.cy, g.R, 56).map(p => P({ x: p.x, y: p.y, z: gD.z1 }));
       const bot = M.circlePoints(g.cx, g.cy, g.R, 56).map(p => P({ x: p.x, y: p.y, z: g.z0 }));
       polygonPath(ctx, bot);
-      ctx.fillStyle = `rgba(${COL.stockFill},.12)`;
+      ctx.fillStyle = `rgba(${COL.stockFill},.38)`;
       ctx.fill();
       ctx.strokeStyle = 'rgba(147,197,253,.62)';
       ctx.lineWidth = 1.3;
       ctx.stroke();
-      ctx.strokeStyle = `rgba(${COL.stockFill},.52)`;
+      ctx.strokeStyle = `rgba(${COL.stockFill},.66)`;
       ctx.lineWidth = 1;
       for(let k = 0; k < 24; k++){
         const a = Math.PI * 2 * k / 24;
@@ -659,7 +659,7 @@
         ctx.beginPath(); ctx.moveTo(a1.x, a1.y); ctx.lineTo(b1.x, b1.y); ctx.stroke();
       }
       polygonPath(ctx, top);
-      ctx.fillStyle = `rgba(${COL.stockFill},.30)`;
+      ctx.fillStyle = `rgba(${COL.stockFill},.51)`;
       ctx.fill();
       ctx.strokeStyle = 'rgba(147,197,253,.95)';
       ctx.lineWidth = 1.5;
@@ -992,28 +992,28 @@
     if(g.shape === 'box'){
       const tl = T(g.x0, g.y1), br = T(g.x1, g.y0);
       roundRectPath(ctx, tl.x, tl.y, br.x - tl.x, br.y - tl.y, g.rEff * scale);
-      ctx.fillStyle = 'rgba(125,211,252,.16)';
+      ctx.fillStyle = 'rgba(125,211,252,.41)';
       ctx.fill();
       ctx.strokeStyle = COL.stock;
       ctx.lineWidth = 2;
       ctx.stroke();
     } else if(g.shape === 'hex'){
       polygonPath(ctx, M.hexPoints(g.cx, g.cy, g.S).map(p => T(p.x, p.y)));
-      ctx.fillStyle = 'rgba(125,211,252,.16)';
+      ctx.fillStyle = 'rgba(125,211,252,.41)';
       ctx.fill();
       ctx.strokeStyle = COL.stock;
       ctx.lineWidth = 2;
       ctx.stroke();
     } else if(g.shape === 'prism'){
       polygonPath(ctx, g.points.map(p => T(p.x, p.y)));
-      ctx.fillStyle = 'rgba(125,211,252,.16)';
+      ctx.fillStyle = 'rgba(125,211,252,.41)';
       ctx.fill();
       ctx.strokeStyle = COL.stock;
       ctx.lineWidth = 2;
       ctx.stroke();
     } else if(g.shape === 'revolve'){
       polygonPath(ctx, g.footprint.map(p => T(p.x, p.y)));
-      ctx.fillStyle = 'rgba(125,211,252,.16)';
+      ctx.fillStyle = 'rgba(125,211,252,.41)';
       ctx.fill();
       ctx.strokeStyle = COL.stock;
       ctx.lineWidth = 2;
@@ -1038,7 +1038,7 @@
       const r = g.R * scale;
       ctx.beginPath();
       ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(125,211,252,.16)';
+      ctx.fillStyle = 'rgba(125,211,252,.41)';
       ctx.fill();
       ctx.strokeStyle = COL.stock;
       ctx.lineWidth = 2;
@@ -1319,7 +1319,7 @@
 
   function drawRevolveSilhouette(ctx, g, front, U, V){
     const R = g.Rmax;
-    ctx.fillStyle = 'rgba(125,211,252,.16)';
+    ctx.fillStyle = 'rgba(125,211,252,.41)';
     ctx.strokeStyle = COL.stock;
     ctx.lineWidth = 2;
 
@@ -1469,7 +1469,7 @@
     } else {
       const xL = U(b.uMin), xR = U(b.uMax);
       const yT = V(b.zMax), yB = V(b.zMin);
-      ctx.fillStyle = 'rgba(125,211,252,.16)';
+      ctx.fillStyle = 'rgba(125,211,252,.41)';
       ctx.fillRect(xL, yT, xR - xL, yB - yT);
       ctx.strokeStyle = COL.stock;
       ctx.lineWidth = 2;
