@@ -125,6 +125,7 @@
     function setStep(step){
       activeStep = STEPS.includes(step) ? step : 'stock';
       applyStep();
+      if(opts.onStepChange) opts.onStepChange(activeStep);
     }
     function createFrom(st, quiet){
       const p = { id: makeId(), name: nextName(), updated: Date.now(), state: clone(st) };

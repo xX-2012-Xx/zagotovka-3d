@@ -101,7 +101,7 @@
       machine: {},
       tools: [],
       toolTno: {},
-      magazine: Array(MAG_SLOTS).fill(null),
+      magazine: ['cat:drill-8.5', 'cat:mill-8', ...Array(MAG_SLOTS - 2).fill(null)],
       ops: [
         { type: 'hole', x: 18, y: 18, d: 8.5, depth: 0, through: true, depthMode: 'cyl', toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
         { type: 'hole', x: 82, y: 18, d: 8.5, depth: 0, through: true, depthMode: 'cyl', toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },

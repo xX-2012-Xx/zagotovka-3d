@@ -269,7 +269,7 @@
     }
 
     return {
-      bind, stop: stopReplay, reset: resetReplay, setup: setupReplay,
+      bind, stop: stopReplay, reset: resetReplay, setup: setupReplay, toggle: replayStart,
       sync: syncReplayUI, camView, state: replay
     };
   }

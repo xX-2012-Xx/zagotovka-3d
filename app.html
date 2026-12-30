@@ -331,6 +331,10 @@
           <button class="addbtn" id="addStep" type="button" title="Внутренняя цилиндрическая ступень в существующем отверстии">+ Ступень</button>
         </div>
         <div id="ops"></div>
+        <div class="ops-motion">
+          <button class="mini primary" id="opsPlay" type="button" title="Показать траекторию и движение инструмента по операции">▶ Движение инструмента</button>
+          <span class="tool-meta" id="opsMotion">Траектория и инструмент показываются справа автоматически</span>
+        </div>
         <div class="note">Операции — то, что снимает инструмент. Заготовка и её готовые отверстия сюда не входят.</div>
       </div>
     </section>
@@ -463,6 +467,7 @@
 <script src="js/fixture-view.js"></script>
 <script src="js/fixture-ui.js"></script>
 <script src="js/views.js"></script>
+<script src="js/face-path.js"></script>
 <script src="js/cam.js"></script>
 <script src="js/tool-library.js"></script>
 <script src="js/replay.js"></script>

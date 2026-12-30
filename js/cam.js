@@ -400,47 +400,7 @@
   }
 
   function genFace(res, state, g, fi){
-    const op = res.op, R = res.toolR, f = res.f;
-    const x0 = g.x0, x1 = g.x1, y0 = g.y0, y1 = g.y1;
-    const xStart = x0 - R - MACHINE.xyMargin;
-    const xEnd = x1 + R + MACHINE.xyMargin;
-    const step = Math.max(0.5, 2 * R * (op.stepover || 0.75));
-    const lines = Math.max(1, Math.ceil((y1 - y0 - 1e-6) / step));
-    const ys = [];
-    if(lines === 1) ys.push((y0 + y1) / 2);
-    else for(let i = 0; i < lines; i++) ys.push(y0 + (y1 - y0) * i / (lines - 1));
-
-    const roughDepth = op.finish ? Math.max(0, op.depth - op.finishAllowance) : op.depth;
-    const layers = [];
-    if(roughDepth > 1e-6){
-      const n = layerCount(roughDepth, res.ap, op.passes);
-      const dStep = roughDepth / n;
-      for(let i = 1; i <= n; i++) layers.push({ z: r3(g.z1 - Math.min(op.depth, i * dStep)), finish: false });
-    }
-    if(op.finish) layers.push({ z: r3(g.z1 - op.depth), finish: true });
-
-    const rPlane = r3(g.z1 + MACHINE.rClearance);
-    const fPlunge = Math.max(5, Math.round(f * 0.3));
-    layers.forEach(layer => {
-      mvRapid(res, xStart, ys[0], fi.safeZ);
-      mvRapid(res, xStart, ys[0], rPlane);
-      /* на глубину слоя — только на пониженной подаче, в воздухе за краем заготовки (не G0) */
-      mvCut(res, xStart, ys[0], layer.z, fPlunge, 'plunge');
-      let atStart = true;
-      for(let k = 0; k < ys.length; k++){
-        const y = ys[k];
-        if(atStart) mvCut(res, xEnd, y, layer.z, f);
-        else mvCut(res, xStart, y, layer.z, f);
-        atStart = !atStart;
-        if(k < ys.length - 1){
-          /* перекрытие на подаче: переходим на соседнюю строку у края заготовки */
-          mvCut(res, atStart ? xStart : xEnd, ys[k + 1], layer.z, f);
-        }
-      }
-      mvRapid(res, atStart ? xStart : xEnd, ys[ys.length - 1], fi.safeZ);
-    });
-    res.note = `${layers.length} прох.${op.finish ? ' (+ чистовой)' : ''}, ширина ${M.fmt(step)}`;
-    res.passesUsed = layers.length;
+    window.ZagFacePath.gen(res, state, g, fi, { mvRapid, mvCut, mvArc, r3, MACHINE, layerCount, M });
   }
 
   function genSlot(res, state, g, fi){

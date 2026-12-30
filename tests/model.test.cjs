@@ -309,7 +309,7 @@ t('резьба: метчики, нормализация, проверки', ()
   assert.strictEqual(op.type, 'thread');
   assert.strictEqual(op.toolId, 'tap-m6');
   const tt = M.toolFor(op); assert.strictEqual(tt.kind, 'tap'); assert.strictEqual(tt.d, 6);
-  const st = M.defaultState(); st.ops = [op];
+  const st = M.defaultState(); st.ops = [op]; st.magazine[2] = 'cat:tap-m6';
   const v = M.validate(st);
   assert.deepStrictEqual(v.warnings, []);
   assert(M.summary(st).includes('Резьба: X 70  Y 45  Ø6  глуб. 12'));

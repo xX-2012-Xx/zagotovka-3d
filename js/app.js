@@ -25,7 +25,7 @@
     stockHoles: $('stockHoles'), addStockHole: $('addStockHole'),
     stockElementsBlock: $('stockElementsBlock'), stockElements: $('stockElements'), addBoss: $('addBoss'), addCutout: $('addCutout'),
     wcs: $('wcs'), oxy: $('oxy'), oz: $('oz'),
-    ops: $('ops'), addHole: $('addHole'), addThread: $('addThread'), addPocket: $('addPocket'),
+    ops: $('ops'), opsPlay: $('opsPlay'), opsMotion: $('opsMotion'), addHole: $('addHole'), addThread: $('addThread'), addPocket: $('addPocket'),
     addFace: $('addFace'), addSlot: $('addSlot'), addChamferOuter: $('addChamferOuter'), addChamferHole: $('addChamferHole'), addStep: $('addStep'),
     summary: $('summary'), warn: $('warn'), copy: $('copy'),
     exportStep: $('exportStep'),
@@ -102,7 +102,8 @@
 
   const projects = window.ZagProjects.create({
     getState: () => state,
-    applyState: next => applyState(next)
+    applyState: next => applyState(next),
+    onStepChange: step => { if(state && step === 'machining') refresh(); }
   });
   const fixtureUi = window.ZagFixtureUI.create({
     getState: () => state,
@@ -131,19 +132,69 @@
 
   /* ---------- подписи и поля ---------- */
 
-  function toolOptions(type, selectedId){
+  /* ---------- инструменты из магазина станка ---------- */
+  function magArray(){
+    if(!Array.isArray(state.magazine)) state.magazine = Array(M.MAG_SLOTS).fill(null);
+    while(state.magazine.length < M.MAG_SLOTS) state.magazine.push(null);
+    if(state.magazine.length > M.MAG_SLOTS) state.magazine.length = M.MAG_SLOTS;
+    return state.magazine;
+  }
+  function magFreeSlot(){
+    const mag = magArray();
+    for(let i = mag.length - 1; i >= 0; i--) if(!mag[i]) return i;
+    return -1;
+  }
+  function magEnsureKey(key){
+    if(!key) return -1;
+    const mag = magArray();
+    let idx = mag.indexOf(key);
+    if(idx >= 0) return idx;
+    idx = magFreeSlot();
+    if(idx < 0) return -1;
+    mag[idx] = key;
+    return idx;
+  }
+  function magToolList(type){
     const kinds = T.kindsFor(type);
-    const cat = T.listFor(type).map(t => {
-      const note = T.sourceLabel(t);
-      return `<option value="${t.id}"${t.id === selectedId ? ' selected' : ''}>${esc(t.name)}${t.code ? ' · ' + esc(t.code) : ''}${note ? ' · ' + esc(note) : ''}</option>`;
-    }).join('');
-    const own = (state.tools || []).filter(t => kinds.includes(t.kind)).map(t =>
-      `<option value="${t.id}"${t.id === selectedId ? ' selected' : ''}>${esc(t.name)} · ${esc(T.describeTool(t))}</option>`
-    ).join('');
-    let html = `<optgroup label="Каталог VMC1160">${cat}</optgroup>`;
-    if(own) html += `<optgroup label="Мои инструменты">${own}</optgroup>`;
-    html += `<option value="custom"${selectedId === 'custom' ? ' selected' : ''}>Свой инструмент по диаметру…</option>`;
-    return html;
+    const p = M.toolPlan(state);
+    const out = [];
+    magArray().forEach((key, idx) => {
+      if(!key) return;
+      const info = M.toolByKey(state, key, p);
+      if(info && kinds.includes(info.kind)) out.push({ slot: idx + 1, key, info, entry: p.map.get(key) || null });
+    });
+    return out;
+  }
+  function magApplyKey(op, key){
+    const info = M.toolByKey(state, key);
+    if(!info) return false;
+    if(info.id === 'custom'){ op.toolId = 'custom'; op.toolD = info.d; }
+    else { op.toolId = info.id; if(op.type === 'hole' || op.type === 'thread') op.toolD = info.d; }
+    return true;
+  }
+  function ensureOpToolInMagazine(op){
+    if(!op) return false;
+    const t = M.toolFor(op, state.tools);
+    return magEnsureKey(t.key) >= 0;
+  }
+  function toolOptions(type, op){
+    const selectedId = op.toolId;
+    const list = magToolList(type);
+    const pieces = [];
+    let matched = false;
+    list.forEach(({ slot, key, info, entry }) => {
+      const isSel = info.id === selectedId && (info.id !== 'custom' || Math.abs(info.d - (Number(op.toolD) || 0)) < 0.02);
+      if(isSel) matched = true;
+      const tn = entry ? 'T' + entry.tno + ' · ' : '';
+      pieces.push(`<option value="${esc(info.id === 'custom' ? 'custom' : info.id)}" data-magkey="${esc(key)}"${isSel ? ' selected' : ''}>Ячейка ${slot} · ${tn}${esc(info.name)}${info.code ? ' · ' + esc(info.code) : ''}</option>`);
+    });
+    if(!list.length) pieces.push('<option value="" disabled>В магазине нет подходящего инструмента</option>');
+    if(!matched && selectedId){
+      const t = M.toolFor(op, state.tools);
+      pieces.push(`<option value="${esc(selectedId)}" data-magkey="" selected>⚠ не в магазине: ${esc(t.name)} — добавьте в «Магазин станка»</option>`);
+    }
+    pieces.push(`<option value="custom"${selectedId === 'custom' && !matched ? ' selected' : ''}>Свой инструмент по диаметру…</option>`);
+    return pieces.join('');
   }
 
   function fillOriginOptions(){
@@ -649,7 +700,7 @@
   function toolRowHTML(type, label, op, i){
     return `
       <div class="toolrow">
-        <div class="fld"><label>${label}</label><select data-k="toolId" aria-label="${label} для операции ${i + 1}">${toolOptions(type, op.toolId)}</select></div>
+        <div class="fld"><label>${label}</label><select data-k="toolId" aria-label="${label} для операции ${i + 1}">${toolOptions(type, op)}</select></div>
         ${op.toolId === 'custom' ? `<div class="fld tool-custom"><label>Ø инстр.</label><input data-k="toolD" type="number" min="0.1" step="0.5" value="${op.toolD}" aria-label="Диаметр своего инструмента для операции ${i + 1}"></div>` : ''}
       </div>
       <div class="tool-meta"></div>`;
@@ -678,7 +729,7 @@
     if(!state.ops.length){
       const d = document.createElement('div');
       d.className = 'note';
-      d.textContent = 'Операций пока нет. Добавьте операцию кнопками выше — инструмент выбирается из набора VMC1160 или задаётся свой.';
+      d.textContent = 'Операций пока нет. Добавьте операцию кнопками выше — инструмент выбирается из магазина станка (24 ячейки).';
       els.ops.appendChild(d);
       return;
     }
@@ -835,16 +886,23 @@
             return;
           } else if(k === 'toolId'){
             const prevId = op.toolId;
-            op.toolId = inp.value;
-            if(op.toolId === 'custom'){
-              if(op.type === 'hole' || op.type === 'thread'){
-                op.toolD = op.d;
-              } else {
-                const prevOwn = (state.tools || []).find(t => t.id === prevId);
-                const prev = T.byId[prevId] || prevOwn;
-                op.toolD = prev ? prev.d : (op.type === 'face' ? 63 : op.type === 'step' ? 6 : 10);
+            const opt = inp.selectedOptions && inp.selectedOptions[0];
+            const mkey = opt && opt.dataset ? opt.dataset.magkey : '';
+            if(mkey && M.toolByKey(state, mkey)){
+              magApplyKey(op, mkey);
+            } else {
+              op.toolId = inp.value;
+              if(op.toolId === 'custom'){
+                if(op.type === 'hole' || op.type === 'thread'){
+                  op.toolD = op.d;
+                } else {
+                  const prevOwn = (state.tools || []).find(t => t.id === prevId);
+                  const prev = T.byId[prevId] || prevOwn;
+                  op.toolD = prev ? prev.d : (op.type === 'face' ? 63 : op.type === 'step' ? 6 : 10);
+                }
               }
             }
+            ensureOpToolInMagazine(op);
             renderOps();
             refresh();
             const newCard = els.ops.querySelectorAll('.op-card')[i];
@@ -862,6 +920,7 @@
                   op.toolD = op[k];
                   const tInp = card.querySelector('[data-k="toolD"]');
                   if(tInp) tInp.value = op[k];
+                  ensureOpToolInMagazine(op);
                 }
               }
             }
@@ -927,14 +986,14 @@
     els.toolsSum.textContent = p.list.length
       ? `${p.list.length} в программе${own.length ? ' · своих ' + own.length : ''}`
       : (own.length ? 'своих: ' + own.length : 'не назначены');
-    els.toolsEmpty.textContent = 'Свои инструменты сохраняются вместе с проектом (JSON и браузер). Номер T в программе можно задать вручную (1–24, магазин станка) — по умолчанию он назначается по порядку.';
+    els.toolsEmpty.textContent = 'Инструменты для операций берутся из магазина станка (24 ячейки ATC). Свои инструменты создаются и правятся на странице «Магазин станка» и сохраняются вместе с проектом. Номер T в программе можно задать вручную (1–24) — по умолчанию он назначается по порядку.';
     const magSet = new Set(Array.isArray(state.magazine) ? state.magazine.filter(Boolean) : []);
     const magOcc = magSet.size;
     const placed = p.list.filter(t => magSet.has(t.key)).length;
     if(els.toolsMagSum){
       els.toolsMagSum.textContent = magOcc
-        ? `Магазин: ${magOcc}/${M.MAG_SLOTS} ячеек · в программе размещено ${placed}/${p.list.length}${placed < p.list.length ? ' · есть неразмещённые — откройте «Каталог и магазин»' : ''}`
-        : (p.list.length ? 'Магазин пуст — назначьте ячейки на странице «Каталог и магазин»' : 'Магазин пуст');
+        ? `Магазин: ${magOcc}/${M.MAG_SLOTS} ячеек · в программе размещено ${placed}/${p.list.length}${placed < p.list.length ? ' · есть неразмещённые — откройте «Магазин станка»' : ''}`
+        : (p.list.length ? 'Магазин пуст — добавьте инструменты на странице «Магазин станка»' : 'Магазин пуст');
     }
 
     /* инструменты, используемые в программе */
@@ -949,14 +1008,16 @@
         const row = document.createElement('div');
         row.className = 'tool-row';
         row.dataset.tkey = t.key;
-        const tag = t.library ? 'свой' : (t.custom ? 'по диаметру' : 'каталог');
+        const tag = t.library ? 'свой' : (t.custom ? 'по диаметру' : 'магазин');
+        const magIdx = magArray().indexOf(t.key);
+        const magNote = magIdx >= 0 ? 'ячейка ' + (magIdx + 1) : 'не в магазине';
         const tSrc = (!t.library && !t.custom) ? T.sourceLabel(t) : '';
         row.innerHTML = `
           <input class="tno-input tool-t" data-tno="${esc(t.key)}" type="number" min="1" max="${M.TOOL_TNO_MAX}" step="1" value="${t.tno}" aria-label="Номер T инструмента ${esc(t.name)}" title="${t.manualTno ? 'Номер T задан вручную' : 'Номер T по порядку'} (1–${M.TOOL_TNO_MAX}); пусто — автоматически">
           <span class="tool-ico" title="${esc(T.toolTypeLabel(t))}">${T.toolSvg(t, { size: 34 })}</span>
           <div class="tool-main">
             <div class="tool-name">${esc(t.name)}<span class="tool-tag${t.library ? ' own' : ''}">${tag}</span></div>
-            <div class="tool-meta">${esc(T.describeTool(t))}${t.code ? ' · ' + esc(t.code) : ''} · ${esc(T.toolTypeLabel(t))}${tSrc ? ' · ' + esc(tSrc) : ''}</div>
+            <div class="tool-meta">${esc(T.describeTool(t))}${t.code ? ' · ' + esc(t.code) : ''} · ${esc(T.toolTypeLabel(t))}${tSrc ? ' · ' + esc(tSrc) : ''} · ${esc(magNote)}</div>
             <div class="tool-use">${t.ops.map(i => 'оп. ' + (i + 1)).join(', ')} · H${t.tno} / D${t.tno}${t.manualTno ? ' · T вручную' : ''}</div>
             <div class="tool-path-stats">${esc(toolStatsText(t.key))}</div>
             ${t.library ? '' : `<div class="tool-row-actions"><button class="mini tool-own-btn" type="button" data-toown title="Скопировать в «Мои инструменты» и привязать эти операции — потом можно менять параметры и тип">Сделать своим</button></div>`}
@@ -1071,6 +1132,13 @@
     return `Инструмент${entry ? ' T' + entry.tno : ''}: ${parts.join(' · ')}` + (op.toolId === 'custom' ? ' (по диаметру)' : '');
   }
 
+  function computeCamPreview(){
+    if(!state.stock) return null;
+    camResult = ZC.generate(state, state.post || 'fanuc-0i-mf');
+    if(camResult) replayCtl.setup();
+    return camResult;
+  }
+
   function invalidateCam(){
     replayCtl.reset();
     camResult = null;
@@ -1152,6 +1220,7 @@
 
   function drawAll(){
     updateResultNote();
+    if(els.opsPlay) els.opsPlay.textContent = replayCtl.state.playing ? '⏸ Пауза (движение)' : '▶ Движение инструмента';
     const has = !!state.stock;
 
     if(sketch.active){
@@ -1256,6 +1325,7 @@
       els.warn.textContent = '';
       els.warn.classList.add('hidden');
       els.tip.style.display = 'none';
+      if(els.opsPlay) els.opsPlay.disabled = true;
       renderFixture();
       drawAll();
       saveLocal();
@@ -1278,6 +1348,8 @@
         if(a.ref !== b.ref) linkedStructure = true;
       }
     });
+    /* все инструменты операций должны быть в магазине станка; недостающие ставим в свободные ячейки */
+    state.ops.forEach(op => ensureOpToolInMagazine(op));
     plan = M.toolPlan(state);
     validation = M.validate(state);
     if(linkedStructure) renderOps();
@@ -1349,6 +1421,11 @@
     }
     els.tip.style.display = 'none';
 
+    if(projects.getStep() === 'machining' && state.ops.length){
+      computeCamPreview();
+      updateOpStatuses();
+    }
+    if(els.opsPlay) els.opsPlay.disabled = !state.ops.length;
     renderFixture();
     drawAll();
     saveLocal();
@@ -2038,6 +2115,7 @@
       type: 'hole', x: c.x, y: c.y, d: 8.5, depth: 5, through: true,
       toolId: 'drill-8.5', toolD: 8.5
     });
+    ensureOpToolInMagazine(state.ops[state.ops.length - 1]);
     hover = null;
     renderOps();
     refresh();
@@ -2052,6 +2130,7 @@
       type: 'thread', x: c.x, y: c.y, d: 6, depth: 5, through: true,
       toolId: 'tap-m6', toolD: 6
     });
+    ensureOpToolInMagazine(state.ops[state.ops.length - 1]);
     hover = null;
     renderOps();
     refresh();
@@ -2068,6 +2147,7 @@
       type: 'pocket', x: c.x, y: c.y, w, h, r: Math.min(5, w / 2, h / 2),
       depth: 4, toolId: 'mill-10', toolD: 10
     });
+    ensureOpToolInMagazine(state.ops[state.ops.length - 1]);
     hover = null;
     renderOps();
     refresh();
@@ -2076,7 +2156,9 @@
   });
 
   function pushOp(op){
-    state.ops.push(Object.assign({ s: null, f: null, ap: null, passes: null }, op));
+    const item = Object.assign({ s: null, f: null, ap: null, passes: null }, op);
+    state.ops.push(item);
+    ensureOpToolInMagazine(item);
     hover = null;
     renderOps();
     refresh();
@@ -2858,6 +2940,16 @@
   });
   if(els.showResult) els.showResult.addEventListener('change', () => {
     updateResultNote();
+    drawAll();
+  });
+
+  if(els.opsPlay) els.opsPlay.addEventListener('click', () => {
+    if(!state.stock || !state.ops.length) return;
+    if(!camResult || !replayCtl.state.list.length){
+      computeCamPreview();
+      updateOpStatuses();
+    }
+    replayCtl.toggle();
     drawAll();
   });
 

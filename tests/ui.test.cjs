@@ -113,6 +113,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const card = document.querySelectorAll('#ops .op-card')[${i}];
     const el = card.querySelector('[data-k="${k}"]');
     if(!el) return 'NO_EL';
+    if(${JSON.stringify(k)} === 'toolId' && ![...el.options].some(o => o.value === ${JSON.stringify(String(value))})){
+      const o = document.createElement('option'); o.value = ${JSON.stringify(String(value))}; o.dataset.magkey = ''; el.appendChild(o);
+    }
     if(el.type === 'checkbox'){ el.checked = ${value ? 'true' : 'false'}; el.dispatchEvent(new Event('change', { bubbles:true })); }
     else if(el.tagName === 'SELECT'){ el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event('change', { bubbles:true })); }
     else { el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event('input', { bubbles:true })); }
@@ -182,6 +185,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     }
     return false;
   };
+  const clearMag = () => evaluate(`(() => { const k = 'zagotovka3d-v4'; const s = JSON.parse(localStorage.getItem(k)); s.magazine = Array(24).fill(null); localStorage.setItem(k, JSON.stringify(s)); })()`);
   const gotoApp = async () => { await send('Page.navigate', { url: appUrl }); await waitReady('#ops'); await sleep(400); await enterProject(); };
   const gotoTools = async () => { await send('Page.navigate', { url: toolsUrl }); await waitReady('#magDrum'); await sleep(400); };
   /* мини-окно магазина: добавить новый инструмент в выбранную пустую ячейку / изменить параметры занятой */
@@ -796,8 +800,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert(code.includes('G1 X136.500'), 'торцевание: проход на всю ширину');
     assert(code.includes('G0 X-10.000 Y30.000'), 'паз: заход слева от заготовки');
     assert(code.includes('G1 X110.000'), 'паз: проход слева направо');
-    /* на бруске наружная фаска идёт по контуру, дуги R10 — только у фаски отверстия Ø20 */
+    /* на бруске наружная фаска идёт по контуру; дуги: торцевание (развороты) + фаска отверстия Ø20 */
     assert.strictEqual((code.match(/^G2 X.* R\d+\.\d{3}/gm) || []).length, 2, 'две дуги фаски отверстия');
+    assert((code.match(/^G3 X.* R\d+\.\d{3}/gm) || []).length >= 1, 'дуга G3 разворота торцевания');
     assert(code.includes('R10.000'));
     assert.strictEqual((code.match(/^T\d+ M6$/gm) || []).length, 2, 'торцевая T1 + концевая T2');
     /* превью траектории отрисовано */
@@ -988,6 +993,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.getElementById("openToolWindow").getAttribute("href")'), 'tools.html');
     assert.strictEqual(await evaluate('document.getElementById("toolOverlay") === null'), true);
 
+    await clearMag();
     await gotoTools();
     assert((await text('#toolsSummary')).includes('В программе: 2'));
     assert.strictEqual(await evaluate('document.querySelector(".site-nav a.active").textContent'), 'Магазин станка');
@@ -1060,6 +1066,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#addPocket');
     await opSet(0, 'x', '25'); await opSet(0, 'y', '42');
     await opSet(0, 'w', '30'); await opSet(0, 'h', '16'); await opSet(0, 'r', '6');
+    await clearMag();
     await gotoTools();
     await addMagTool('mill', 'mill-end-solid', { name: 'Фреза Ø12 R1', d: 12, rc: 1, flutes: 3, stickout: 70, holderD: 40, holderLen: 45 });
     assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).magazine[0]'), 'lib:u1');
@@ -1451,6 +1458,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#addPocket');
     await opSet(0, 'x', '25'); await opSet(0, 'y', '42');
     await opSet(0, 'w', '30'); await opSet(0, 'h', '16'); await opSet(0, 'r', '6');
+    await clearMag();
     await gotoTools();
     await addMagTool('mill', 'mill-end-solid', { name: 'Фреза Ø10 своя', d: 10, rc: 1 });
     await gotoApp();
@@ -1720,6 +1728,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   await test('магазин 24 ячейки: мини-окно тип → подтип → параметры, геометрия, поворот, правка, перестановка', async () => {
     await click('#preset'); await click('#clear'); await sleep(120);
+    await clearMag();
     /* «Магазин станка» — полноценная страница tools.html; ссылка есть в карточке «Инструменты» и в шапке */
     assert.strictEqual(await evaluate('document.querySelector(".site-nav a[href=\\"tools.html\\"]") !== null'), true);
     assert.strictEqual(await evaluate('document.getElementById("openToolWindow").getAttribute("href")'), 'tools.html');
@@ -2198,6 +2207,32 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert((await text('#projectList')).includes('заготовка есть'));
     await enterProject();
     assert.strictEqual(await hidden('#projectStart'), true);
+    await click('#preset');
+  });
+
+  await test('обработка: инструменты из магазина, траектория и движение инструмента', async () => {
+    await click('#preset'); await click('#clear'); await sleep(100);
+    await click('#addFace'); await sleep(120);
+    const optInfo = await evaluate(`(() => {
+      const sel = document.querySelector('#ops .op-card select[data-k="toolId"]');
+      return { texts: [...sel.options].map(o => o.textContent), groups: [...sel.querySelectorAll('optgroup')].map(g => g.label) };
+    })()`);
+    assert(optInfo.texts.some(t => t.includes('Ячейка')), 'в списке инструментов должны быть ячейки магазина: ' + optInfo.texts.join(' | '));
+    assert(optInfo.texts.some(t => t.includes('Ø63')), optInfo.texts.join(' | '));
+    assert(!optInfo.groups.some(g => g.includes('Каталог VMC1160') || g.includes('Мои инструменты')), 'старой библиотеки в списке быть не должно: ' + optInfo.groups.join(' | '));
+    await click('#projectSteps button[data-step="machining"]'); await sleep(220);
+    assert.strictEqual(await evaluate('document.getElementById("cardOps").classList.contains("step-off")'), false);
+    assert.strictEqual(await evaluate('document.getElementById("opsPlay").disabled'), false);
+    assert((await text('#cardOps')).includes('Траектория: ходов'), 'траектория должна считаться в шаге «Обработка»: ' + await text('#cardOps').then(t => t.slice(-300)));
+    assert((await canvasInk('c3d')) > 20, 'в 3D должны быть видны траектория и инструмент');
+    await click('#opsPlay'); await sleep(120);
+    assert((await text('#opsPlay')).includes('Пауза'), 'кнопка должна запускать движение инструмента: ' + await text('#opsPlay'));
+    await click('#opsPlay'); await sleep(60);
+    assert((await text('#opsPlay')).includes('Движение'), 'повторный клик останавливает движение: ' + await text('#opsPlay'));
+    await click('#projectSteps button[data-step="program"]');
+    await click('#camGenerate'); await sleep(150);
+    const code = await text('#gcodePreview');
+    assert((code.match(/^G3 X.* R\d+\.\d{3}/gm) || []).length >= 1, 'торцевание должно содержать дугу разворота G3: ' + code.split('\n').filter(l => /^G[23]/.test(l)).join(' | '));
     await click('#preset');
   });
 

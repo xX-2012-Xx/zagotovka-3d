@@ -15,6 +15,7 @@ function load(file){
 load('tools.js');
 load('model.js');
 load('fixture.js');
+load('face-path.js');
 load('cam.js');
 const M = window.ZagModel;
 const T = window.ZagTools;

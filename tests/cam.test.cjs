@@ -11,6 +11,7 @@ function load(file){
 load('tools.js');
 load('model.js');
 load('fixture.js');
+load('face-path.js');
 load('cam.js');
 const M = window.ZagModel;
 const C = window.ZagCam;
@@ -180,15 +181,20 @@ t('face: зигзаг с подачей, чистовой проход, числ
   const fPlunge = Math.max(5, Math.round(r.results[0].f * 0.3));
   assert.strictEqual(plunges.length, 2, 'по одному врезанию на слой');
   assert.deepStrictEqual(plunges.map(m => m.z), [-1.6, -2]);
+  assert.deepStrictEqual(plunges.map(m => [m.x, m.y]), [[-36.5, 0], [-36.5, 60]], 'второй слой начинается в точке окончания первого — без перебежки по XY');
   plunges.forEach(m => {
-    assert.strictEqual(m.x, -36.5);
-    assert.strictEqual(m.y, 0);
     assert.strictEqual(m.f, fPlunge);
   });
   assert(!mv.some(m => m.m === 'rapid' && m.z < 2 - 1e-6), 'G0 не опускается ниже R-плоскости');
   const downs = mv.filter(m => m.m === 'rapid' && m.z < 5);
   assert.strictEqual(downs.length, 2);
-  downs.forEach(m => { assert.strictEqual(m.z, 2); assert.strictEqual(m.x, -36.5); });
+  assert.deepStrictEqual(downs.map(m => [m.z, m.x]), [[2, -36.5], [2, -36.5]]);
+  /* развороты между проходами — дуги у края, а не прямые ступеньки */
+  const arcs = mv.filter(m => m.m === 'arc');
+  assert.strictEqual(arcs.length, 2, 'по дуге на разворот каждого слоя');
+  assert(arcs.every(m => Math.abs(m.x - 136.5) < 1e-6 && m.r === 30));
+  assert(arcs.some(m => m.dir === 'G3') && arcs.some(m => m.dir === 'G2'));
+  assert(arcs.every(m => m.z === -1.6 || m.z === -2));
   const firstRow = horiz.find(m => m.y === 0 && m.x === 136.5);
   assert(firstRow && firstRow.z === -1.6 && firstRow.f === r.results[0].f, 'первый чистовой рез от края к краю');
   /* горизонтальные строки на полную ширину */
@@ -1047,7 +1053,7 @@ t('шапка УП: имя программы, переходы и инстру�
   assert(lines.includes('G21 G17 G40 G49 G80 G90 G94'));
 
   /* без магазина — без /S, но сводка и мин. Z на месте */
-  const s2 = M.defaultState(); s2.programName = 'Test'; s2.programNo = 1;
+  const s2 = M.defaultState(); s2.programName = 'Test'; s2.programNo = 1; s2.magazine = Array(24).fill(null);
   const r2 = C.generate(s2);
   const head2 = r2.code.split('\n').slice(0, 10);
   assert(head2.includes('O0001 (TEST)'), head2.join(' | '));
