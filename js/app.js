@@ -687,6 +687,7 @@
             <div class="fld"><label>Глуб.</label><input data-k="depth" type="number" min="0" step="0.5" value="${op.depth}" aria-label="${isThread ? 'Глубина резьбы' : 'Глубина отверстия'} ${i + 1}"${op.through ? ' disabled' : ''}></div>
           </div>
           <label class="chk"><input type="checkbox" data-k="through"${op.through ? ' checked' : ''}> Сквозное</label>
+          ${!isThread ? `<div class="fld" style="margin-top:6px;max-width:340px"><label>Глубина глухого отверстия</label><select data-k="depthMode" aria-label="Способ задания глубины отверстия ${i + 1}"${op.through ? ' disabled' : ''}><option value="cyl"${op.depthMode !== 'tip' ? ' selected' : ''}>по низу диаметра (кончик не считаем)</option><option value="tip"${op.depthMode === 'tip' ? ' selected' : ''}>по кончику сверла</option></select></div>` : ''}
           ${toolRowHTML(op.type, toolLabel, op, i)}
           ${tuneHTML(op)}`;
       } else if(op.type === 'pocket'){
@@ -792,6 +793,10 @@
             op.through = inp.checked;
             const dInp = card.querySelector('[data-k="depth"]');
             if(dInp) dInp.disabled = op.through;
+            const dmInp = card.querySelector('[data-k="depthMode"]');
+            if(dmInp) dmInp.disabled = op.through;
+          } else if(k === 'depthMode'){
+            op.depthMode = inp.value === 'tip' ? 'tip' : 'cyl';
           } else if(k === 'finish'){
             op.finish = inp.checked;
             const fa = card.querySelector('[data-k="finishAllowance"]');

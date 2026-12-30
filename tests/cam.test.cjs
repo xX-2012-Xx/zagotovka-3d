@@ -325,7 +325,7 @@ t('резьба: G84 без M29, F = S × шаг; без подготовлен�
   const r = C.generate(s);
   assert.strictEqual(r.ok, false);
   assert(r.errors.some(e => e.includes('отверстие под резьбу Ø6')));
-  s.ops.unshift(M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 5, depth: 12, through: false, toolId: 'drill-5' }));
+  s.ops.unshift(M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 5, depth: 10, through: false, toolId: 'drill-5' }));
   const r2 = C.generate(s);
   assert.strictEqual(r2.ok, true, JSON.stringify(r2.errors));
   const th = r2.results[1];
@@ -572,7 +572,7 @@ t('CAM: свой инструмент в операции — диаметр, T,
   const s2 = boxState(100, 60, 12);
   s2.tools = M.normalizeTools([{ id: 'u1', kind: 'tap', name: 'Метчик M6 спец', d: 6, pitch: 1.25 }]);
   s2.ops = [
-    M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 5, depth: 12, through: false, toolId: 'drill-5' }),
+    M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 5, depth: 10, through: false, toolId: 'drill-5' }),
     M.normalizeOp({ type: 'thread', x: 20, y: 20, d: 6, depth: 8, through: false, toolId: 'u1' }, s2.tools)
   ];
   const r3 = C.generate(s2);
@@ -690,7 +690,7 @@ t('карман: изнутри наружу, по часовой, отвод в
 t('резьба: M29 только при включённом жёстком нарезании (tapRigid)', () => {
   const s = boxState(100, 60, 12);
   s.ops = [
-    M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 5, depth: 12, through: false, toolId: 'drill-5' }),
+    M.normalizeOp({ type: 'hole', x: 20, y: 20, d: 5, depth: 10, through: false, toolId: 'drill-5' }),
     M.normalizeOp({ type: 'thread', x: 20, y: 20, d: 6, depth: 8, through: false, toolId: 'tap-m6' })
   ];
   const off = C.generate(s);
@@ -1142,9 +1142,11 @@ t('снятие материала: торцевание опускает вер
   const r = C.generate(s);
   assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
   assert.strictEqual(r.results[1].topZ, -2);
-  /* отверстие после торцевания: R-плоскость и дно отсчитываются от нового верха Z-2 */
+  /* отверстие после торцевания: R-плоскость и дно отсчитываются от нового верха Z-2;
+     глубина по умолчанию — по низу диаметра, кончик сверла уходит ниже на высоту конуса (118°) */
   assert(Math.abs(r.results[1].cycle.r - 0) < 1e-9, 'R-плоскость: ' + r.results[1].cycle.r);
-  assert(Math.abs(r.results[1].cycle.z - (-7)) < 1e-9, 'дно: ' + r.results[1].cycle.z);
+  const coneH = 4.25 / Math.tan(118 * Math.PI / 360);
+  assert(Math.abs(r.results[1].cycle.z - (-2 - 5 - coneH)) < 1e-3, 'дно: ' + r.results[1].cycle.z);
   /* фаска наружного контура — на новом верхе: Z = -2 - 1 = -3 */
   assert(r.results[2].segments.some(sg => Math.abs(sg.b.z - (-3)) < 1e-9), 'фаска должна быть на Z-3');
   /* паз после торцевания: слои от Z-2 вниз, последний Z-6 */
@@ -1190,6 +1192,115 @@ t('снятие материала: торцевание опускает вер
   const rn2 = C.generate(sn2);
   assert.strictEqual(rn2.ok, false);
   assert(rn2.errors.some(e => e.includes('недостаточно') || e.includes('не найдено')), JSON.stringify(rn2.errors));
+});
+
+t('CAM: длина режущей части ограничивает глубину за проход и глубину кармана', () => {
+  const s = boxState(100, 60, 20);
+  s.tools = M.normalizeTools([{ id: 'u1', kind: 'endmill', subtype: 'mill-end-solid', name: 'Короткая Ø10', d: 10, rc: 0.5, flutes: 4, cutLen: 8, stickout: 40, holderD: 42, holderLen: 50 }]);
+  const pocket = M.normalizeOp({ type: 'pocket', x: 50, y: 30, w: 30, h: 20, r: 5, depth: 12, toolId: 'u1' }, s.tools);
+  const ap = C.autoParams(s, pocket).ap;
+  assert(ap <= 8 + 1e-9 && ap > 0, 'авто-глубина за проход не больше длины режущей части: ' + ap);
+  /* глубина кармана 12 > длины режущей части 8 — ошибка (хвостовик трёт стенки) */
+  s.ops = [pocket];
+  let r = C.generate(s);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('длины режущей части')), JSON.stringify(r.errors));
+  /* мелкий карман 6 ≤ 8 — можно */
+  s.ops = [M.normalizeOp({ type: 'pocket', x: 50, y: 30, w: 30, h: 20, r: 5, depth: 6, toolId: 'u1' }, s.tools)];
+  r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  /* ручная глубина за проход больше длины режущей части — ошибка */
+  s.ops = [Object.assign(M.normalizeOp({ type: 'pocket', x: 50, y: 30, w: 30, h: 20, r: 5, depth: 6, toolId: 'u1' }, s.tools), { ap: 10 })];
+  r = C.generate(s);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('заданная глубина за проход') && e.includes('длины режущей части')), JSON.stringify(r.errors));
+  /* паз глубже длины режущей части — тоже ошибка */
+  s.ops = [M.normalizeOp({ type: 'slot', y: 30, depth: 10, toolId: 'u1' }, s.tools)];
+  r = C.generate(s);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('длины режущей части')), JSON.stringify(r.errors));
+  /* торцевание (открытая поверхность) той же фрезой глубже длины режущей части — можно за несколько проходов */
+  s.ops = [M.normalizeOp({ type: 'face', depth: 12, toolId: 'u1' }, s.tools)];
+  r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert(r.results[0].passesUsed >= 2, 'проходов: ' + r.results[0].passesUsed);
+});
+
+t('CAM: торцевая фреза — глубина за проход по пластинке и материалу, а не по диаметру', () => {
+  const s = boxState(120, 80, 20);
+  s.ops = [M.normalizeOp({ type: 'face', depth: 5, toolId: 'face-63-eap' })];
+  const st = C.autoParams(s, s.ops[0]);
+  assert(st.ap <= 3 && st.ap >= 1, 'сталь: глубина за проход ' + st.ap);
+  assert(st.passes === Math.ceil(5 / st.ap), 'проходы: ' + st.passes + ' при ap ' + st.ap);
+  s.material = 'al6061';
+  const al = C.autoParams(s, s.ops[0]);
+  assert(al.ap > st.ap && al.ap <= 3.5, `алюминий быстрее: ${st.ap} → ${al.ap}`);
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert(r.results[0].passesUsed >= 2, 'проходов по глубине: ' + r.results[0].passesUsed);
+  /* ручная глубина больше длины режущей части торцевой (12 мм) — ошибка */
+  s.ops = [Object.assign(M.normalizeOp({ type: 'face', depth: 20, toolId: 'face-63-eap' }), { ap: 15 })];
+  const r2 = C.generate(s);
+  assert.strictEqual(r2.ok, false);
+  assert(r2.errors.some(e => e.includes('длины режущей части')), JSON.stringify(r2.errors));
+});
+
+t('CAM: материал инструмента, полный паз и длинный вылет меняют режимы', () => {
+  const s = boxState(100, 60, 12);
+  const base = { id: 'u1', kind: 'endmill', subtype: 'mill-end-solid', name: 'Фреза', d: 10, cutLen: 25, stickout: 40, holderD: 42, holderLen: 50 };
+  const mk = extra => M.normalizeTools([Object.assign({}, base, extra)])[0];
+  const pocketRaw = { type: 'pocket', x: 50, y: 30, w: 30, h: 20, r: 5, depth: 3, toolId: 'u1' };
+  s.tools = [mk({ toolMat: 'carbide' })];
+  const aC = C.autoParams(s, M.normalizeOp(pocketRaw, s.tools));
+  s.tools = [mk({ toolMat: 'hss' })];
+  const aH = C.autoParams(s, M.normalizeOp(pocketRaw, s.tools));
+  assert(aH.s < aC.s && aH.f < aC.f, `HSS медленнее: S ${aC.s}→${aH.s}, F ${aC.f}→${aH.f}`);
+  /* полный паз той же фрезой — подача ниже, чем у кармана */
+  s.tools = [mk({ toolMat: 'carbide' })];
+  const aSlot = C.autoParams(s, M.normalizeOp({ type: 'slot', y: 30, depth: 3, toolId: 'u1' }, s.tools));
+  assert(aSlot.f < aC.f, `паз медленнее: ${aSlot.f} vs ${aC.f}`);
+  /* длинный вылет (80 мм при Ø10 = 8 диаметров): подача и глубина ниже + предупреждение */
+  s.tools = [mk({ toolMat: 'carbide', stickout: 80 })];
+  s.ops = [M.normalizeOp(pocketRaw, s.tools)];
+  const aL = C.autoParams(s, s.ops[0]);
+  assert(aL.ap < aC.ap && aL.f < aC.f, `длинный вылет снижает: ap ${aC.ap}→${aL.ap}, F ${aC.f}→${aL.f}`);
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert(r.warnings.some(w => w.includes('длинный вылет')), JSON.stringify(r.warnings));
+  /* твёрдосплавное сверло того же диаметра быстрее HSS */
+  const s2 = boxState(100, 60, 12);
+  const aHss = C.autoParams(s2, M.normalizeOp({ type: 'hole', x: 50, y: 30, d: 8.5, depth: 4, through: false, toolId: 'drill-8.5' }));
+  s2.tools = M.normalizeTools([{ id: 'u1', kind: 'drill', subtype: 'drill-solid', name: 'Твёрдосплавное', d: 8.5, flutes: 2, tipAngle: 118, tipR: 0, toolMat: 'carbide', cutLen: 50, stickout: 50, holderD: 40, holderLen: 55 }]);
+  const opC = M.normalizeOp({ type: 'hole', x: 50, y: 30, d: 8.5, depth: 4, through: false, toolId: 'u1' }, s2.tools);
+  const aCarb = C.autoParams(s2, opC);
+  assert(aCarb.s > aHss.s, `твёрдосплавное сверло быстрее: ${aHss.s} → ${aCarb.s}`);
+});
+
+t('CAM: глубина глухого отверстия — по низу диаметра или по кончику сверла', () => {
+  const s = boxState(100, 60, 12);
+  s.ops = [M.normalizeOp({ type: 'hole', x: 50, y: 30, d: 8.5, depth: 5, through: false, depthMode: 'cyl', toolId: 'drill-8.5' })];
+  const rc = C.generate(s);
+  assert.strictEqual(rc.ok, true, JSON.stringify(rc.errors));
+  const coneH = 4.25 / Math.tan(118 * Math.PI / 360);
+  assert(Math.abs(rc.results[0].cycle.z - (-5 - coneH)) < 1e-3, 'по низу диаметра Z: ' + rc.results[0].cycle.z);
+  s.ops[0].depthMode = 'tip';
+  const rt = C.generate(s);
+  assert.strictEqual(rt.ok, true, JSON.stringify(rt.errors));
+  assert(Math.abs(rt.results[0].cycle.z - (-5)) < 1e-6, 'по кончику Z: ' + rt.results[0].cycle.z);
+  /* по кончику глубина меньше высоты конуса — предупреждение */
+  s.ops[0].depth = 2;
+  const rw = C.generate(s);
+  assert(rw.warnings.some(w => w.includes('меньше высоты конуса')), JSON.stringify(rw.warnings));
+  /* по низу диаметра глухое выходит за низ заготовки — ошибка */
+  s.stock.z = 6;
+  s.ops[0] = M.normalizeOp({ type: 'hole', x: 50, y: 30, d: 8.5, depth: 5, through: false, depthMode: 'cyl', toolId: 'drill-8.5' });
+  const re = C.generate(s);
+  assert.strictEqual(re.ok, false);
+  assert(re.errors.some(e => e.includes('выходит за низ заготовки')), JSON.stringify(re.errors));
+  /* по кончику та же глубина 5 в 6 мм — проходит */
+  s.ops[0].depthMode = 'tip';
+  const ro = C.generate(s);
+  assert.strictEqual(ro.ok, true, JSON.stringify(ro.errors));
 });
 
 console.log(ok + ' tests passed');

@@ -24,17 +24,17 @@
   /* Марки материалов: стартовые ориентиры, проверять на станке.
      kc — удельная сила резания (Н/мм²) для оценки мощности. */
   const MATERIALS = [
-    { id:'steel3',    name:'Ст3',                    vc:70,  fz:0.06, apFactor:0.35, drillVc:22, drillFeedRev:0.10, tapVc:8,  kc:2000 },
-    { id:'steel45',   name:'Ст45',                   vc:90,  fz:0.05, apFactor:0.30, drillVc:22, drillFeedRev:0.09, tapVc:7,  kc:2200 },
-    { id:'steel09g2s',name:'09Г2С',                  vc:75,  fz:0.055,apFactor:0.32, drillVc:20, drillFeedRev:0.09, tapVc:7,  kc:2100 },
-    { id:'steel40x',  name:'40Х',                    vc:85,  fz:0.05, apFactor:0.30, drillVc:20, drillFeedRev:0.09, tapVc:7,  kc:2250 },
-    { id:'steel20x',  name:'20Х',                    vc:95,  fz:0.055,apFactor:0.32, drillVc:22, drillFeedRev:0.10, tapVc:8,  kc:2100 },
-    { id:'ss304',     name:'12Х18Н10Т (AISI 304)',   vc:45,  fz:0.035,apFactor:0.22, drillVc:12, drillFeedRev:0.06, tapVc:4,  kc:2700 },
-    { id:'al6061',    name:'Алюминий 6061',          vc:250, fz:0.12, apFactor:0.60, drillVc:70, drillFeedRev:0.15, tapVc:20, kc:800 },
-    { id:'alad31',    name:'Алюминий АД31',          vc:300, fz:0.14, apFactor:0.65, drillVc:80, drillFeedRev:0.16, tapVc:22, kc:700 },
-    { id:'al7075',    name:'Алюминий 7075',          vc:200, fz:0.10, apFactor:0.50, drillVc:60, drillFeedRev:0.14, tapVc:16, kc:800 },
-    { id:'brassls59', name:'Латунь ЛС59',            vc:150, fz:0.09, apFactor:0.45, drillVc:50, drillFeedRev:0.12, tapVc:12, kc:900 },
-    { id:'plastic',   name:'Пластик',                vc:400, fz:0.15, apFactor:0.80, drillVc:90, drillFeedRev:0.18, tapVc:30, kc:120 }
+    { id:'steel3',    name:'Ст3',                    vc:70,  fz:0.06, apFactor:0.35, faceAp:2.0, drillVc:22, drillFeedRev:0.10, tapVc:8,  kc:2000 },
+    { id:'steel45',   name:'Ст45',                   vc:90,  fz:0.05, apFactor:0.30, faceAp:1.8, drillVc:22, drillFeedRev:0.09, tapVc:7,  kc:2200 },
+    { id:'steel09g2s',name:'09Г2С',                  vc:75,  fz:0.055,apFactor:0.32, faceAp:1.8, drillVc:20, drillFeedRev:0.09, tapVc:7,  kc:2100 },
+    { id:'steel40x',  name:'40Х',                    vc:85,  fz:0.05, apFactor:0.30, faceAp:1.8, drillVc:20, drillFeedRev:0.09, tapVc:7,  kc:2250 },
+    { id:'steel20x',  name:'20Х',                    vc:95,  fz:0.055,apFactor:0.32, faceAp:2.0, drillVc:22, drillFeedRev:0.10, tapVc:8,  kc:2100 },
+    { id:'ss304',     name:'12Х18Н10Т (AISI 304)',   vc:45,  fz:0.035,apFactor:0.22, faceAp:1.2, drillVc:12, drillFeedRev:0.06, tapVc:4,  kc:2700 },
+    { id:'al6061',    name:'Алюминий 6061',          vc:250, fz:0.12, apFactor:0.60, faceAp:3.0, drillVc:70, drillFeedRev:0.15, tapVc:20, kc:800 },
+    { id:'alad31',    name:'Алюминий АД31',          vc:300, fz:0.14, apFactor:0.65, faceAp:3.0, drillVc:80, drillFeedRev:0.16, tapVc:22, kc:700 },
+    { id:'al7075',    name:'Алюминий 7075',          vc:200, fz:0.10, apFactor:0.50, faceAp:2.5, drillVc:60, drillFeedRev:0.14, tapVc:16, kc:800 },
+    { id:'brassls59', name:'Латунь ЛС59',            vc:150, fz:0.09, apFactor:0.45, faceAp:2.5, drillVc:50, drillFeedRev:0.12, tapVc:12, kc:900 },
+    { id:'plastic',   name:'Пластик',                vc:400, fz:0.15, apFactor:0.80, faceAp:4.0, drillVc:90, drillFeedRev:0.18, tapVc:30, kc:120 }
   ];
   const materialById = Object.fromEntries(MATERIALS.map(m => [m.id, m]));
   function getMaterial(id){ return materialById[id] || MATERIALS[0]; }
@@ -93,17 +93,19 @@
     const mat = getMaterial(state.material);
     const mac = machineOf(state);
     const t = M.toolFor(op, state.tools);
+    const tm = (T.TOOL_MATERIALS && (T.TOOL_MATERIALS[t.toolMat] || T.TOOL_MATERIALS.carbide)) ||
+      { millVc:1, millFz:1, drillVc:1, drillFeed:1, tapVc:1 };
     const out = { s: 1000, f: 100, ap: 1, passes: 1, q: 1, note: '' };
 
     if(op.type === 'hole'){
-      const n = rpmRound(1000 * mat.drillVc / (Math.PI * Math.max(0.1, op.d)));
+      const n = rpmRound(1000 * mat.drillVc * tm.drillVc / (Math.PI * Math.max(0.1, op.d)));
       out.s = clamp(n, 100, mac.sMax);
-      out.f = clamp(Math.round(out.s * mat.drillFeedRev), 5, mac.fMax);
+      out.f = clamp(Math.round(out.s * mat.drillFeedRev * tm.drillFeed), 5, mac.fMax);
       out.q = Math.max(0.5, r2(Math.max(0.1, op.d) * 1.0));
       return out;
     }
     if(op.type === 'thread'){
-      const n = rpmRound(1000 * mat.tapVc / (Math.PI * Math.max(0.1, op.d)));
+      const n = rpmRound(1000 * mat.tapVc * tm.tapVc / (Math.PI * Math.max(0.1, op.d)));
       const nMax = t.pitch > 0 ? Math.min(mac.sMax, Math.floor(mac.fMax / t.pitch / 10) * 10) : mac.sMax;
       out.s = clamp(n, 50, Math.max(50, nMax));
       out.f = Math.round(out.s * (t.pitch || 0));
@@ -111,12 +113,30 @@
       return out;
     }
 
-    /* фрезерные операции */
-    const n = rpmRound(1000 * mat.vc / (Math.PI * Math.max(0.1, t.d)));
+    /* фрезерные операции: скорость резания и подача на зуб зависят от материала инструмента */
+    const n = rpmRound(1000 * mat.vc * tm.millVc / (Math.PI * Math.max(0.1, t.d)));
     out.s = clamp(n, 100, mac.sMax);
     const flutes = t.flutes || 4;
-    out.f = clamp(Math.round(out.s * mat.fz * flutes), 5, mac.fMax);
-    out.ap = Math.max(0.1, r2(mat.apFactor * t.d));
+    const fz = mat.fz * tm.millFz * (op.type === 'slot' ? 0.75 : 1); /* полный паз — подачу на зуб снижаем */
+    /* длинный вылет (тоньше инструмент относительно вылета): снижаем подачу и глубину */
+    const stickout = Math.max(0, Number(t.stickout) || 0);
+    const slend = t.d > 0 && stickout > 0 ? stickout / t.d : 0;
+    const rigid = slend > 6 ? Math.max(0.75, 6 / slend) : 1;
+    out.f = clamp(Math.round(out.s * fz * flutes * rigid), 5, mac.fMax);
+
+    const cutLen = Number(t.cutLen) > 0 ? Number(t.cutLen) : null;
+    if(op.type === 'face' && t.kind === 'facemill'){
+      /* торцевая фреза: глубина за проход по пластинке и материалу (не по диаметру) */
+      const faceAp = mat.faceAp != null ? mat.faceAp : 2;
+      let apAuto = faceAp * (tm.millVc < 1 ? 0.7 : 1);
+      if(cutLen != null) apAuto = Math.min(apAuto, Math.max(0.1, cutLen * 0.5));
+      out.ap = Math.max(0.1, r2(apAuto * rigid));
+    } else {
+      let apAuto = mat.apFactor * t.d;
+      /* не брать за проход больше длины режущей части (с запасом 10 %) */
+      if(cutLen != null) apAuto = Math.min(apAuto, cutLen * 0.9);
+      out.ap = Math.max(0.1, r2(apAuto * rigid));
+    }
 
     if(op.type === 'pocket' || op.type === 'slot' || op.type === 'step'){
       const total = Math.max(0.1, op.depth);
@@ -275,6 +295,11 @@
   function genHole(res, state, g, fi){
     const op = res.op, f = res.f, s = res.s;
     const through = !!op.through;
+    /* высота конуса сверла от полного диаметра до вершины (по углу при вершине и радиусу кончика) */
+    const tipR = Math.max(0, Math.min(res.toolR, Number(res.tool.tipR) || 0));
+    const tipAngle = Math.max(20, Math.min(180, Number(res.tool.tipAngle) || 118));
+    const coneH = Math.max(0, (res.toolR - tipR) / Math.tan(tipAngle * Math.PI / 360));
+    const mode = op.depthMode === 'tip' ? 'tip' : 'cyl';
     let zBottom;
     if(through){
       if(fi.breakthrough <= 0.05){
@@ -283,8 +308,18 @@
       } else {
         zBottom = g.z0 - fi.breakthrough;
       }
-    } else {
+    } else if(mode === 'tip'){
+      /* глубина по кончику: вершина сверла доходит до заданной глубины */
       zBottom = g.z1 - op.depth;
+      if(op.depth <= coneH + 0.05 && coneH > 0.1){
+        res.warnings.push(`Глубина ${M.fmt(op.depth)} мм (по кончику) меньше высоты конуса сверла ${M.fmt(coneH, 2)} мм — отверстие не выйдет на полный диаметр`);
+      }
+    } else {
+      /* глубина по низу диаметра: цилиндрическая часть доходит до глубины, кончик уходит ниже на coneH */
+      zBottom = g.z1 - op.depth - coneH;
+    }
+    if(!through && zBottom < g.z0 - 0.05){
+      res.errors.push(`Глухое отверстие выходит за низ заготовки (с учётом кончика сверла) — уменьшите глубину или включите «Сквозное»`);
     }
     const rPlane = r3(g.z1 + MACHINE.rClearance);
     const totalDepth = g.z1 - zBottom;
@@ -295,7 +330,7 @@
       code, r: rPlane, z: r3(zBottom), q: usePeck ? r3(Math.max(0.2, Math.min(q, totalDepth))) : null,
       f: Math.round(f), pts: [{ x: r3(op.x), y: r3(op.y) }]
     };
-    res.note = `${M.fmt(op.d)} мм, ${through ? 'сквозное' : 'глубина ' + M.fmt(op.depth)}`;
+    res.note = `${M.fmt(op.d)} мм, ${through ? 'сквозное' : 'глубина ' + M.fmt(op.depth) + (mode === 'tip' ? ' (по кончику)' : ' (по низу диаметра)')}`;
     /* превью и прогон: быстрый подвод сверху, затем цикл вниз */
     addSeg(res, { x: op.x, y: op.y, z: fi.safeZ }, { x: op.x, y: op.y, z: rPlane }, true, 'rapid', 1);
     addSeg(res, { x: op.x, y: op.y, z: rPlane }, { x: op.x, y: op.y, z: zBottom }, false, 'cycle', 2, res.cycle.f);
@@ -698,6 +733,40 @@
       if(res.s > mac.sMax + 1e-6) pushErr(`S ${Math.round(res.s)} выше максимума ${mac.sMax}`);
       if(res.f > mac.fMax + 1e-6) pushErr(`F ${Math.round(res.f)} выше максимума ${mac.fMax}`);
 
+      /* длина режущей части и длинный вылет (фрезерные операции) */
+      const toolInfo = res.tool || {};
+      const toolD = Math.max(0.1, Number(toolInfo.d) || 0.1);
+      const stickLen = Math.max(0, Number(toolInfo.stickout) || 0);
+      const slend = stickLen / toolD;
+      const isMillOp = ['pocket', 'slot', 'face', 'step', 'chamfer_outer', 'chamfer_hole'].includes(res.type);
+      if(isMillOp && slend > 6.01){
+        pushWarn(`длинный вылет ${fmt(stickLen)} мм (${fmt(slend, 1)} Ø) — подача и глубина автоматически снижены; при ручных режимах уменьшите их`);
+      }
+      const cutLen = Number(toolInfo.cutLen) > 0 ? Number(toolInfo.cutLen) : null;
+      if(isMillOp && cutLen != null){
+        const op = res.op;
+        let layerThk = 0;
+        if(res.type === 'face'){
+          const rough = op.finish ? Math.max(0, op.depth - (op.finishAllowance || 0)) : op.depth;
+          const layers = Math.max(1, res.passesUsed || res.passes || 1);
+          const nRough = op.finish ? Math.max(0, layers - 1) : layers;
+          layerThk = Math.max(nRough > 0 ? rough / nRough : 0, op.finish ? Math.min(op.finishAllowance || 0, op.depth) : 0);
+        } else if(res.type === 'pocket' || res.type === 'slot' || res.type === 'step'){
+          layerThk = op.depth / Math.max(1, res.passesUsed || res.passes || 1);
+        } else {
+          layerThk = op.depth;
+        }
+        if(op.ap != null && op.ap > cutLen + 1e-6){
+          pushErr(`заданная глубина за проход ${fmt(op.ap, 2)} мм больше длины режущей части инструмента ${fmt(cutLen, 2)} мм — уменьшите глубину за проход или возьмите инструмент с большей длиной режущей части`);
+        }
+        if(layerThk > cutLen + 1e-6){
+          pushErr(`глубина за проход ${fmt(layerThk, 2)} мм больше длины режущей части инструмента ${fmt(cutLen, 2)} мм — уменьшите глубину за проход или возьмите инструмент с большей длиной режущей части`);
+        }
+        if((res.type === 'pocket' || res.type === 'slot' || res.type === 'step') && op.depth > cutLen + 1e-6){
+          pushErr(`общая глубина ${fmt(op.depth, 2)} мм больше длины режущей части инструмента ${fmt(cutLen, 2)} мм — хвостовик будет тереться о стенки; нужен инструмент с большей длиной режущей части`);
+        }
+      }
+
       /* проверка мощности шпинделя */
       if(res.segments.length){
         const est = estimatePowerKw(res, state);
@@ -746,7 +815,7 @@
       let holderMaxTop = stockTop;
       fi.clamps.forEach(c => { if(c.zTop > holderMaxTop) holderMaxTop = c.zTop; });
       bosses.forEach(o => { if(o.top > holderMaxTop) holderMaxTop = o.top; });
-      const reportedHolderClamp = new Set(), reportedHolderBoss = new Set();
+      const reportedHolderClamp = new Set(), reportedHolderBoss = new Set(), reportedHolderParallel = new Set();
       let reportedHolderStock = false;
       const testHolder = (a, b) => {
         if(!hasHolder) return;
@@ -774,6 +843,13 @@
             if(hb < o.top - 0.01 && M.elementInsideDist(o.be, p.x, p.y) > -holderR + 0.05){
               reportedHolderBoss.add(o.bi);
               pushErr(`державка/шпиндель Ø${fmt(holderR * 2)} задевает выступ заготовки ${M.elementLabel(g.elements, o.bi)} — увеличьте вылет инструмента (${fmt(stick)} мм) или уберите выступ`);
+            }
+          });
+          fi.parallels.forEach((pl, pi) => {
+            if(reportedHolderParallel.has(pi)) return;
+            if(hb < g.z0 - 0.01 && hitsRect(p, pl, holderR)){
+              reportedHolderParallel.add(pi);
+              pushErr(`державка/шпиндель Ø${fmt(holderR * 2)} задевает подкладку №${pi + 1} — увеличьте вылет инструмента (${fmt(stick)} мм) или сдвиньте подкладку`);
             }
           });
         }

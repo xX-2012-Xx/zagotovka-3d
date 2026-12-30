@@ -44,6 +44,7 @@
     if(meta.pitch) u.pitch = def.pitch != null ? def.pitch : 1;
     else delete u.pitch;
     u.cutLen = def.cutLen != null ? def.cutLen : (u.cutLen != null ? u.cutLen : 25);
+    u.toolMat = def.toolMat || T.defaultToolMat(sub, nk);
     (state.ops || []).forEach(op => {
       if(!op || op.toolId !== u.id) return;
       if(T.kindsFor(op.type).includes(nk)) return;
@@ -64,6 +65,7 @@
       d: t.d,
       flutes: t.flutes || def.flutes || 4,
       cutLen: t.cutLen != null ? t.cutLen : (def.cutLen != null ? def.cutLen : 25),
+      toolMat: (t.toolMat === 'hss' || t.toolMat === 'carbide') ? t.toolMat : (def.toolMat || T.defaultToolMat(sub, t.kind)),
       stickout: t.stickout != null ? t.stickout : def.stickout,
       holderD: t.holderD != null ? t.holderD : def.holderD,
       holderLen: t.holderLen != null ? t.holderLen : def.holderLen

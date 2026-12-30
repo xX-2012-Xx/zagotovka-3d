@@ -728,4 +728,37 @@ t('реальные параметры формы инструмента: R ск
   assert(radiusView.includes('R0.35') && radiusView.includes('∠90°'), radiusView.slice(0, 400));
 });
 
+t('материал инструмента, длина режущей части и режим глубины отверстия', () => {
+  const T = window.ZagTools;
+  assert.strictEqual(T.fieldLabel({ kind: 'endmill' }, 'cutLen'), 'Длина режущей части, мм');
+  assert(T.TOOL_MATERIALS.carbide && T.TOOL_MATERIALS.hss, 'материалы инструмента');
+  assert(T.TOOL_MATERIALS.carbide.millVc > T.TOOL_MATERIALS.hss.millVc, 'твёрдый сплав быстрее HSS');
+  assert.strictEqual(T.defaultToolMat('mill-face-index', 'facemill'), 'carbide');
+  assert.strictEqual(T.defaultToolMat('drill-solid', 'drill'), 'hss');
+  assert.strictEqual(T.defaultToolMat('drill-index', 'drill'), 'carbide');
+  const u = M.normalizeTools([
+    { id: 'u1', kind: 'drill', subtype: 'drill-solid', name: 'Сверло', d: 8.5, cutLen: 70, toolMat: 'carbide' },
+    { id: 'u2', kind: 'endmill', subtype: 'mill-end-solid', name: 'Фреза', d: 10, toolMat: 'xxx' },
+    { id: 'u3', kind: 'tap', subtype: 'tap-machine', name: 'Метчик', d: 6, pitch: 1 }
+  ]);
+  assert.strictEqual(u[0].cutLen, 70);
+  assert.strictEqual(u[0].toolMat, 'carbide');
+  assert.strictEqual(u[0].stickout, 50, 'вылет по умолчанию не сломан');
+  assert.strictEqual(u[1].cutLen, 25);
+  assert.strictEqual(u[1].toolMat, 'carbide');
+  assert.strictEqual(u[2].toolMat, 'hss', 'метчик по умолчанию — HSS');
+  assert.strictEqual(u[2].cutLen, 25);
+  const f = M.toolFor({ type: 'hole', toolId: 'u1' }, u);
+  assert.strictEqual(f.toolMat, 'carbide');
+  assert.strictEqual(f.cutLen, 70);
+  assert.strictEqual(M.toolFor({ type: 'face', toolId: 'face-63-eap' }, []).toolMat, 'carbide');
+  assert.strictEqual(M.toolFor({ type: 'hole', toolId: 'drill-13' }, []).toolMat, 'carbide');
+  assert.strictEqual(M.toolFor({ type: 'hole', toolId: 'drill-8.5' }, []).toolMat, 'hss');
+  const h = M.normalizeOp({ type: 'hole', x: 10, y: 10, d: 5, depth: 8, through: false, depthMode: 'tip' });
+  assert.strictEqual(h.depthMode, 'tip');
+  assert.strictEqual(M.normalizeOp({ type: 'hole', x: 10, y: 10, d: 5, depth: 8, through: false }).depthMode, 'cyl');
+  assert.strictEqual(M.normalizeOp({ type: 'hole', x: 10, y: 10, d: 5, depth: 8, through: true, depthMode: 'tip' }).depthMode, 'tip');
+  assert.strictEqual(M.normalizeOp({ type: 'thread', x: 10, y: 10, d: 6, depth: 8, through: false }).depthMode, undefined, 'у резьбы нет режима глубины сверла');
+});
+
 console.log(ok + ' tests passed');

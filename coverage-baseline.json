@@ -1,19 +1,19 @@
 {
   "files": {
     "js/tools.js": {
-      "covered": 397,
-      "total": 478,
-      "pct": 83.05
+      "covered": 415,
+      "total": 494,
+      "pct": 84.01
     },
     "js/model.js": {
-      "covered": 1417,
-      "total": 1491,
-      "pct": 95.04
+      "covered": 1423,
+      "total": 1500,
+      "pct": 94.87
     },
     "js/cam.js": {
-      "covered": 1023,
-      "total": 1066,
-      "pct": 95.97
+      "covered": 1084,
+      "total": 1133,
+      "pct": 95.68
     },
     "js/exporters.js": {
       "covered": 584,
@@ -22,8 +22,8 @@
     }
   },
   "overall": {
-    "covered": 3421,
-    "total": 3648,
-    "pct": 93.78
+    "covered": 3506,
+    "total": 3740,
+    "pct": 93.74
   }
 }

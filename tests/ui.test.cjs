@@ -1019,7 +1019,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await hidden('#magDialog'), true);
     const st0 = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
     assert.strictEqual(st0.magazine[0], 'lib:u1');
-    assert.deepStrictEqual(st0.tools, [{ id: 'u1', kind: 'endmill', subtype: 'mill-end-solid', name: 'Фреза Ø12 R1 черновая', d: 12, flutes: 3, cutLen: 30, stickout: 70, holderD: 40, holderLen: 45, rc: 1 }]);
+    assert.deepStrictEqual(st0.tools, [{ id: 'u1', kind: 'endmill', subtype: 'mill-end-solid', name: 'Фреза Ø12 R1 черновая', d: 12, flutes: 3, cutLen: 30, toolMat: 'carbide', stickout: 70, holderD: 40, holderLen: 45, rc: 1 }]);
     assert((await text('#magInfo')).includes('L реж. 30') && (await text('#magInfo')).includes('не используется в программе'), await text('#magInfo'));
     assert.strictEqual(await evaluate('document.querySelector("#magBody .mag-tools [data-mg=\\"0\\"]").getAttribute("data-kind")'), 'endmill');
     assert.strictEqual(await evaluate('document.getElementById("magAddTool") === null'), true, 'у занятой ячейки нет «Добавить»');
@@ -1774,6 +1774,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.getElementById("dlg_d").value'), '63');
     assert.strictEqual(await evaluate('document.getElementById("dlg_cutLen").value'), '12');
     assert.strictEqual(await evaluate('document.querySelector("#magDlgBody label[for=dlg_rc]").textContent'), 'R пластины при вершине, мм');
+    assert.strictEqual(await evaluate('document.getElementById("dlg_toolMat").value'), 'carbide', 'у пластинчатой фрезы по умолчанию твёрдый сплав');
+    assert.deepStrictEqual(await evaluate('[...document.querySelectorAll("#dlg_toolMat option")].map(o => o.textContent)'), ['Твёрдый сплав', 'Быстрорежущая сталь']);
     assert.strictEqual(await evaluate('document.querySelector("#magDlgBody details.adv-params").open'), false, 'вылет и державка свёрнуты');
     await setVal('dlg_name', 'Фреза торцевая Ø50 своя', 'input');
     await setVal('dlg_d', '50', 'input');
@@ -1809,13 +1811,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await evaluate('document.getElementById("dlg_tipR").value'), '0.2');
     assert.strictEqual(await evaluate('document.querySelector("#magDlgBody label[for=dlg_tipR]").textContent'), 'Радиус на кончике, мм');
     assert.strictEqual(await evaluate('document.getElementById("dlg_pitch") === null'), true);
+    assert.strictEqual(await evaluate('document.getElementById("dlg_toolMat").value'), 'hss', 'у центровочного сверла по умолчанию HSS');
     await setVal('dlg_name', 'Центровочное Ø5', 'input');
     await setVal('dlg_tipR', '0.35', 'input');
+    await setVal('dlg_toolMat', 'carbide', 'change');
     await click('[data-dlg-save]'); await sleep(160);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
     assert.strictEqual(st.magazine[4], 'lib:u2');
     assert.strictEqual(st.tools[1].kind, 'drill');
     assert.strictEqual(st.tools[1].subtype, 'drill-center');
+    assert.strictEqual(st.tools[1].toolMat, 'carbide', 'выбранный материал сохранился');
     assert.strictEqual(st.tools[1].tipAngle, 60);
     assert.strictEqual(st.tools[1].tipR, 0.35);
     assert.strictEqual(st.tools[1].cutLen, 10);
@@ -2062,6 +2067,31 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('[data-dlg-cancel]'); await sleep(60);
     await gotoApp();
     await click('#preset'); await sleep(120);
+  });
+
+  await test('CAM: глухое отверстие — глубина по низу диаметра и по кончику сверла', async () => {
+    await click('#preset'); await click('#clear'); await sleep(120);
+    await click('#addHole'); await sleep(150);
+    await opSet(0, 'x', '50'); await opSet(0, 'y', '30'); await opSet(0, 'd', '8.5');
+    await opSet(0, 'through', false); await sleep(120);
+    await opSet(0, 'depth', '5'); await sleep(120);
+    /* по умолчанию — по низу диаметра (кончик не считаем) */
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=depthMode]").value'), 'cyl');
+    await click('#camGenerate'); await sleep(200);
+    let code = await text('#gcodePreview');
+    const cone = 4.25 / Math.tan(118 * Math.PI / 360);
+    const zCyl = (-5 - cone).toFixed(3);
+    assert(code.includes('G98 G81 X50.000 Y30.000 Z' + zCyl), code.split('\n').filter(l => /G8[13]/.test(l)).join(' | '));
+    /* переключаем на глубину по кончику сверла — сверло доходит ровно до Z-5 */
+    await opSet(0, 'depthMode', 'tip'); await sleep(120);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).ops[0].depthMode'), 'tip');
+    await click('#camGenerate'); await sleep(200);
+    code = await text('#gcodePreview');
+    assert(code.includes('G98 G81 X50.000 Y30.000 Z-5.000'), code.split('\n').filter(l => /G8[13]/.test(l)).join(' | '));
+    /* сквозное отверстие — выбор режима глубины недоступен */
+    await opSet(0, 'through', true); await sleep(120);
+    assert.strictEqual(await evaluate('document.querySelector("#ops .op-card select[data-k=depthMode]").disabled'), true);
+    await click('#preset');
   });
 
   await test('нет JS-исключений за весь прогон', async () => {

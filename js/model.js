@@ -103,10 +103,10 @@
       toolTno: {},
       magazine: Array(MAG_SLOTS).fill(null),
       ops: [
-        { type: 'hole', x: 18, y: 18, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
-        { type: 'hole', x: 82, y: 18, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
-        { type: 'hole', x: 18, y: 42, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
-        { type: 'hole', x: 82, y: 42, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
+        { type: 'hole', x: 18, y: 18, d: 8.5, depth: 0, through: true, depthMode: 'cyl', toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
+        { type: 'hole', x: 82, y: 18, d: 8.5, depth: 0, through: true, depthMode: 'cyl', toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
+        { type: 'hole', x: 18, y: 42, d: 8.5, depth: 0, through: true, depthMode: 'cyl', toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
+        { type: 'hole', x: 82, y: 42, d: 8.5, depth: 0, through: true, depthMode: 'cyl', toolId: 'drill-8.5', toolD: 8.5, s: null, f: null, ap: null, passes: null },
         { type: 'pocket', x: 50, y: 10, w: 30, h: 12, r: 4, depth: 4, toolId: 'mill-8', toolD: 8, s: null, f: null, ap: null, passes: null }
       ]
     };
@@ -206,6 +206,7 @@
         d,
         flutes: Math.round(lim(raw.flutes, def.flutes || 4, 1, 12)),
         cutLen: lim(raw.cutLen, def.cutLen != null ? def.cutLen : 25, 0.1, MAX_COORD),
+        toolMat: (raw.toolMat === 'carbide' || raw.toolMat === 'hss') ? raw.toolMat : (def.toolMat || tools.defaultToolMat(subtype, kind)),
         stickout: lim(raw.stickout, def.stickout, 1, MAX_COORD),
         holderD: lim(raw.holderD, def.holderD, 0.1, MAX_COORD),
         holderLen: lim(raw.holderLen, def.holderLen, 0, MAX_COORD)
@@ -516,7 +517,7 @@
       const dd = lim(o.d, isTap ? 6 : 8.5, 0.1, MAX_COORD);
       let toolId = typeof o.toolId === 'string' ? o.toolId : 'custom';
       if(toolId !== 'custom' && !toolAllowed(isTap ? 'thread' : 'hole', toolId)) toolId = 'custom';
-      return Object.assign({
+      const out = Object.assign({
         type: isTap ? 'thread' : 'hole',
         x: lim(o.x, 0, -MAX_COORD, MAX_COORD),
         y: lim(o.y, 0, -MAX_COORD, MAX_COORD),
@@ -526,6 +527,8 @@
         toolId,
         toolD: lim(o.toolD, dd, 0.1, MAX_COORD)
       }, opt());
+      if(!isTap) out.depthMode = o.depthMode === 'tip' ? 'tip' : 'cyl';
+      return out;
     }
 
     if(o.type === 'pocket'){
@@ -941,7 +944,8 @@
           key: 'lib:' + u.id, id: u.id, kind: u.kind, subtype: sub,
           d: u.d, name: u.name, code: u.code || '',
           flutes: u.flutes || 4,
-          cutLen: u.cutLen, stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
+          cutLen: u.cutLen, toolMat: u.toolMat || tools.defaultToolMat(sub, u.kind),
+          stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
           custom: true, library: true
         }, shapeFields(u, u.kind, sub, u.d));
       }
@@ -953,7 +957,8 @@
           d: t.d, name: t.name, code: t.code || '',
           src: t.src || 'act',
           flutes: t.flutes || 4,
-          cutLen: t.cutLen, stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
+          cutLen: t.cutLen, toolMat: t.toolMat || tools.defaultToolMat(sub, t.kind),
+          stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
           custom: false
         }, shapeFields(t, t.kind, sub, t.d));
       }
@@ -972,7 +977,8 @@
       id: 'custom', kind, subtype: sub, d: dd,
       name: `Свой инструмент Ø${fmt(dd)}`,
       code: '', flutes: def.flutes || (op.type === 'hole' ? 2 : 4),
-      cutLen: def.cutLen, stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
+      cutLen: def.cutLen, toolMat: def.toolMat || tools.defaultToolMat(sub, kind),
+      stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
       custom: true
     }, shapeFields(null, kind, sub, dd, true));
   }
@@ -1031,7 +1037,8 @@
         key, id: t.id, kind: t.kind, subtype: sub,
         d: t.d, name: t.name, code: t.code || '', src: t.src || 'act',
         flutes: t.flutes || 4,
-        cutLen: t.cutLen, stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
+        cutLen: t.cutLen, toolMat: t.toolMat || T.defaultToolMat(sub, t.kind),
+        stickout: t.stickout, holderD: t.holderD, holderLen: t.holderLen,
         custom: false, library: false, tno: null, manualTno: false, count: 0, ops: []
       }, shapeFields(t, t.kind, sub, t.d));
     }
@@ -1044,7 +1051,8 @@
         key, id, kind: u.kind, subtype: sub,
         d: u.d, name: u.name, code: u.code || '',
         flutes: u.flutes || 4,
-        cutLen: u.cutLen, stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
+        cutLen: u.cutLen, toolMat: u.toolMat || T.defaultToolMat(sub, u.kind),
+        stickout: u.stickout, holderD: u.holderD, holderLen: u.holderLen,
         custom: true, library: true, tno: null, manualTno: false, count: 0, ops: []
       }, shapeFields(u, u.kind, sub, u.d));
     }
@@ -1059,7 +1067,8 @@
         key, id: 'custom', kind, subtype: sub, d: dd,
         name: `Свой инструмент Ø${fmt(dd)}`, code: '',
         flutes: def.flutes || (kind === 'drill' ? 2 : 4),
-        cutLen: def.cutLen, stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
+        cutLen: def.cutLen, toolMat: def.toolMat || T.defaultToolMat(sub, kind),
+        stickout: def.stickout, holderD: def.holderD, holderLen: def.holderLen,
         custom: true, library: false, tno: null, manualTno: false, count: 0, ops: []
       }, shapeFields(null, kind, sub, dd, true));
     }

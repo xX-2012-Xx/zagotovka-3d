@@ -505,6 +505,7 @@
       name: '',
       d: d.d != null ? d.d : 10,
       cutLen: d.cutLen != null ? d.cutLen : 25,
+      toolMat: (d.toolMat === 'hss' || d.toolMat === 'carbide') ? d.toolMat : T.defaultToolMat(tpl.id, tpl.kind),
       flutes: d.flutes != null ? d.flutes : 4,
       rc: d.rc != null ? d.rc : 0,
       pitch: d.pitch != null ? d.pitch : 1,
@@ -525,6 +526,7 @@
       name: info.name || '',
       d: info.d != null ? info.d : base.d,
       cutLen: info.cutLen != null ? info.cutLen : base.cutLen,
+      toolMat: (info.toolMat === 'hss' || info.toolMat === 'carbide') ? info.toolMat : base.toolMat,
       flutes: info.flutes != null ? info.flutes : base.flutes,
       rc: info.rc != null ? info.rc : base.rc,
       pitch: info.pitch != null ? info.pitch : base.pitch,
@@ -554,7 +556,7 @@
     const vals = Object.assign({}, magDlg.values || {});
     els.magDlgBody.querySelectorAll('[data-dlg]').forEach(inp => {
       const k = inp.dataset.dlg;
-      if(k === 'name' || k === 'code'){ vals[k] = inp.value; return; }
+      if(k === 'name' || k === 'code' || k === 'toolMat'){ vals[k] = inp.value; return; }
       const num = parseFloat(String(inp.value).replace(',', '.'));
       if(isFinite(num)) vals[k] = num;
     });
@@ -565,7 +567,7 @@
     const v = {};
     els.magDlgBody.querySelectorAll('[data-dlg]').forEach(inp => {
       const k = inp.dataset.dlg;
-      if(k === 'name' || k === 'code'){ v[k] = inp.value.trim(); return; }
+      if(k === 'name' || k === 'code' || k === 'toolMat'){ v[k] = inp.value.trim(); return; }
       v[k] = parseFloat(String(inp.value).replace(',', '.'));
     });
     return v;
@@ -575,6 +577,7 @@
     const meta = T.KIND_META[tpl.kind] || {};
     if(!(v.d >= 0.1 && v.d <= M.MAX_COORD)) return `Ø должен быть от 0.1 до ${M.MAX_COORD} мм.`;
     if(!(v.cutLen >= 0.1 && v.cutLen <= M.MAX_COORD)) return `Длина режущей части — от 0.1 до ${M.MAX_COORD} мм.`;
+    if(v.toolMat !== 'carbide' && v.toolMat !== 'hss') return 'Выберите материал инструмента.';
     if(v.flutes != null && !(v.flutes >= 1 && v.flutes <= 12)) return 'Число зубьев / пластин — от 1 до 12.';
     if(meta.rc && !(v.rc >= 0 && v.rc <= v.d / 2 + 1e-9)) return 'R скругления — от 0 до Ø/2.';
     if(meta.pitch && !(v.pitch >= 0.05 && v.pitch <= 20)) return 'Шаг резьбы — от 0.05 до 20 мм.';
@@ -676,7 +679,11 @@
         `<div class="dlg-step">Шаг 3 из 3 · параметры · ${esc(T.groupLabel(tpl.group))} · ${esc(tpl.label)}</div>` +
         `<div class="fld dlg-name"><label for="dlg_name">Название</label>` +
         `<input id="dlg_name" data-dlg="name" type="text" maxlength="60" value="${esc(v.name || '')}" placeholder="${esc(defName)}"></div>` +
-        `<div class="grid2 dlg-grid">` + basic.map(k => dlgFieldHtml(k, T.fieldLabel(tpl, k), v[k], DLG_FIELD_ATTRS[k])).join('') + `</div>` +
+        `<div class="grid2 dlg-grid">` +
+        `<div class="fld"><label for="dlg_toolMat">Материал инструмента</label><select id="dlg_toolMat" data-dlg="toolMat">` +
+        `<option value="carbide"${v.toolMat !== 'hss' ? ' selected' : ''}>Твёрдый сплав</option>` +
+        `<option value="hss"${v.toolMat === 'hss' ? ' selected' : ''}>Быстрорежущая сталь</option></select></div>` +
+        basic.map(k => dlgFieldHtml(k, T.fieldLabel(tpl, k), v[k], DLG_FIELD_ATTRS[k])).join('') + `</div>` +
         `<details class="adv-params"><summary>Вылет и державка</summary><div class="grid2 dlg-grid">` +
         advKeys.map(k => dlgFieldHtml(k, T.fieldLabel(tpl, k), v[k], DLG_FIELD_ATTRS[k])).join('') +
         `<div class="fld"><label for="dlg_code">Код / артикул</label><input id="dlg_code" data-dlg="code" type="text" maxlength="60" value="${esc(v.code || '')}"></div>` +
@@ -736,6 +743,7 @@
     const def = T.defaultsForKind(tpl.kind, tpl.id);
     u.d = v.d;
     u.cutLen = v.cutLen;
+    u.toolMat = v.toolMat === 'hss' ? 'hss' : 'carbide';
     u.flutes = Math.round(isFinite(v.flutes) ? v.flutes : (def.flutes || 1));
     u.stickout = v.stickout;
     u.holderD = v.holderD;

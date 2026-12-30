@@ -12,6 +12,21 @@
   };
   const KIND_ACCENT = { endmill:'#60a5fa', facemill:'#22d3ee', drill:'#fbbf24', tap:'#f472b6', chamfer:'#4ade80', threadmill:'#c084fc' };
   function kindAccent(kind){ return KIND_ACCENT[kind] || '#a78bfa'; }
+  /* Материал инструмента: от него зависят скорость резания и подача.
+     Базовые значения материалов в cam.js — для твёрдого сплава (фрезы) и HSS (свёрла/метчики). */
+  const TOOL_MATERIALS = {
+    carbide: { id:'carbide', label:'Твёрдый сплав',        millVc:1,    millFz:1,    drillVc:2.0, drillFeed:1.1, tapVc:1.4 },
+    hss:     { id:'hss',     label:'Быстрорежущая сталь', millVc:0.45, millFz:0.85, drillVc:1,   drillFeed:1,   tapVc:1 }
+  };
+  const TOOL_MAT_DEFAULT = {
+    'mill-end-solid':'carbide', 'mill-end-index':'carbide', 'mill-face-index':'carbide',
+    'mill-chamfer-90':'carbide', 'drill-solid':'hss', 'drill-index':'carbide',
+    'drill-center':'hss', 'tap-machine':'hss', 'tap-spiral':'hss', 'threadmill-solid':'carbide'
+  };
+  function defaultToolMat(subtype, kind){
+    if(subtype && TOOL_MAT_DEFAULT[subtype]) return TOOL_MAT_DEFAULT[subtype];
+    return (kind === 'drill' || kind === 'tap') ? 'hss' : 'carbide';
+  }
   /* Реальные параметры формы по типу: подписи полей и значения по умолчанию. */
   const FIELD_LABELS = {
     d: 'Ø, мм', cutLen: 'Длина режущей части, мм', flutes: 'Зубьев / пластин', rc: 'R угла, мм',
@@ -132,7 +147,7 @@
   function defaultsForKind(kind, subtype){
     const g = GEOM[kind] || GEOM.endmill;
     const flutes = kind === 'facemill' ? 4 : kind === 'endmill' ? 4 : kind === 'drill' ? 2 : kind === 'chamfer' ? 2 : 1;
-    const out = { cutLen: g.cutLen, stickout: g.stickout, holderD: g.holderD, holderLen: g.holderLen, flutes };
+    const out = { cutLen: g.cutLen, toolMat: defaultToolMat(subtype, kind), stickout: g.stickout, holderD: g.holderD, holderLen: g.holderLen, flutes };
     if(g.rc != null) out.rc = g.rc;
     if(g.angle != null) out.angle = g.angle;
     if(g.tipAngle != null) out.tipAngle = g.tipAngle;
@@ -141,7 +156,7 @@
     if(subtype){
       const tt = toolTypeById && toolTypeById[subtype];
       if(tt && tt.kind === kind && tt.defaults){
-        ['cutLen', 'rc', 'angle', 'tipAngle', 'tipR', 'pitch', 'flutes'].forEach(k => {
+        ['cutLen', 'toolMat', 'rc', 'angle', 'tipAngle', 'tipR', 'pitch', 'flutes'].forEach(k => {
           if(tt.defaults[k] != null) out[k] = tt.defaults[k];
         });
       }
@@ -155,6 +170,7 @@
     if(t.tipAngle == null && g.tipAngle != null) t.tipAngle = g.tipAngle;
     if(t.tipR == null && g.tipR != null) t.tipR = g.tipR;
     if(t.cutLen == null) t.cutLen = g.cutLen;
+    if(t.toolMat == null) t.toolMat = defaultToolMat(t.subtype || '', t.kind);
     if(t.stickout == null) t.stickout = g.stickout;
     if(t.holderD == null) t.holderD = g.holderD;
     if(t.holderLen == null) t.holderLen = g.holderLen;
@@ -518,6 +534,7 @@
 
   window.ZagTools = {
     CATALOG, byId, listFor, KIND_META, USER_KINDS, kindsFor, defaultsForKind, describeTool,
+    TOOL_MATERIALS, defaultToolMat,
     fieldLabel, toolSvg, kindAccent, sourceLabel, sourceShort,
     TOOL_GROUPS, TOOL_TYPES, getToolType, defaultSubtypeForKind, groupLabel, toolTypeLabel, toolAscii
   };
