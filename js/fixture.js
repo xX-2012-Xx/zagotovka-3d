@@ -65,15 +65,25 @@
     return { jaws, platform, platformTop, platformBottom, jawTop, gap, stock: gb, center: { x: cx, y: cy, z: gb.cz } };
   }
 
+  /* Эффективные параметры тисков: подкладки под заготовкой поднимают её над платформой. */
+  function viseEffective(fx){
+    const v = fx && fx.vise ? fx.vise : {};
+    const onPar = !fx || fx.onParallels !== false;
+    const parallels = onPar && fx && Array.isArray(fx.parallels) ? fx.parallels : [];
+    const padH = onPar && parallels.length ? Math.max(0, Number(fx.parallelH) || 0) : 0;
+    return { v: Object.assign({}, v, { gap: Math.max(0, Number(v.gap) || 0, padH) }), parallels, padH };
+  }
+
   function fixtureInfo(state, g, clearance, breakthroughMax){
     const fx = state.fixture || { onParallels: true, parallelH: 10, parallels: [], clamps: [] };
     const type = fx.type === 'vise' ? 'vise' : (fx.type === 'chuck' ? 'chuck' : 'clamps');
     const onPar = fx.onParallels !== false;
     let parallelH, tableZ, clamps, parallels, vise = null;
     if(type === 'vise' && fx.vise){
-      vise = viseGeometry(fx.vise, g);
+      const ve = viseEffective(fx);
+      vise = viseGeometry(ve.v, g);
       clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
-      parallels = []; parallelH = 0;
+      parallels = ve.parallels; parallelH = ve.padH;
       tableZ = vise.platformTop;
     } else {
       /* высота подкладок не важна для проверки зон; для стола/перебега достаточно ≥1.5 мм при наличии подкладок */
@@ -195,5 +205,5 @@
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 432 732" role="img" aria-label="Схема стола и тисков">${parts.join('')}</svg>`;
   }
 
-  window.ZagFixture = { viseGeometry, fixtureInfo, testViseSegment, holderViseHits, visePreviewSvg, renderFixture, orientedBounds, rotXYZ, qrot };
+  window.ZagFixture = { viseGeometry, viseEffective, fixtureInfo, testViseSegment, holderViseHits, visePreviewSvg, renderFixture, orientedBounds, rotXYZ, qrot };
 })();

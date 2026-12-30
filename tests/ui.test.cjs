@@ -2147,18 +2147,31 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await send('Input.dispatchMouseEvent', { type:'mouseMoved', x: drag.to.x, y: drag.to.y, button:'left', buttons:1 });
     await send('Input.dispatchMouseEvent', { type:'mouseReleased', x: drag.to.x, y: drag.to.y, button:'left', clickCount:1 });
     await sleep(150);
-    assert.strictEqual(await evaluate('document.querySelectorAll("#clamps .clamp-row").length'), 1);
-    let cl = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).fixture.clamps[0]');
-    assert(cl.w === 80 && cl.d === 40 && cl.x === 50 && cl.y === 30, JSON.stringify(cl));
-    assert.strictEqual(cl.zTop, 15, 'высота прижима над заготовкой 15 мм → Z верха 15');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#visePads .clamp-row").length'), 1);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#clamps .clamp-row").length'), 0, 'подкладки не должны попадать в прижимы сверху');
+    let stPad = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    let pad = stPad.fixture.parallels[0];
+    assert(pad.w === 80 && pad.d === 40 && pad.x === 50 && pad.y === 30, JSON.stringify(pad));
+    assert.strictEqual(stPad.fixture.parallelH, 15);
+    assert.strictEqual(stPad.fixture.vise.gap, 15, 'высота подкладок поднимает заготовку на 15 мм');
     assert.strictEqual(await hidden('#drawClampHint'), true);
-    assert.strictEqual(await evaluate('document.querySelector("#clamps input[data-ck=h]").value'), '15');
-    /* правим высоту прижима в списке */
-    await evaluate(`(() => { const el = document.querySelector('#clamps input[data-ck="h"]'); el.value = '25'; el.dispatchEvent(new Event('input', { bubbles:true })); })()`);
+    assert.strictEqual(await evaluate('document.querySelector("#visePads input[data-pk=h]").value'), '15');
+    /* поднимаем подкладки на 60 мм: заготовка 12 мм выступает над губками на 17 мм */
+    await setVal('clampDrawH', '60'); await sleep(100);
+    stPad = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(stPad.fixture.parallelH, 60);
+    assert.strictEqual(stPad.fixture.vise.gap, 60, 'поле зазора синхронизируется с высотой подкладок');
+    assert((await text('#viseInfo')).includes('Вылет заготовки над тисками'), await text('#viseInfo'));
+    assert((await text('#viseInfo')).includes('17'), await text('#viseInfo'));
+    /* правим высоту подкладки в списке */
+    await evaluate(`(() => { const el = document.querySelector('#visePads input[data-pk="h"]'); el.value = '25'; el.dispatchEvent(new Event('input', { bubbles:true })); })()`);
     await sleep(80);
-    cl = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).fixture.clamps[0]');
-    assert.strictEqual(cl.zTop, 25);
-    assert((await text('#viseInfo')).includes('Прижимов:'), await text('#viseInfo'));
+    stPad = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(stPad.fixture.parallelH, 25);
+    assert.strictEqual(stPad.fixture.vise.gap, 25);
+    const geomPad = await evaluate(`(() => { const s = JSON.parse(localStorage.getItem('zagotovka3d-v4')); const g = window.ZagModel.geom(s); const vis = window.ZagFixture.viseGeometry(window.ZagFixture.viseEffective(s.fixture).v, g); return { gap: vis.gap, platformTop: vis.platformTop, stockZ0: vis.stock.z0, lift: vis.stock.z0 - vis.platformTop }; })()`);
+    assert.strictEqual(geomPad.lift, 25, 'заготовка поднята над платформой тисков на высоту подкладок: ' + JSON.stringify(geomPad));
+    assert((await text('#viseInfo')).includes('Подкладки:'), await text('#viseInfo'));
 
     /* переходы между отдельными экранами */
     await click('#stepNext'); await sleep(80);

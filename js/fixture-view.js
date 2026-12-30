@@ -61,9 +61,11 @@
     const type = fx.type === 'vise' ? 'vise' : 'clamps';
     const v = fx.vise || {};
     const rot = v.rot || { x: 0, y: 0, z: 0 };
-    let vis = null, gb = g;
+    let vis = null, gb = g, pads = [];
     if(type === 'vise'){
-      vis = F.viseGeometry(v, g);
+      const ve = F.viseEffective(fx);
+      vis = F.viseGeometry(ve.v, g);
+      pads = ve.parallels;
       gb = vis.stock;
     }
     const clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
@@ -94,6 +96,8 @@
         { top: '#1d2354', side: '#141a42', stroke: 'rgba(167,139,250,.75)', line: 1.3 });
       vis.jaws.forEach(j => boxFaces(faces, j.x0, j.x1, j.y0, j.y1, j.z0, j.z1,
         { top: '#3b3f7d', side: '#272b5e', stroke: 'rgba(196,181,253,.85)', line: 1.5 }));
+      pads.forEach(pr => boxFaces(faces, pr.x - pr.w / 2, pr.x + pr.w / 2, pr.y - pr.d / 2, pr.y + pr.d / 2, vis.platformTop, vis.stock.z0,
+        { top: 'rgba(192,132,252,.34)', side: 'rgba(124,58,237,.30)', stroke: 'rgba(216,180,254,.9)', line: 1.3 }));
     } else {
       parallels.forEach(pr => boxFaces(faces, pr.x - pr.w / 2, pr.x + pr.w / 2, pr.y - pr.d / 2, pr.y + pr.d / 2, tableTop, g.z0,
         { top: 'rgba(167,139,250,.25)', side: 'rgba(124,58,237,.22)', stroke: 'rgba(196,181,253,.55)', line: 1 }));

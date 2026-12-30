@@ -12,7 +12,7 @@
       card: $('cardFixture'), viewTop: $('viewTop'), ctop: $('ctop'),
       fixtureVise: $('fixtureVise'), fixtureClamps: $('fixtureClamps'),
       parallels: $('parallels'), addParallel: $('addParallel'),
-      clamps: $('clamps'), addClamp: $('addClamp'), drawClamp: $('drawClamp'),
+      clamps: $('clamps'), addClamp: $('addClamp'), drawClamp: $('drawClamp'), visePads: $('visePads'),
       clampDrawH: $('clampDrawH'), drawHint: $('drawClampHint'), drawBox: $('clampDrawBox'),
       onParallels: $('onParallels'), parallelH: $('parallelH'),
       viseGap: $('viseGap'), viseRotate: $('viseRotate'),
@@ -138,13 +138,81 @@
       });
     }
 
+    function padHeight(s){
+      return s.fixture.onParallels !== false && Array.isArray(s.fixture.parallels) && s.fixture.parallels.length
+        ? Math.max(0, Number(s.fixture.parallelH) || 0) : 0;
+    }
+    function renderVisePads(){
+      if(!els.visePads) return;
+      const s = state();
+      if(!s) return;
+      els.visePads.innerHTML = '';
+      const pads = s.fixture.onParallels !== false && Array.isArray(s.fixture.parallels) ? s.fixture.parallels : [];
+      if(!pads.length){
+        const d = document.createElement('div');
+        d.className = 'clamp-empty';
+        d.textContent = 'Подкладок нет — заготовка лежит на платформе или поднята на зазор «От верха платформы до низа детали».';
+        els.visePads.appendChild(d);
+        return;
+      }
+      const hVal = Math.max(0, Number(s.fixture.parallelH) || 0);
+      const labels = { x: 'X', y: 'Y', w: 'Шир.', d: 'Глуб.', h: 'Высота' };
+      pads.forEach((p, i) => {
+        const row = document.createElement('div');
+        row.className = 'clamp-row';
+        row.dataset.i = i;
+        const vals = { x: p.x, y: p.y, w: p.w, d: p.d, h: hVal };
+        row.innerHTML = ['x', 'y', 'w', 'd', 'h'].map(k =>
+          `<div class="fld"><label>${labels[k]}</label><input data-pk="${k}" type="number" step="1" value="${vals[k]}" aria-label="${labels[k]} подкладки ${i + 1}"></div>`
+        ).join('') + `<button class="icon-btn" data-pdel title="Удалить подкладку" aria-label="Удалить подкладку ${i + 1}">✕</button>`;
+        row.querySelector('[data-pdel]').addEventListener('click', () => {
+          const st = state();
+          st.fixture.parallels.splice(i, 1);
+          if(!st.fixture.parallels.length){
+            st.fixture.parallelH = 0;
+            if(st.fixture.vise) st.fixture.vise.gap = 0;
+          }
+          renderVisePads();
+          hooks.refresh();
+        });
+        row.querySelectorAll('input').forEach(inp => {
+          const k = inp.dataset.pk;
+          inp.addEventListener('input', () => {
+            const v = parseFloat(inp.value.replace(',', '.'));
+            const ok = isFinite(v) && Math.abs(v) <= M.MAX_COORD && ((k === 'w' || k === 'd') ? v > 0.1 : (k === 'h' ? v >= 0 : true));
+            if(!ok) return;
+            const st = state();
+            if(k === 'h'){
+              const hh = Math.max(0, v);
+              st.fixture.parallelH = hh;
+              if(st.fixture.vise) st.fixture.vise.gap = hh;
+              const drawH = $('clampDrawH');
+              if(drawH) drawH.value = hh;
+              els.visePads.querySelectorAll('input[data-pk="h"]').forEach(el => { if(el !== inp) el.value = hh; });
+            } else {
+              p[k] = v;
+            }
+            hooks.refresh();
+          });
+          inp.addEventListener('blur', () => {
+            const v = parseFloat(inp.value.replace(',', '.'));
+            const ok = isFinite(v) && Math.abs(v) <= M.MAX_COORD && ((k === 'w' || k === 'd') ? v > 0.1 : (k === 'h' ? v >= 0 : true));
+            if(!ok) inp.value = k === 'h' ? Math.max(0, Number(state().fixture.parallelH) || 0) : p[k];
+          });
+        });
+        els.visePads.appendChild(row);
+      });
+    }
+
     function renderInfo(){
       const s = state();
       if(!s || !els.viseInfo) return;
       const v = s.fixture && s.fixture.vise;
       const g = geom();
       if(s.fixture.type !== 'vise' || !v || !g){ els.viseInfo.innerHTML = ''; return; }
-      const vis = F.viseGeometry(v, g);
+      const ve = F.viseEffective(s.fixture);
+      const vis = F.viseGeometry(ve.v, g);
+      const pads = ve.parallels;
       const top = Math.max(g.z1, g.zMax != null ? g.zMax : g.z1, vis.stock.z1);
       const above = top - vis.jawTop;
       const clamps = Array.isArray(s.fixture.clamps) ? s.fixture.clamps : [];
@@ -154,12 +222,18 @@
       const parts = [];
       parts.push(`<div class="fixture-line"><b>${above >= 0 ? 'Вылет заготовки над тисками' : 'Заготовка ниже губок'}:</b> ${M.fmt(Math.abs(above))} мм <span class="tool-meta">(верх заготовки Z ${M.fmt(top)} · верх губок Z ${M.fmt(vis.jawTop)})</span></div>`);
       parts.push(`<div class="fixture-line"><b>Безопасная высота Z:</b> ${M.fmt(safe)} мм <span class="tool-meta">(верх губок/заготовки/прижимов + ${M.fmt(clear)})</span></div>`);
-      if(clamps.length) parts.push(`<div class="fixture-line"><b>Прижимов:</b> ${clamps.length} · верхний Z ${M.fmt(maxClamp)}</div>`);
+      if(pads.length) parts.push(`<div class="fixture-line"><b>Подкладки:</b> ${pads.length} · высота ${M.fmt(ve.padH)} мм — поднимают заготовку над платформой</div>`);
+      if(clamps.length) parts.push(`<div class="fixture-line"><b>Прижимов сверху:</b> ${clamps.length} · верхний Z ${M.fmt(maxClamp)}</div>`);
       els.viseInfo.innerHTML = parts.join('');
     }
 
     function render(s){
       if(!s) return;
+      const vv = s.fixture && s.fixture.vise;
+      if(s.fixture && s.fixture.type === 'vise' && vv){
+        const padH = padHeight(s);
+        if(padH > (Number(vv.gap) || 0)) vv.gap = padH;
+      }
       F.renderFixture(s);
       const v = s.fixture && s.fixture.vise;
       if(els.rotInfo && v) els.rotInfo.textContent = `X ${F.qrot(v.rot && v.rot.x) * 90}° · Y ${F.qrot(v.rot && v.rot.y) * 90}° · Z ${F.qrot(v.rot && v.rot.z) * 90}°`;
@@ -171,6 +245,7 @@
       if(!s) return;
       render(s);
       renderParallels();
+      renderVisePads();
       renderClamps();
     }
 
@@ -238,11 +313,20 @@
       if(!s || !g) return;
       const hRaw = els.clampDrawH ? parseFloat(els.clampDrawH.value.replace(',', '.')) : 10;
       const h = isFinite(hRaw) && hRaw >= 0 ? hRaw : 10;
-      if(!Array.isArray(s.fixture.clamps)) s.fixture.clamps = [];
-      s.fixture.clamps.push({
-        x: round1((x0 + x1) / 2), y: round1((y0 + y1) / 2), w, d, zTop: round1(g.z1 + h)
-      });
-      renderClamps();
+      const cx = round1((x0 + x1) / 2), cy = round1((y0 + y1) / 2);
+      if(s.fixture.type === 'vise'){
+        if(!Array.isArray(s.fixture.parallels)) s.fixture.parallels = [];
+        s.fixture.onParallels = true;
+        s.fixture.parallels.push({ x: cx, y: cy, w, d });
+        s.fixture.parallelH = h;
+        if(!s.fixture.vise) s.fixture.vise = { orientation: 'x', gap: h, jawW: 50, jawL: 155, jawH: 55, platformH: 10, rot: { x: 0, y: 0, z: 0 } };
+        s.fixture.vise.gap = h;
+        renderVisePads();
+      } else {
+        if(!Array.isArray(s.fixture.clamps)) s.fixture.clamps = [];
+        s.fixture.clamps.push({ x: cx, y: cy, w, d, zTop: round1(g.z1 + h) });
+        renderClamps();
+      }
       hooks.refresh();
     }
 
@@ -269,6 +353,9 @@
           const val = parseFloat(els.viseGap.value.replace(',', '.'));
           if(v && isFinite(val) && val >= 0 && val <= M.MAX_COORD){
             v.gap = val;
+            if(Array.isArray(s.fixture.parallels) && s.fixture.parallels.length) s.fixture.parallelH = val;
+            if(els.drawClamp && $('clampDrawH')) $('clampDrawH').value = val;
+            if(els.visePads) els.visePads.querySelectorAll('input[data-pk="h"]').forEach(el => { el.value = val; });
             hooks.refresh();
           }
         });
@@ -333,6 +420,22 @@
         s.fixture.parallels.push({ x: Math.round((g.x0 + g.x1) / 2), y, w: span, d });
         renderParallels();
         hooks.refresh();
+      });
+      const drawH = $('clampDrawH');
+      if(drawH) drawH.addEventListener('input', () => {
+        const s = state();
+        if(!s || s.fixture.type !== 'vise') return;
+        const val = parseFloat(drawH.value.replace(',', '.'));
+        if(!isFinite(val) || val < 0 || val > M.MAX_COORD) return;
+        if(Array.isArray(s.fixture.parallels) && s.fixture.parallels.length){
+          s.fixture.parallelH = val;
+          if(s.fixture.vise) s.fixture.vise.gap = val;
+          if(els.visePads) els.visePads.querySelectorAll('input[data-pk="h"]').forEach(el => { el.value = val; });
+          const gapInput = $('viseGap');
+          if(gapInput && document.activeElement !== gapInput) gapInput.value = val;
+          if(els.viseInfo) renderInfo();
+          hooks.refresh();
+        }
       });
       if(els.drawClamp) els.drawClamp.addEventListener('click', toggleDraw);
 

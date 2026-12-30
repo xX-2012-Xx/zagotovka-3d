@@ -238,6 +238,18 @@
           <div class="tune-hint">Заготовка вращается вокруг центра по осям X, Y, Z с шагом 90° — видно в диметрии, от этого зависит её положение в тисках и вылет над губками.</div>
         </div>
         <div id="viseInfo" class="fixture-info" aria-live="polite"></div>
+        <div id="visePadEditor" class="pad-block">
+          <div class="subhead"><span>Подкладки под заготовкой</span></div>
+          <div class="note" style="margin-top:4px">Нарисуйте подкладки мышью на виде сверху поверх контура заготовки и задайте высоту — заготовка поднимется над платформой тисков на эту высоту (вылет над тисками пересчитается).</div>
+          <div class="add-row" style="margin-top:8px">
+            <button class="addbtn" id="drawClamp" type="button" title="Нарисовать прямоугольник подкладки мышью на виде сверху">+ Добавить подкладки</button>
+          </div>
+          <div class="grid2" style="margin-top:8px">
+            <div class="fld"><label>Высота подкладок (подъём заготовки), мм</label><input id="clampDrawH" type="number" min="0" step="1" value="10" aria-label="Высота подкладок, мм"></div>
+          </div>
+          <div id="drawClampHint" class="draw-hint hidden">Протяните мышью прямоугольник по виду сверху поверх заготовки. Esc — отмена.</div>
+          <div id="visePads"></div>
+        </div>
         <div id="visePreview" class="vise-preview" aria-label="Схема стола и тисков"></div>
       </div>
       <div id="fixtureClamps" class="fixture-block">
@@ -250,18 +262,13 @@
         <div class="note">У подкладок важны места, а не высота: по зонам подкладок нельзя сверлить/резать насквозь и ниже дна заготовки. Пусто — подкладки не заданы, проверка по зонам не выполняется; высота нужна только для зазора под деталью и перебега.</div>
       </div>
       <div id="clampEditor" class="fixture-block">
-        <div class="subhead"><span>Прижимы поверх заготовки</span></div>
-        <div class="note" style="margin-top:4px">Нарисуйте прижим мышью на виде сверху поверх заготовки или добавьте вручную. Высота считается от верха заготовки и нужна для расчёта вылета заготовки над тисками, безопасной высоты и проверки державки.</div>
+        <div class="subhead"><span>Прижимы сверху (зоны столкновений)</span></div>
+        <div class="note" style="margin-top:4px">Прижим задаётся прямоугольником в плане и высотой Z верха (G54); инструмент, державка и шпиндель не имеют права заходить в него и ниже стола/подкладок.</div>
         <div class="add-row" style="margin-top:8px">
-          <button class="addbtn" id="drawClamp" type="button" title="Нарисовать прямоугольник прижима мышью на виде сверху">+ Добавить подкладки</button>
           <button class="addbtn" id="addClamp" type="button">+ Прижим вручную</button>
         </div>
-        <div class="grid2" style="margin-top:8px">
-          <div class="fld"><label>Высота прижима над заготовкой, мм</label><input id="clampDrawH" type="number" min="0" step="1" value="10" aria-label="Высота прижима над заготовкой, мм"></div>
-        </div>
-        <div id="drawClampHint" class="draw-hint hidden">Протяните мышью прямоугольник по виду сверху поверх заготовки. Esc — отмена.</div>
         <div id="clamps"></div>
-        <div class="note" id="clampsNote">Прижим задаётся прямоугольником в плане и высотой Z верха (G54). Инструмент, державка и шпиндель не имеют права заходить в него и ниже стола/подкладок; вылет и державка берутся из инструмента.</div>
+        <div class="note" id="clampsNote">Вылет и державка берутся из инструмента; высота прижима учитывается в безопасной высоте и проверке державки.</div>
       </div>
     </section>
 

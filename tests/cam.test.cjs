@@ -1367,4 +1367,21 @@ t('тиски: прижимы поверх заготовки и поворот 
   assert.strictEqual(rr.safeZ, 44, 'верх повёрнутой заготовки Z24 выше губок Z19 → безопасная Z44');
 });
 
+t('тиски: подкладки под заготовкой поднимают её и блокируют проход сквозь зону подкладки', () => {
+  const s = boxState(100, 60, 12);
+  s.fixture.type = 'vise';
+  s.fixture.parallels = [{ x: 50, y: 30, w: 40, d: 30 }];
+  s.fixture.parallelH = 20;
+  s.fixture.vise.gap = 0;
+  s.ops = [M.normalizeOp({ type: 'hole', x: 50, y: 30, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5' })];
+  const r = C.generate(s);
+  assert.strictEqual(r.ok, false);
+  assert(r.errors.some(e => e.includes('подкладку №1')), JSON.stringify(r.errors));
+  s.ops = [M.normalizeOp({ type: 'hole', x: 15, y: 15, d: 8.5, depth: 0, through: true, toolId: 'drill-8.5' })];
+  const r2 = C.generate(s);
+  assert.strictEqual(r2.ok, true, JSON.stringify(r2.errors));
+  assert.strictEqual(r2.breakthrough, 1, 'подкладки подняли деталь на 20 мм — перебег 1 мм возможен');
+  assert.strictEqual(r2.safeZ, 43, 'платформа опущена на 20 мм: верх губок Z23 + 20 = 43');
+});
+
 console.log(ok + ' tests passed');
