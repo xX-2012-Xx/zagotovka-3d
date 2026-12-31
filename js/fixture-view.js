@@ -68,7 +68,7 @@
     }
     const clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
     const parallels = type !== 'vise' && fx.onParallels !== false && Array.isArray(fx.parallels) ? fx.parallels : [];
-    const faces = [];
+    const tableFaces = [], faces = [];
     const cx = (g.x0 + g.x1) / 2, cy = (g.y0 + g.y1) / 2, cz = (g.z0 + g.z1) / 2;
     const rotPt = p => {
       const q = F.rotXYZ(p.x - cx, p.y - cy, p.z - cz, rot);
@@ -90,7 +90,7 @@
       tableYc = cy;
     }
     const tableY0 = tableYc - TY / 2;
-    boxFaces(faces, tableX0, tableX0 + TX, tableY0, tableY0 + TY, tableTop - 24, tableTop,
+    boxFaces(tableFaces, tableX0, tableX0 + TX, tableY0, tableY0 + TY, tableTop - 24, tableTop,
       { top: '#111a33', side: '#080c20', stroke: 'rgba(100,116,139,.55)', line: 1.2, alpha: 0.9 });
 
     if(type === 'vise'){
@@ -127,7 +127,7 @@
       return { u: qx * rx + qy * ry, v: qx * ux + qy * uy + qz * uz, d: qx * dx + qy * dy + qz * dz };
     };
     let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
-    faces.forEach(f => f.pts.forEach(p => {
+    tableFaces.concat(faces).forEach(f => f.pts.forEach(p => {
       const l = loc(p);
       if(l.u < minU) minU = l.u; if(l.u > maxU) maxU = l.u;
       if(l.v < minV) minV = l.v; if(l.v > maxV) maxV = l.v;
@@ -141,9 +141,12 @@
       return { x: ox + l.u * scale, y: oy - l.v * scale, d: l.d };
     };
 
-    faces.forEach(f => { f.proj = f.pts.map(P); f.depth = f.proj.reduce((a, q) => a + q.d, 0) / f.proj.length; });
-    faces.sort((a, b) => a.depth - b.depth);
-    faces.forEach(f => {
+    const prep = arr => {
+      arr.forEach(f => { f.proj = f.pts.map(P); f.depth = f.proj.reduce((a, q) => a + q.d, 0) / f.proj.length; });
+      arr.sort((a, b) => a.depth - b.depth);
+      return arr;
+    };
+    const paint = arr => arr.forEach(f => {
       ctx.save();
       ctx.globalAlpha = f.alpha;
       poly(ctx, f.proj);
@@ -155,6 +158,10 @@
       ctx.stroke();
       ctx.restore();
     });
+    prep(tableFaces); prep(faces);
+    /* стол — отдельный нижний слой (сверху камеры он всегда позади оснастки и заготовки) */
+    if(Math.sin(el) >= 0){ paint(tableFaces); paint(faces); }
+    else { paint(faces); paint(tableFaces); }
 
     /* G53: машинный ноль в левом ближнем углу стола */
     const g53 = { x: tableX0, y: tableY0, z: tableTop };
