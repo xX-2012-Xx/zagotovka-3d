@@ -2490,6 +2490,56 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
+  await test('зажим: отдельное окно размеров и положения тисков и патрона', async () => {
+    const setFk = (key, val) => evaluate(`(() => { const el = document.querySelector('[data-fk="${key}"]'); el.value = ${JSON.stringify(String(val))}; el.dispatchEvent(new Event('input', { bubbles:true })); })()`);
+    await click('#preset'); await click('#clear'); await click('#preset'); await sleep(120);
+    await click('#projectSteps button[data-step="fixture"]'); await sleep(80);
+    await click('#cardFixture [data-fixture="vise"]'); await sleep(100);
+    assert.strictEqual(await hidden('#fixtureDlg'), true);
+    await click('#fixtureDlgOpen'); await sleep(100);
+    assert.strictEqual(await hidden('#fixtureDlg'), false, 'окно настройки зажима открылось');
+    assert.strictEqual(await hidden('#fixtureDlgVise'), false);
+    assert.strictEqual(await hidden('#fixtureDlgChuck'), true);
+    assert.strictEqual(await evaluate('document.querySelector(\'[data-fdlg-tab="clamps"]\').disabled'), true, 'прижимы — позже');
+    await setFk('vise.jawW', '40'); await setFk('vise.offsetX', '80'); await sleep(100);
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.fixture.vise.jawW, 40);
+    assert.strictEqual(st.fixture.vise.offsetX, 80);
+    /* вкладка «Патрон» включает патрон и даёт настроить его размеры и положение */
+    await click('[data-fdlg-tab="chuck"]'); await sleep(120);
+    assert.strictEqual(await hidden('#fixtureDlgChuck'), false);
+    assert.strictEqual(await hidden('#fixtureDlgVise'), true);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.fixture.type, 'chuck');
+    await setFk('chuck.dia', '200'); await setFk('chuck.height', '80'); await setFk('chuck.posX', '120'); await setFk('chuck.posY', '150'); await sleep(120);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.fixture.chuck.dia, 200);
+    assert.strictEqual(st.fixture.chuck.height, 80);
+    assert.strictEqual(st.fixture.chuck.posX, 120);
+    assert.strictEqual(st.fixture.chuck.posY, 150);
+    const view = await evaluate(`(() => { const s = JSON.parse(localStorage.getItem('zagotovka3d-v4')); const out = window.ZagFixtureView.draw3D(document.getElementById('c3d'), s, { az:-55, el:28, zoom:1 }); return { table: out.table, chuck: out.chuck }; })()`);
+    assert(view.chuck && view.chuck.dia === 200 && view.chuck.posX === 120 && view.chuck.posY === 150, JSON.stringify(view));
+    await click('#fixtureDlgOk'); await sleep(80);
+    assert.strictEqual(await hidden('#fixtureDlg'), true);
+    assert.strictEqual(await hidden('#fixtureChuck'), false, 'блок патрона виден в карточке');
+    assert.strictEqual(await hidden('#fixtureVise'), true);
+    assert((await text('#chuckInfo')).includes('Ø200'), await text('#chuckInfo'));
+    assert((await text('#chuckInfo')).includes('120'), await text('#chuckInfo'));
+    assert((await canvasInk('c3d')) > 20);
+    /* обратно на тиски: их размеры сохранились */
+    await click('#cardFixture [data-fixture="vise"]'); await sleep(100);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.fixture.type, 'vise');
+    assert.strictEqual(st.fixture.vise.jawW, 40);
+    assert.strictEqual(st.fixture.vise.offsetX, 80);
+    assert.strictEqual(await hidden('#fixtureChuck'), true);
+    assert.strictEqual(await hidden('#fixtureVise'), false);
+    await click('#fixtureDlgOpen'); await sleep(80);
+    assert.strictEqual(await hidden('#fixtureDlgVise'), false, 'окно открывается на активном зажиме');
+    await click('#fixtureDlgClose'); await sleep(60);
+    await click('#preset');
+  });
+
   await test('окно проектов показывается всегда, старое состояние попадает в список', async () => {
     await evaluate(`(() => {
       const k = 'zagotovka3d-v4';

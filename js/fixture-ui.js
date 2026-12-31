@@ -10,13 +10,13 @@
   function create(hooks){
     const els = {
       card: $('cardFixture'), viewTop: $('viewTop'), ctop: $('ctop'),
-      fixtureVise: $('fixtureVise'), fixtureClamps: $('fixtureClamps'),
+      fixtureVise: $('fixtureVise'), fixtureChuck: $('fixtureChuck'), fixtureClamps: $('fixtureClamps'),
       parallels: $('parallels'), addParallel: $('addParallel'),
       clamps: $('clamps'), addClamp: $('addClamp'), drawClamp: $('drawClamp'), visePads: $('visePads'),
       clampDrawH: $('clampDrawH'), drawHint: $('drawClampHint'), drawBox: $('clampDrawBox'),
       onParallels: $('onParallels'), parallelH: $('parallelH'),
-      viseGap: $('viseGap'), viseRotate: $('viseRotate'),
-      rotInfo: $('stockRotInfo'), viseInfo: $('viseInfo')
+      viseGap: $('viseGap'), viseRotate: $('viseRotate'), stockRotBlock: $('stockRotBlock'),
+      rotInfo: $('stockRotInfo'), viseInfo: $('viseInfo'), chuckInfo: $('chuckInfo')
     };
     let drawing = false;
     let drag = null;
@@ -31,6 +31,13 @@
       if(!s.fixture.vise) s.fixture.vise = { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, rot: { x: 0, y: 0, z: 0 } };
       if(!s.fixture.vise.rot) s.fixture.vise.rot = { x: 0, y: 0, z: 0 };
       return s.fixture.vise;
+    }
+    function ensureChuck(){
+      const s = state();
+      if(!s) return null;
+      if(!s.fixture) s.fixture = { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400, offsetX: 50, offsetY: 50, rot: { x: 0, y: 0, z: 0 } } };
+      if(!s.fixture.chuck) s.fixture.chuck = { dia: 160, height: 65, jawH: 35, jawW: 22, posX: 350, posY: 200 };
+      return s.fixture.chuck;
     }
 
     function renderParallels(){
@@ -209,6 +216,20 @@
       if(!s || !els.viseInfo) return;
       const v = s.fixture && s.fixture.vise;
       const g = geom();
+      const clear = window.ZagCam && window.ZagCam.MACHINE ? window.ZagCam.MACHINE.clearance : 20;
+      if(els.chuckInfo){
+        if(s.fixture.type === 'chuck' && s.fixture.chuck && g){
+          const chk = F.chuckGeometry(s.fixture.chuck, g);
+          const top = Math.max(g.z1, g.zMax != null ? g.zMax : g.z1, chk.jawTop);
+          const above = top - chk.jawTop;
+          const parts = [];
+          parts.push(`<div class="fixture-line"><b>Патрон:</b> Ø${M.fmt(chk.dia)} × H${M.fmt(chk.height)} мм · кулачки 3 × ${M.fmt(chk.jawH)} мм</div>`);
+          parts.push(`<div class="fixture-line"><b>Положение на столе:</b> центр X ${M.fmt(chk.posX)} мм от левого края · Y ${M.fmt(chk.posY)} мм от ближнего края</div>`);
+          parts.push(`<div class="fixture-line"><b>${above >= 0 ? 'Вылет заготовки над кулачками' : 'Заготовка ниже кулачков'}:</b> ${M.fmt(Math.abs(above))} мм <span class="tool-meta">(верх заготовки Z ${M.fmt(top)} · верх кулачков Z ${M.fmt(chk.jawTop)})</span></div>`);
+          parts.push(`<div class="fixture-line"><b>Безопасная высота Z:</b> ${M.fmt(LimSafe(top, chk.jawTop, s, clear))} мм <span class="tool-meta">(верх кулачков/заготовки/прижимов + ${M.fmt(clear)})</span></div>`);
+          els.chuckInfo.innerHTML = parts.join('');
+        } else els.chuckInfo.innerHTML = '';
+      }
       if(s.fixture.type !== 'vise' || !v || !g){ els.viseInfo.innerHTML = ''; return; }
       const ve = F.viseEffective(s.fixture);
       const vis = F.viseGeometry(ve.v, g);
@@ -217,7 +238,6 @@
       const above = top - vis.jawTop;
       const clamps = Array.isArray(s.fixture.clamps) ? s.fixture.clamps : [];
       const maxClamp = clamps.reduce((m, c) => Math.max(m, c.zTop), -Infinity);
-      const clear = window.ZagCam && window.ZagCam.MACHINE ? window.ZagCam.MACHINE.clearance : 20;
       const safe = Math.max(top, vis.jawTop, isFinite(maxClamp) ? maxClamp : -Infinity) + clear;
       const parts = [];
       parts.push(`<div class="fixture-line"><b>${above >= 0 ? 'Вылет заготовки над тисками' : 'Заготовка ниже губок'}:</b> ${M.fmt(Math.abs(above))} мм <span class="tool-meta">(верх заготовки Z ${M.fmt(top)} · верх губок Z ${M.fmt(vis.jawTop)})</span></div>`);
@@ -226,15 +246,22 @@
       if(clamps.length) parts.push(`<div class="fixture-line"><b>Прижимов сверху:</b> ${clamps.length} · верхний Z ${M.fmt(maxClamp)}</div>`);
       els.viseInfo.innerHTML = parts.join('');
     }
+    function LimSafe(top, jawTop, s, clear){
+      const clamps = Array.isArray(s.fixture.clamps) ? s.fixture.clamps : [];
+      const maxClamp = clamps.reduce((m, c) => Math.max(m, c.zTop), -Infinity);
+      return Math.max(top, jawTop, isFinite(maxClamp) ? maxClamp : -Infinity) + clear;
+    }
 
     function render(s){
       if(!s) return;
+      if(s.fixture && s.fixture.type === 'chuck') ensureChuck();
       const vv = s.fixture && s.fixture.vise;
       if(s.fixture && s.fixture.type === 'vise' && vv){
         const padH = padHeight(s);
         if(padH > (Number(vv.gap) || 0)) vv.gap = padH;
       }
       F.renderFixture(s);
+      if(els.stockRotBlock) els.stockRotBlock.classList.toggle('hidden', s.fixture.type === 'clamps');
       const v = s.fixture && s.fixture.vise;
       if(els.rotInfo && v) els.rotInfo.textContent = `X ${F.qrot(v.rot && v.rot.x) * 90}° · Y ${F.qrot(v.rot && v.rot.y) * 90}° · Z ${F.qrot(v.rot && v.rot.z) * 90}°`;
       renderInfo();
@@ -334,7 +361,8 @@
       if(els.card) els.card.querySelectorAll('[data-fixture]').forEach(b => {
         b.addEventListener('click', () => {
           const t = b.dataset.fixture;
-          if(t === 'chuck' || (t !== 'vise' && t !== 'clamps')) return;
+          if(t !== 'vise' && t !== 'clamps' && t !== 'chuck') return;
+          if(t === 'chuck') ensureChuck();
           state().fixture.type = t;
           renderLists(state());
           hooks.refresh();

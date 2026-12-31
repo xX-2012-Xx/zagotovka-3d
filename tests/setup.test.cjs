@@ -147,4 +147,24 @@ t('общая УП по установам: секции, M00 и перезан�
   assert.strictEqual(Z.generateProgram(M.defaultState(), 'fanuc-0i-mf'), null, 'для одного устава общая УП не нужна');
 });
 
+t('патрон: нормализация размеров/положения и геометрия 3-кулачкового', () => {
+  const raw = M.defaultState();
+  raw.fixture.type = 'chuck';
+  raw.fixture.chuck = { dia: 200, height: 80, jawH: 40, jawW: 25, posX: 120, posY: 150 };
+  const n = M.normalize(raw);
+  assert.strictEqual(n.fixture.type, 'chuck');
+  assert.deepStrictEqual(n.fixture.chuck, { dia: 200, height: 80, jawH: 40, jawW: 25, posX: 120, posY: 150 });
+  const g = M.geom(n);
+  const chk = F.chuckGeometry(n.fixture.chuck, g);
+  assert.strictEqual(chk.R, 100);
+  assert.strictEqual(chk.jaws.length, 3);
+  assert.strictEqual(chk.z1, g.z0, 'верх корпуса под заготовкой');
+  assert(chk.jawTop <= g.z1, 'кулачки не выше верха заготовки');
+  assert.strictEqual(chk.posX, 120); assert.strictEqual(chk.posY, 150);
+  const fi = F.fixtureInfo(n, g, 20, 1);
+  assert.strictEqual(fi.type, 'chuck');
+  assert.strictEqual(fi.breakthrough, 0, 'сквозной проход в патрон запрещён');
+  assert(fi.safeZ >= g.z1 + 20);
+});
+
 console.log(ok + ' tests passed');

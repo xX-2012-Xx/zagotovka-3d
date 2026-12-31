@@ -21,7 +21,7 @@
 
   function activeRot(state){
     const fx = state && state.fixture;
-    if(!fx || fx.type !== 'vise' || !fx.vise) return null;
+    if(!fx || (fx.type !== 'vise' && fx.type !== 'chuck') || !fx.vise) return null;
     const r = fx.vise.rot || {};
     const x = q(r.x) * 90, y = q(r.y) * 90, z = q(r.z) * 90;
     return (x || y || z) ? { x, y, z } : null;

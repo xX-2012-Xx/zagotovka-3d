@@ -47,7 +47,8 @@ t('emptyState: материал, пост, оснастка по умолчан�
   assert.strictEqual(C.MACHINE.clearance, 20, 'безопасная высота по умолчанию — 20 мм');
   assert.deepStrictEqual(s.fixture, {
     type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [],
-    vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400, rot: { x: 0, y: 0, z: 0 } }
+    vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400, offsetX: 50, offsetY: 50, rot: { x: 0, y: 0, z: 0 } },
+    chuck: { dia: 160, height: 65, jawH: 35, jawW: 22, posX: 350, posY: 200 }
   });
   const r = C.generate(s, 'fanuc-0i-mf');
   assert.strictEqual(r.ok, false);

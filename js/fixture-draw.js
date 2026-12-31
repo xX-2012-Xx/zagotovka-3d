@@ -3,12 +3,13 @@
 (() => {
   'use strict';
 
+  const M = window.ZagModel;
   const F = window.ZagFixture;
   const FONT = '"Segoe UI", system-ui, sans-serif';
 
   function plan(state, g){
     const fx = state.fixture || {};
-    const type = fx.type === 'vise' ? 'vise' : 'clamps';
+    const type = fx.type === 'vise' ? 'vise' : (fx.type === 'chuck' ? 'chuck' : 'clamps');
     if(type === 'vise' && fx.vise){
       const ve = F.viseEffective(fx);
       const vis = F.viseGeometry(ve.v, g);
@@ -16,6 +17,13 @@
       const parallels = ve.parallels;
       return {
         type, vise: vis, parallels, clamps, baseZ: vis.platformTop, padTop: vis.stock.z0, padH: ve.padH
+      };
+    }
+    if(type === 'chuck' && fx.chuck){
+      const chk = F.chuckGeometry(fx.chuck, g);
+      const clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
+      return {
+        type: 'chuck', vise: null, chuck: chk, parallels: [], clamps, baseZ: chk.z0, padTop: g.z0, padH: 0
       };
     }
     const parallels = fx.onParallels !== false && Array.isArray(fx.parallels) ? fx.parallels : [];
@@ -40,6 +48,10 @@
       rectPts(out, p.x0, p.x1, p.y0, p.y1, p.z0, p.z1);
       fd.vise.jaws.forEach(j => rectPts(out, j.x0, j.x1, j.y0, j.y1, j.z0, j.z1));
     }
+    if(fd.chuck){
+      const c = fd.chuck;
+      rectPts(out, c.cx - c.R, c.cx + c.R, c.cy - c.R, c.cy + c.R, c.z0, Math.max(c.z1, c.jawTop));
+    }
     fd.parallels.forEach(pr => rectPts(out, pr.x - pr.w / 2, pr.x + pr.w / 2, pr.y - pr.d / 2, pr.y + pr.d / 2, fd.baseZ, fd.padTop));
     fd.clamps.forEach(c => rectPts(out, c.x - c.w / 2, c.x + c.w / 2, c.y - c.d / 2, c.y + c.d / 2, fd.baseZ, Math.max(c.zTop, fd.baseZ + 1)));
     return out;
@@ -50,6 +62,10 @@
     if(fd.vise){
       const p = fd.vise.platform;
       addRect(p.x0, p.x1, p.y0, p.y1);
+    }
+    if(fd.chuck){
+      const c = fd.chuck;
+      addRect(c.cx - c.R, c.cx + c.R, c.cy - c.R, c.cy + c.R);
     }
     fd.parallels.forEach(pr => addRect(pr.x - pr.w / 2, pr.x + pr.w / 2, pr.y - pr.d / 2, pr.y + pr.d / 2));
     fd.clamps.forEach(c => addRect(c.x - c.w / 2, c.x + c.w / 2, c.y - c.d / 2, c.y + c.d / 2));
@@ -101,7 +117,40 @@
     }
   }
 
+  function drawPrism(ctx, P, basePts, z0, z1, style){
+    const top = basePts.map(p => P({ x: p.x, y: p.y, z: z1 }));
+    const bot = basePts.map(p => P({ x: p.x, y: p.y, z: z0 }));
+    const faces = [{ pts: top, top: true }, { pts: bot }];
+    for(let i = 0; i < basePts.length; i++){
+      const j = (i + 1) % basePts.length;
+      faces.push({ pts: [bot[i], bot[j], top[j], top[i]] });
+    }
+    faces.forEach(f => { f.depth = f.pts.reduce((a, p) => a + (p.d || 0), 0) / f.pts.length; });
+    faces.sort((a, b) => a.depth - b.depth);
+    ctx.save();
+    ctx.lineJoin = 'round';
+    faces.forEach(f => {
+      poly(ctx, f.pts);
+      ctx.fillStyle = f.top ? (style.top || style.fill) : style.fill;
+      ctx.fill();
+      ctx.strokeStyle = style.stroke;
+      ctx.lineWidth = style.line || 1.2;
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
   function draw3DBase(ctx, P, state, g, fd){
+    if(fd.chuck){
+      const c = fd.chuck;
+      drawPrism(ctx, P, M.circlePoints(c.cx, c.cy, c.R, 28), c.z0, c.z1, {
+        fill: 'rgba(202,138,4,.11)', top: 'rgba(253,224,71,.16)', stroke: 'rgba(253,224,71,.25)', line: 1
+      });
+      c.jaws.forEach(j => drawPrism(ctx, P, j.points, c.z1, c.jawTop, {
+        fill: 'rgba(250,204,21,.24)', top: 'rgba(253,224,71,.30)', stroke: 'rgba(254,249,195,.95)', line: 1.4
+      }));
+      const lb = P({ x: c.cx, y: c.cy, z: Math.max(c.z1, c.jawTop) });
+      text(ctx, 'Патрон', lb.x, lb.y, '#fef9c3');
+    }
     if(fd.vise){
       const v = fd.vise;
       const p = v.platform;
@@ -131,6 +180,23 @@
   function drawTopBase(ctx, T, state, g, fd){
     ctx.save();
     ctx.lineJoin = 'round';
+    if(fd.chuck){
+      const c = fd.chuck;
+      poly(ctx, M.circlePoints(c.cx, c.cy, c.R, 48).map(p => T(p.x, p.y)));
+      ctx.fillStyle = 'rgba(253,224,71,.07)';
+      ctx.strokeStyle = 'rgba(253,224,71,.55)';
+      ctx.lineWidth = 1.4;
+      ctx.fill(); ctx.stroke();
+      c.jaws.forEach(j => {
+        poly(ctx, j.points.map(p => T(p.x, p.y)));
+        ctx.fillStyle = 'rgba(250,204,21,.28)';
+        ctx.strokeStyle = 'rgba(254,249,195,.95)';
+        ctx.lineWidth = 1.5;
+        ctx.fill(); ctx.stroke();
+      });
+      const cc = T(c.cx, c.cy);
+      text(ctx, 'Патрон', cc.x, cc.y, '#fef9c3');
+    }
     if(fd.vise){
       const p = fd.vise.platform;
       const a = T(p.x0, p.y1), b = T(p.x1, p.y0);

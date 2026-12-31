@@ -2568,7 +2568,6 @@
   /* ---------- кнопки ---------- */
 
   els.preset.addEventListener('click', () => applyState(M.defaultState()));
-
   els.clear.addEventListener('click', () => {
     if(!state.stock) return;
     state.ops = [];
@@ -3037,6 +3036,7 @@
   /* ---------- старт ---------- */
   projects.bind();
   fixtureUi.bind();
+  if(window.ZagFixtureConfig) window.ZagFixtureConfig.bind({ getState: () => state, onChange: () => { renderFixtureLists(); refresh(); } });
   window.ZagSideFeatures.bind({ refresh: () => refresh() });
   function reloadSetups(added){
     closeFaceMenu();

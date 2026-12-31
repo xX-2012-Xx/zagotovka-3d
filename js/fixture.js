@@ -35,6 +35,29 @@
     return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), z0: Math.min(...zs), z1: Math.max(...zs), cx, cy, cz, rot };
   }
 
+  /* Патрон: корпус-цилиндр на столе, 3 кулачка через 120° вокруг заготовки. */
+  function chuckGeometry(c, g){
+    const dia = Math.max(20, Number(c && c.dia) || 160);
+    const R = dia / 2;
+    const H = Math.max(1, Number(c && c.height) || 65);
+    const jawH = Math.max(0, Number(c && c.jawH) || 35);
+    const jawW = Math.max(1, Number(c && c.jawW) || 22);
+    const cx = (g.x0 + g.x1) / 2, cy = (g.y0 + g.y1) / 2;
+    const z1 = g.z0, z0 = z1 - H, jawTop = Math.min(g.z1, z1 + jawH);
+    const innerR = Math.max(4, Math.min(R * 0.45, Math.max(4, R - jawW)));
+    const outerR = Math.max(innerR + 4, R * 0.84);
+    const jaws = [];
+    for(let k = 0; k < 3; k++){
+      const a = (k * 120 + 90) * Math.PI / 180;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const pts = [[innerR, -jawW / 2], [outerR, -jawW / 2], [outerR, jawW / 2], [innerR, jawW / 2]]
+        .map(([r, t]) => ({ x: cx + r * ca - t * sa, y: cy + r * sa + t * ca }));
+      jaws.push({ points: pts, angle: a });
+    }
+    const numOr = (v, d) => Number.isFinite(Number(v)) ? Number(v) : d;
+    return { cx, cy, R, dia, height: H, jawH, jawW, z0, z1, jawTop, innerR, outerR, jaws, posX: numOr(c && c.posX, 350), posY: numOr(c && c.posY, 200) };
+  }
+
   /* orientation 'x' — зажим вдоль X (губки слева/справа, длиной вдоль Y);
      orientation 'y' — зажим вдоль Y (губки сверху/снизу, длиной вдоль X);
      gap — расстояние от верха платформы до низа детали. */
@@ -78,13 +101,19 @@
     const fx = state.fixture || { onParallels: true, parallelH: 10, parallels: [], clamps: [] };
     const type = fx.type === 'vise' ? 'vise' : (fx.type === 'chuck' ? 'chuck' : 'clamps');
     const onPar = fx.onParallels !== false;
-    let parallelH, tableZ, clamps, parallels, vise = null;
+    let parallelH, tableZ, clamps, parallels, vise = null, chuck = null;
     if(type === 'vise' && fx.vise){
       const ve = viseEffective(fx);
       vise = viseGeometry(ve.v, g);
       clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
       parallels = ve.parallels; parallelH = ve.padH;
       tableZ = vise.platformTop;
+    } else if(type === 'chuck' && fx.chuck){
+      chuck = chuckGeometry(fx.chuck, g);
+      clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
+      parallels = onPar && Array.isArray(fx.parallels) ? fx.parallels : [];
+      parallelH = 0;
+      tableZ = chuck.z1;
     } else {
       /* высота подкладок не важна для проверки зон; для стола/перебега достаточно ≥1.5 мм при наличии подкладок */
       parallelH = onPar ? Math.max(Math.max(0, Number(fx.parallelH) || 0), 1.5) : 0;
@@ -92,13 +121,14 @@
       clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
       parallels = onPar && Array.isArray(fx.parallels) ? fx.parallels : [];
     }
-    let top = Math.max(g.z1, g.zMax != null ? g.zMax : g.z1, vise ? vise.stock.z1 : -Infinity);
+    let top = Math.max(g.z1, g.zMax != null ? g.zMax : g.z1, vise ? vise.stock.z1 : -Infinity, chuck ? chuck.jawTop : -Infinity);
     clamps.forEach(c => { if(c.zTop > top) top = c.zTop; });
     if(vise && vise.jawTop > top) top = vise.jawTop;
+    if(chuck && chuck.jawTop > top) top = chuck.jawTop;
     const safeZ = r3(top + clearance);
-    const available = vise ? Math.max(0, vise.gap - 0.5) : (onPar ? Math.max(0, g.z0 - tableZ - 0.5) : 0);
+    const available = vise ? Math.max(0, vise.gap - 0.5) : (chuck ? 0 : (onPar ? Math.max(0, g.z0 - tableZ - 0.5) : 0));
     const breakthrough = Math.min(breakthroughMax, available);
-    return { type, tableZ, clamps, parallels, vise, safeZ, breakthrough, onParallels: onPar, parallelH };
+    return { type, tableZ, clamps, parallels, vise, chuck, safeZ, breakthrough, onParallels: onPar, parallelH };
   }
 
   function testViseSegment(fi, a, b, toolR, toolD){
@@ -145,16 +175,18 @@
     const card = document.getElementById('cardFixture');
     if(!card) return;
     const fx = state && state.fixture ? state.fixture : { type: 'clamps', vise: { orientation: 'x', gap: 0 } };
-    const type = fx.type === 'vise' ? 'vise' : 'clamps';
+    const type = fx.type === 'vise' ? 'vise' : (fx.type === 'chuck' ? 'chuck' : 'clamps');
     card.querySelectorAll('[data-fixture]').forEach(b => {
       const on = b.dataset.fixture === type;
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     const wrapVise = document.getElementById('fixtureVise');
+    const wrapChuck = document.getElementById('fixtureChuck');
     const wrapClamps = document.getElementById('fixtureClamps');
     if(wrapVise) wrapVise.classList.toggle('hidden', type !== 'vise');
-    if(wrapClamps) wrapClamps.classList.toggle('hidden', type === 'vise');
+    if(wrapChuck) wrapChuck.classList.toggle('hidden', type !== 'chuck');
+    if(wrapClamps) wrapClamps.classList.toggle('hidden', type !== 'clamps');
     const v = fx.vise || {};
     const gapInput = document.getElementById('viseGap');
     if(gapInput && document.activeElement !== gapInput) gapInput.value = v.gap != null ? v.gap : 0;
@@ -178,29 +210,33 @@
     if(state && state.stock){
       try{ const g = M.geom(state); const ob = orientedBounds(g, v.rot); stockW = Math.max(1, ob.x1 - ob.x0); stockH = Math.max(1, ob.y1 - ob.y0); hasStock = true; }catch(_){}
     }
-    const tx = 16, ty = 16, cy = ty + TY / 2;
+    const tx = 16, ty = 16;
+    const numOr = (z, d) => Number.isFinite(Number(z)) ? Number(z) : d;
+    const offX = Math.max(0, Math.min(TX, numOr(v.offsetX, 50)));
+    const offY = Math.max(0, Math.min(TY, numOr(v.offsetY, 50)));
+    const left = tx + offX, bottom = ty + TY - offY;
     const parts = [];
     parts.push(`<rect x="${tx}" y="${ty}" width="${TX}" height="${TY}" rx="8" fill="#0b1030" stroke="#4c3f9e" stroke-width="2"/>`);
     const platformFill = 'fill="#171b47" stroke="#6d5bd0" stroke-width="1.5"';
     const jawFill = 'fill="#2a2f66" stroke="#a79bff" stroke-width="2"';
     const stockFill = 'fill="rgba(96,165,250,.32)" stroke="#60a5fa" stroke-width="2"';
     if(v.orientation === 'y'){
-      const jx = tx + 14;
-      const jyTop = cy - stockH / 2 - jawW, jyBot = cy + stockH / 2 + jawW;
-      parts.push(`<rect x="${jx}" y="${jyTop}" width="${jawL}" height="${(jyBot - jyTop).toFixed(1)}" rx="3" ${platformFill}/>`);
-      parts.push(`<rect x="${jx}" y="${jyTop}" width="${jawL}" height="${jawW}" rx="3" ${jawFill}/>`);
-      parts.push(`<rect x="${jx}" y="${(cy + stockH / 2).toFixed(1)}" width="${jawL}" height="${jawW}" rx="3" ${jawFill}/>`);
-      if(hasStock) parts.push(`<rect x="${(jx + jawL / 2 - stockW / 2).toFixed(1)}" y="${(cy - stockH / 2).toFixed(1)}" width="${stockW}" height="${stockH}" rx="2" ${stockFill}/>`);
-      parts.push(`<text x="${jx + 4}" y="${jyTop - 5}" font-size="11" fill="#c4b5fd">зажим вдоль Y · губки ${jawL} мм</text>`);
+      const pw = jawL, ph = jawW * 2 + stockH;
+      const jx = left, jyTop = bottom - ph, jyBot = bottom;
+      parts.push(`<rect x="${jx}" y="${jyTop}" width="${pw}" height="${ph}" rx="3" ${platformFill}/>`);
+      parts.push(`<rect x="${jx}" y="${jyTop}" width="${pw}" height="${jawW}" rx="3" ${jawFill}/>`);
+      parts.push(`<rect x="${jx}" y="${(jyBot - jawW).toFixed(1)}" width="${pw}" height="${jawW}" rx="3" ${jawFill}/>`);
+      if(hasStock) parts.push(`<rect x="${(jx + pw / 2 - stockW / 2).toFixed(1)}" y="${(jyTop + jawW + stockH / 2 - stockH / 2).toFixed(1)}" width="${stockW}" height="${stockH}" rx="2" ${stockFill}/>`);
+      parts.push(`<text x="${jx + 4}" y="${Math.max(ty + 12, jyTop - 5)}" font-size="11" fill="#c4b5fd">зажим вдоль Y · губки ${jawL} мм</text>`);
     } else {
-      const jx0 = tx + 14, jx1 = jx0 + jawW;
-      const sx1 = jx1 + stockW;
-      const jy0 = cy - jawL / 2;
-      parts.push(`<rect x="${jx0}" y="${jy0}" width="${(jawW * 2 + stockW).toFixed(1)}" height="${jawL}" rx="3" ${platformFill}/>`);
-      parts.push(`<rect x="${jx0}" y="${jy0}" width="${jawW}" height="${jawL}" rx="3" ${jawFill}/>`);
-      parts.push(`<rect x="${sx1.toFixed(1)}" y="${jy0}" width="${jawW}" height="${jawL}" rx="3" ${jawFill}/>`);
-      if(hasStock) parts.push(`<rect x="${jx1}" y="${(cy - stockH / 2).toFixed(1)}" width="${stockW}" height="${stockH}" rx="2" ${stockFill}/>`);
-      parts.push(`<text x="${jx0 + 4}" y="${jy0 - 5}" font-size="11" fill="#c4b5fd">зажим вдоль X · губки ${jawL} мм</text>`);
+      const pw = jawW * 2 + stockW, ph = jawL;
+      const jx0 = left, jy0 = bottom - ph;
+      const jx1 = jx0 + jawW, sx1 = jx1 + stockW;
+      parts.push(`<rect x="${jx0}" y="${jy0}" width="${pw}" height="${ph}" rx="3" ${platformFill}/>`);
+      parts.push(`<rect x="${jx0}" y="${jy0}" width="${jawW}" height="${ph}" rx="3" ${jawFill}/>`);
+      parts.push(`<rect x="${sx1.toFixed(1)}" y="${jy0}" width="${jawW}" height="${ph}" rx="3" ${jawFill}/>`);
+      if(hasStock) parts.push(`<rect x="${jx1}" y="${(jy0 + ph / 2 - stockH / 2).toFixed(1)}" width="${stockW}" height="${stockH}" rx="2" ${stockFill}/>`);
+      parts.push(`<text x="${jx0 + 4}" y="${Math.max(ty + 12, jy0 - 5)}" font-size="11" fill="#c4b5fd">зажим вдоль X · губки ${jawL} мм</text>`);
     }
     parts.push(`<text x="${tx + TX / 2}" y="${ty + TY - 10}" text-anchor="middle" font-size="12" fill="#7f92bd">Стол ${TX} × ${TY} мм (X × Y) · зазор под деталью ${M.fmt(gap)} мм${hasStock ? '' : ' · заготовка не создана'}</text>`);
     const axX = tx + TX - 52, axY = ty + TY - 26;
@@ -208,5 +244,5 @@
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TX + 32} ${TY + 32}" role="img" aria-label="Схема стола и тисков">${parts.join('')}</svg>`;
   }
 
-  window.ZagFixture = { viseGeometry, viseEffective, fixtureInfo, testViseSegment, holderViseHits, visePreviewSvg, renderFixture, orientedBounds, rotXYZ, qrot };
+  window.ZagFixture = { viseGeometry, chuckGeometry, viseEffective, fixtureInfo, testViseSegment, holderViseHits, visePreviewSvg, renderFixture, orientedBounds, rotXYZ, qrot };
 })();

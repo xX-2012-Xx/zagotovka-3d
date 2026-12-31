@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20261231n">
+<link rel="stylesheet" href="css/site.css?v=20261231o">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -43,6 +43,51 @@
     <div id="projectList" class="project-list"></div>
   </div>
 </section>
+
+<div class="fdlg-wrap hidden" id="fixtureDlg" role="dialog" aria-modal="true" aria-labelledby="fixtureDlgTitle">
+  <div class="fdlg-card">
+    <div class="fdlg-head"><b id="fixtureDlgTitle">Зажим: размеры и положение</b><button class="mini" type="button" id="fixtureDlgClose" aria-label="Закрыть окно">✕</button></div>
+    <div class="fdlg-tabs" role="tablist" aria-label="Тип зажима">
+      <button type="button" class="fdlg-tab" data-fdlg-tab="vise">Тиски</button>
+      <button type="button" class="fdlg-tab" data-fdlg-tab="chuck">Патрон</button>
+      <button type="button" class="fdlg-tab" data-fdlg-tab="clamps" disabled title="Прижимы настроим позже">Прижимы (позже)</button>
+    </div>
+    <div class="fdlg-body">
+      <div id="fixtureDlgVise">
+        <div class="subhead"><span>Размеры тисков, мм</span></div>
+        <div class="grid2">
+          <div class="fld"><label>Ширина губки</label><input type="number" min="1" step="1" data-fk="vise.jawW" aria-label="Ширина губки тисков"></div>
+          <div class="fld"><label>Длина губки</label><input type="number" min="1" step="1" data-fk="vise.jawL" aria-label="Длина губки тисков"></div>
+          <div class="fld"><label>Высота губки</label><input type="number" min="1" step="1" data-fk="vise.jawH" aria-label="Высота губки тисков"></div>
+          <div class="fld"><label>Толщина платформы</label><input type="number" min="0" step="1" data-fk="vise.platformH" aria-label="Толщина платформы тисков"></div>
+        </div>
+        <div class="subhead"><span>Положение на столе</span></div>
+        <div class="grid2">
+          <div class="fld"><label>Отступ от левого края по X</label><input type="number" min="0" step="1" data-fk="vise.offsetX" aria-label="Отступ тисков от левого края стола по X"></div>
+          <div class="fld"><label>Отступ от ближнего края по Y</label><input type="number" min="0" step="1" data-fk="vise.offsetY" aria-label="Отступ тисков от ближнего края стола по Y"></div>
+        </div>
+        <div class="tune-hint">Стол 700 × 400 мм (X × Y). Губки 50 × 155 × 55 мм, платформа 10 мм, отступы по 50 мм — значения по умолчанию; меняются сразу.</div>
+      </div>
+      <div id="fixtureDlgChuck" class="hidden">
+        <div class="subhead"><span>Размеры патрона, мм</span></div>
+        <div class="grid2">
+          <div class="fld"><label>Наружный диаметр</label><input type="number" min="20" step="1" data-fk="chuck.dia" aria-label="Диаметр патрона"></div>
+          <div class="fld"><label>Высота корпуса</label><input type="number" min="1" step="1" data-fk="chuck.height" aria-label="Высота корпуса патрона"></div>
+          <div class="fld"><label>Высота кулачков</label><input type="number" min="0" step="1" data-fk="chuck.jawH" aria-label="Высота кулачков патрона"></div>
+          <div class="fld"><label>Ширина кулачка</label><input type="number" min="1" step="1" data-fk="chuck.jawW" aria-label="Ширина кулачка патрона"></div>
+        </div>
+        <div class="subhead"><span>Положение на столе</span></div>
+        <div class="grid2">
+          <div class="fld"><label>Центр от левого края по X</label><input type="number" min="0" step="1" data-fk="chuck.posX" aria-label="Центр патрона от левого края стола по X"></div>
+          <div class="fld"><label>Центр от ближнего края по Y</label><input type="number" min="0" step="1" data-fk="chuck.posY" aria-label="Центр патрона от ближнего края стола по Y"></div>
+        </div>
+        <div class="tune-hint">Три кулачка через 120°, заготовка центрируется в патроне. Диаметр по умолчанию 160 мм, корпус 65 мм, кулачки 35 мм.</div>
+      </div>
+      <div class="note" style="margin-top:10px">Прижимы сверху пока задаются в карточке шага; отдельную настройку размеров и положения прижимов сделаем позже.</div>
+    </div>
+    <div class="fdlg-foot"><button class="mini primary" type="button" id="fixtureDlgOk">Готово</button></div>
+  </div>
+</div>
 
 <main class="app-shell">
   <aside class="sidebar">
@@ -265,8 +310,22 @@
       <h2><span class="step-no">2</span>Зажим заготовки</h2>
       <div class="fixture-types" role="group" aria-label="Способ зажима заготовки">
         <button class="mini" type="button" data-fixture="vise">Тиски</button>
+        <button class="mini" type="button" data-fixture="chuck" title="3-кулачковый патрон на столе">Патрон</button>
         <button class="mini" type="button" data-fixture="clamps">Прижимы</button>
-        <button class="mini" type="button" data-fixture="chuck" disabled title="Модель патрона — позже">Патрон (скоро)</button>
+      </div>
+      <div class="add-row" style="margin-top:8px">
+        <button class="mini" type="button" id="fixtureDlgOpen" title="Размеры и положение тисков и патрона">⚙ Настройка зажима</button>
+        <span class="tool-meta">тиски, патрон; прижимы — позже</span>
+      </div>
+      <div class="rot-block" id="stockRotBlock">
+        <div class="subhead"><span>Поворот заготовки в зажиме</span><span id="stockRotInfo" class="tool-meta">X 0° · Y 0° · Z 0°</span></div>
+        <div class="rot-btns">
+          <button class="mini" type="button" data-rot="x" title="Повернуть заготовку вокруг оси X на 90°">⟳ X +90°</button>
+          <button class="mini" type="button" data-rot="y" title="Повернуть заготовку вокруг оси Y на 90°">⟳ Y +90°</button>
+          <button class="mini" type="button" data-rot="z" title="Повернуть заготовку вокруг оси Z на 90°">⟳ Z +90°</button>
+          <button class="mini" type="button" id="stockRotReset" title="Вернуть исходное положение">Сброс</button>
+        </div>
+        <div class="tune-hint">Заготовка вращается вокруг центра по осям X, Y, Z с шагом 90° — положение сохраняется на видах в шаге «Обработка», от него зависят габариты в зажиме и вылет над губками/кулачками. В левом ближнем углу стола на диметрии отмечен машинный ноль G53 (X0 Y0 Z0).</div>
       </div>
       <div id="fixtureVise" class="fixture-block hidden">
         <p class="note" style="margin-top:8px">Стол 700 × 400 мм (X длиннее Y), тиски в 50 мм от левого края стола по X и от ближнего края по Y. Деталь прижата к одной губке, вторая подходит по её ширине. Губки 50 × 155 × 55 мм (высота от верха платформы), платформа сплошная толщиной 10 мм.</p>
@@ -275,16 +334,6 @@
           <div class="fld"><label>От верха платформы до низа детали, мм</label><input id="viseGap" type="number" min="0" step="1" value="0" aria-label="Расстояние от верха платформы тисков до низа детали, мм"></div>
         </div>
         <div class="tune-hint">0 — деталь лежит на платформе (сквозные проходы вниз запрещены); больше 0 — на подкладках или «снизу воздух»: можно резать вниз до верха платформы.</div>
-        <div class="rot-block">
-          <div class="subhead"><span>Поворот заготовки в тисках</span><span id="stockRotInfo" class="tool-meta">X 0° · Y 0° · Z 0°</span></div>
-          <div class="rot-btns">
-            <button class="mini" type="button" data-rot="x" title="Повернуть заготовку вокруг оси X на 90°">⟳ X +90°</button>
-            <button class="mini" type="button" data-rot="y" title="Повернуть заготовку вокруг оси Y на 90°">⟳ Y +90°</button>
-            <button class="mini" type="button" data-rot="z" title="Повернуть заготовку вокруг оси Z на 90°">⟳ Z +90°</button>
-            <button class="mini" type="button" id="stockRotReset" title="Вернуть исходное положение">Сброс</button>
-          </div>
-          <div class="tune-hint">Заготовка вращается вокруг центра по осям X, Y, Z с шагом 90° — положение сохраняется на видах в шаге «Обработка», от него зависят габариты в тисках и вылет над губками. В левом ближнем углу стола на диметрии отмечен машинный ноль G53 (X0 Y0 Z0).</div>
-        </div>
         <div id="viseInfo" class="fixture-info" aria-live="polite"></div>
         <div id="visePadEditor" class="pad-block">
           <div class="subhead"><span>Подкладки под заготовкой</span></div>
@@ -299,6 +348,10 @@
           <div id="visePads"></div>
         </div>
         <div id="visePreview" class="vise-preview" aria-label="Схема стола и тисков"></div>
+      </div>
+      <div id="fixtureChuck" class="fixture-block hidden">
+        <p class="note" style="margin-top:8px">Патрон 3-кулачковый на столе: заготовка центрируется в патроне, кулачки через 120°. Размеры и положение на столе задаются в окне «⚙ Настройка зажима».</p>
+        <div id="chuckInfo" class="fixture-info" aria-live="polite"></div>
       </div>
       <div id="fixtureClamps" class="fixture-block">
         <div class="note" style="margin-top:8px">Прижимы и подкладки зонами в плане: по ним проверяются столкновения и сквозные проходы.</div>
@@ -511,24 +564,25 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20261231n"></script>
-<script src="js/tools.js?v=20261231n"></script>
-<script src="js/model.js?v=20261231n"></script>
-<script src="js/fixture.js?v=20261231n"></script>
-<script src="js/fixture-draw.js?v=20261231n"></script>
-<script src="js/fixture-view.js?v=20261231n"></script>
-<script src="js/fixture-ui.js?v=20261231n"></script>
-<script src="js/setup-view.js?v=20261231n"></script>
-<script src="js/views.js?v=20261231n"></script>
-<script src="js/face-path.js?v=20261231n"></script>
-<script src="js/cam.js?v=20261231n"></script>
-<script src="js/tool-library.js?v=20261231n"></script>
-<script src="js/replay.js?v=20261231n"></script>
-<script src="js/exporters.js?v=20261231n"></script>
-<script src="js/projects.js?v=20261231n"></script>
-<script src="js/sketch-dims.js?v=20261231n"></script>
-<script src="js/side-features.js?v=20261231n"></script>
-<script src="js/setups.js?v=20261231n"></script>
-<script src="js/app.js?v=20261231n"></script>
+<script src="js/bg.js?v=20261231o"></script>
+<script src="js/tools.js?v=20261231o"></script>
+<script src="js/model.js?v=20261231o"></script>
+<script src="js/fixture.js?v=20261231o"></script>
+<script src="js/fixture-draw.js?v=20261231o"></script>
+<script src="js/fixture-view.js?v=20261231o"></script>
+<script src="js/fixture-ui.js?v=20261231o"></script>
+<script src="js/fixture-config.js?v=20261231o"></script>
+<script src="js/setup-view.js?v=20261231o"></script>
+<script src="js/views.js?v=20261231o"></script>
+<script src="js/face-path.js?v=20261231o"></script>
+<script src="js/cam.js?v=20261231o"></script>
+<script src="js/tool-library.js?v=20261231o"></script>
+<script src="js/replay.js?v=20261231o"></script>
+<script src="js/exporters.js?v=20261231o"></script>
+<script src="js/projects.js?v=20261231o"></script>
+<script src="js/sketch-dims.js?v=20261231o"></script>
+<script src="js/side-features.js?v=20261231o"></script>
+<script src="js/setups.js?v=20261231o"></script>
+<script src="js/app.js?v=20261231o"></script>
 </body>
 </html>

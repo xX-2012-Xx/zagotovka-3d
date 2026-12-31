@@ -56,18 +56,20 @@
     if(!state || !state.stock) return null;
     const g = M.geom(state);
     const fx = state.fixture || {};
-    const type = fx.type === 'vise' ? 'vise' : 'clamps';
+    const type = fx.type === 'vise' ? 'vise' : (fx.type === 'chuck' ? 'chuck' : 'clamps');
     const v = fx.vise || {};
     const rot = v.rot || { x: 0, y: 0, z: 0 };
-    let vis = null, gb = g, pads = [];
+    let vis = null, chk = null, gb = g, pads = [];
     if(type === 'vise'){
       const ve = F.viseEffective(fx);
       vis = F.viseGeometry(ve.v, g);
       pads = ve.parallels;
       gb = vis.stock;
+    } else if(type === 'chuck' && fx.chuck){
+      chk = F.chuckGeometry(fx.chuck, g);
     }
     const clamps = Array.isArray(fx.clamps) ? fx.clamps : [];
-    const parallels = type !== 'vise' && fx.onParallels !== false && Array.isArray(fx.parallels) ? fx.parallels : [];
+    const parallels = type === 'clamps' && fx.onParallels !== false && Array.isArray(fx.parallels) ? fx.parallels : [];
     const tableFaces = [], faces = [];
     const cx = (g.x0 + g.x1) / 2, cy = (g.y0 + g.y1) / 2, cz = (g.z0 + g.z1) / 2;
     const rotPt = p => {
@@ -75,14 +77,20 @@
       return { x: q.x + cx, y: q.y + cy, z: q.z + cz };
     };
 
-    /* стол: X длиннее Y (700 × 400); тиски в 50 мм от левого и ближнего края */
+    /* стол: X длиннее Y (700 × 400); тиски/патрон ставятся по своим отступам от краёв */
     const TX = Math.max(100, Number(v.tableX) || 700);
     const TY = Math.max(100, Number(v.tableY) || 400);
     let tableTop, tableX0, tableYc;
+    const numOr = (z, d) => Number.isFinite(Number(z)) ? Number(z) : d;
     if(type === 'vise'){
+      const offX = Math.max(0, numOr(v.offsetX, 50)), offY = Math.max(0, numOr(v.offsetY, 50));
       tableTop = vis.platformBottom;
-      tableX0 = vis.platform.x0 - 50;
-      tableYc = vis.platform.y0 - 50 + TY / 2;
+      tableX0 = vis.platform.x0 - offX;
+      tableYc = vis.platform.y0 - offY + TY / 2;
+    } else if(type === 'chuck' && chk){
+      tableTop = chk.z0;
+      tableX0 = chk.cx - chk.posX;
+      tableYc = chk.cy - chk.posY + TY / 2;
     } else {
       const parH = fx.onParallels !== false ? Math.max(0, Number(fx.parallelH) || 0) : 0;
       tableTop = g.z0 - parH;
@@ -100,19 +108,24 @@
         { top: 'rgba(253,224,71,.50)', side: 'rgba(202,138,4,.30)', stroke: '#fef9c3', line: 1.5, alpha: 0.62 }));
       pads.forEach(pr => boxFaces(faces, pr.x - pr.w / 2, pr.x + pr.w / 2, pr.y - pr.d / 2, pr.y + pr.d / 2, vis.platformTop, vis.stock.z0,
         { top: 'rgba(74,222,128,.58)', side: 'rgba(22,163,74,.44)', stroke: '#86efac', line: 1.5, alpha: 0.9 }));
+    } else if(type === 'chuck' && chk){
+      prismFaces(faces, M.circlePoints(chk.cx, chk.cy, chk.R, 28), chk.z0, chk.z1, null,
+        { top: 'rgba(234,179,8,.24)', side: 'rgba(161,98,7,.15)', stroke: 'rgba(253,224,71,.25)', line: 1, alpha: 0.62 });
+      chk.jaws.forEach(j => prismFaces(faces, j.points, chk.z1, chk.jawTop, null,
+        { top: 'rgba(253,224,71,.50)', side: 'rgba(202,138,4,.30)', stroke: '#fef9c3', line: 1.5, alpha: 0.66 }));
     } else {
       parallels.forEach(pr => boxFaces(faces, pr.x - pr.w / 2, pr.x + pr.w / 2, pr.y - pr.d / 2, pr.y + pr.d / 2, tableTop, g.z0,
         { top: 'rgba(74,222,128,.55)', side: 'rgba(22,163,74,.42)', stroke: '#86efac', line: 1.4, alpha: 0.9 }));
     }
 
     /* прижимы: от основания (стол/платформа) до Z верха */
-    const clampBase = type === 'vise' ? vis.platformTop : tableTop;
+    const clampBase = type === 'vise' ? vis.platformTop : (type === 'chuck' && chk ? chk.z1 : tableTop);
     clamps.forEach(c => boxFaces(faces, c.x - c.w / 2, c.x + c.w / 2, c.y - c.d / 2, c.y + c.d / 2,
       Math.min(clampBase, c.zTop - 0.5), c.zTop,
       { top: 'rgba(196,181,253,.55)', side: 'rgba(124,58,237,.45)', stroke: '#ddd6fe', line: 1.5, alpha: 0.85 }));
 
     /* заготовка: повёрнутая призма/цилиндр */
-    prismFaces(faces, stockBasePoints(g), g.z0, g.z1, type === 'vise' ? rotPt : null,
+    prismFaces(faces, stockBasePoints(g), g.z0, g.z1, (type === 'vise' || type === 'chuck') ? rotPt : null,
       { top: 'rgba(56,189,248,.80)', side: 'rgba(2,132,199,.68)', stroke: '#bae6fd', line: 1.8, alpha: 1 });
 
     /* камера как в основном 3D-виде */
@@ -197,8 +210,10 @@
     /* подписи */
     const label = type === 'vise'
       ? `Стол ${TX} × ${TY} (X × Y) · тиски: зажим вдоль ${v.orientation === 'y' ? 'Y' : 'X'} · зазор ${M.fmt(v.gap || 0)} мм`
-      : `Стол ${TX} × ${TY} (X × Y) · прижимы`;
-    const leg = [['заготовка', '#7dd3fc'], ['подкладки', '#86efac'], ['тиски', '#fde047'], ['прижимы', '#c4b5fd']];
+      : (type === 'chuck' && chk
+        ? `Стол ${TX} × ${TY} (X × Y) · патрон Ø${M.fmt(chk.dia)} · X ${M.fmt(chk.posX)} Y ${M.fmt(chk.posY)}`
+        : `Стол ${TX} × ${TY} (X × Y) · прижимы`);
+    const leg = [['заготовка', '#7dd3fc'], ['подкладки', '#86efac'], [type === 'chuck' ? 'патрон' : 'тиски', '#fde047'], ['прижимы', '#c4b5fd']];
     ctx.font = '11px ' + FONT;
     ctx.textAlign = 'left';
     let lx = 18;
@@ -218,7 +233,7 @@
     ctx.fillRect(12, H - 34, tw, 24);
     ctx.fillStyle = '#c4b5fd';
     ctx.fillText(label, 20, H - 18);
-    return { W, H, pick: () => null, table: { x: TX, y: TY, x0: tableX0, y0: tableY0 }, viseX0: type === 'vise' ? vis.platform.x0 : null, viseY0: type === 'vise' ? vis.platform.y0 : null, g53: { x: g53.x, y: g53.y, z: g53.z, sx: o53.x, sy: o53.y } };
+    return { W, H, pick: () => null, table: { x: TX, y: TY, x0: tableX0, y0: tableY0 }, viseX0: type === 'vise' ? vis.platform.x0 : null, viseY0: type === 'vise' ? vis.platform.y0 : null, chuck: chk ? { cx: chk.cx, cy: chk.cy, dia: chk.dia, posX: chk.posX, posY: chk.posY } : null, g53: { x: g53.x, y: g53.y, z: g53.z, sx: o53.x, sy: o53.y } };
   }
 
   window.ZagFixtureView = { draw3D };

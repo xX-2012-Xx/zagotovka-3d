@@ -58,7 +58,7 @@
       version: 4, stock: null, origin: null, wcs: null, ops: [],
       material: 'steel3', post: 'fanuc-0i-mf',
       programNo: 1, programName: 'ZAGOTOVKA 3D',
-      fixture: { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400, rot: { x: 0, y: 0, z: 0 } } },
+      fixture: { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400, offsetX: 50, offsetY: 50, rot: { x: 0, y: 0, z: 0 } }, chuck: { dia: 160, height: 65, jawH: 35, jawW: 22, posX: 350, posY: 200 } },
       machine: {},
       tools: [],
       toolTno: {},
@@ -90,7 +90,7 @@
       material: 'steel3',
       post: 'fanuc-0i-mf',
       programNo: 1, programName: 'ZAGOTOVKA 3D',
-      fixture: { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400, rot: { x: 0, y: 0, z: 0 } } },
+      fixture: { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400, offsetX: 50, offsetY: 50, rot: { x: 0, y: 0, z: 0 } }, chuck: { dia: 160, height: 65, jawH: 35, jawW: 22, posX: 350, posY: 200 } },
       machine: {},
       tools: [],
       toolTno: {},
@@ -136,19 +136,23 @@
       d: lim(z.d, 12, 0.1, MAX_COORD)
     };
   }
-  const VISE_DEFAULTS = { jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400 }, rotQ = v => (((Math.round(Number(v) / 90) * 90) % 360) + 360) % 360;
+  const VISE_DEFAULTS = { jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400, offsetX: 50, offsetY: 50 }, CHUCK_DEFAULTS = { dia: 160, height: 65, jawH: 35, jawW: 22, posX: 350, posY: 200 }, rotQ = v => (((Math.round(Number(v) / 90) * 90) % 360) + 360) % 360;
   function normalizeVise(v){
     const s = v && typeof v === 'object' ? v : {}, D = VISE_DEFAULTS;
     return { orientation: s.orientation === 'y' ? 'y' : 'x', gap: lim(s.gap, 0, 0, MAX_COORD),
       jawW: lim(s.jawW, D.jawW, 1, MAX_COORD), jawL: lim(s.jawL, D.jawL, 1, MAX_COORD), jawH: lim(s.jawH, D.jawH, 1, MAX_COORD),
-      platformH: lim(s.platformH, D.platformH, 0, MAX_COORD), tableX: D.tableX, tableY: D.tableY, rot: { x: rotQ(s.rot && s.rot.x), y: rotQ(s.rot && s.rot.y), z: rotQ(s.rot && s.rot.z) } };
+      platformH: lim(s.platformH, D.platformH, 0, MAX_COORD), tableX: D.tableX, tableY: D.tableY, offsetX: lim(s.offsetX, D.offsetX, 0, MAX_COORD), offsetY: lim(s.offsetY, D.offsetY, 0, MAX_COORD), rot: { x: rotQ(s.rot && s.rot.x), y: rotQ(s.rot && s.rot.y), z: rotQ(s.rot && s.rot.z) } };
+  }
+  function normalizeChuck(c){
+    const x = c && typeof c === 'object' ? c : {}, D = CHUCK_DEFAULTS;
+    return { dia: lim(x.dia, D.dia, 20, MAX_COORD), height: lim(x.height, D.height, 1, MAX_COORD), jawH: lim(x.jawH, D.jawH, 0, MAX_COORD), jawW: lim(x.jawW, D.jawW, 1, MAX_COORD), posX: lim(x.posX, D.posX, 0, MAX_COORD), posY: lim(x.posY, D.posY, 0, MAX_COORD) };
   }
   function normalizeFixture(f){
     const s = f && typeof f === 'object' ? f : {};
     return { type: s.type === 'vise' || s.type === 'chuck' ? s.type : 'clamps',
       onParallels: s.onParallels !== false, parallelH: lim(s.parallelH, 10, 0, MAX_COORD),
       parallels: Array.isArray(s.parallels) ? s.parallels.map(normalizeParallel).filter(Boolean) : [],
-      clamps: Array.isArray(s.clamps) ? s.clamps.map(normalizeClamp).filter(Boolean) : [], vise: normalizeVise(s.vise) };
+      clamps: Array.isArray(s.clamps) ? s.clamps.map(normalizeClamp).filter(Boolean) : [], vise: normalizeVise(s.vise), chuck: normalizeChuck(s.chuck) };
   }
   const MACHINE_LIMIT_KEYS = ['xMin', 'xMax', 'yMin', 'yMax', 'zMin', 'zMax', 'sMax', 'fMax', 'powerKw'];
   function normalizeMachine(m){
@@ -1580,7 +1584,6 @@
         }
       });
     }
-
     out.push('');
     const sideF = Array.isArray(st.sideFeatures) ? st.sideFeatures.filter(f => !f.disabled) : [];
     if(sideF.length){
@@ -1592,7 +1595,6 @@
         out.push(`  ${f.kind === 'boss' ? 'БВ' : 'БУ'}${num}. ${f.kind === 'boss' ? 'Выступ' : 'Вырез'} ${sn}: ${f.points.length} точек, ${f.kind === 'boss' ? 'высота ' + fmt(f.depth) : (f.through ? 'сквозной' : 'глуб. ' + fmt(f.depth))}`);
       });
     }
-
     out.push('Обработка:');
     if(p.list.length){
       out.push('  Инструмент:');
@@ -1603,7 +1605,6 @@
     } else {
       out.push('  Инструмент: не назначен');
     }
-
     out.push('');
     if(s.ops.length){
       out.push('  Операции:');
@@ -1636,7 +1637,6 @@
     }
     return out.join('\n');
   }
-
   window.ZagModel = {
     WCS_LIST, ORIGIN_LABELS,
     BOX_ORIGINS, CYL_ORIGINS, HEX_ORIGINS, PRISM_ORIGINS, REVOLVE_ORIGINS,
