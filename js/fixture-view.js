@@ -40,9 +40,7 @@
   }
 
   function stockBasePoints(g){
-    if(g.shape === 'box'){
-      return [{ x: g.x0, y: g.y0 }, { x: g.x1, y: g.y0 }, { x: g.x1, y: g.y1 }, { x: g.x0, y: g.y1 }];
-    }
+    if(g.shape === 'box') return M.stockPerimeterPoints(g).map(p => ({ x: p.x, y: p.y }));
     if(g.shape === 'cyl') return M.circlePoints(g.cx, g.cy, g.R, 28).map(p => ({ x: p.x, y: p.y }));
     if(g.shape === 'hex') return M.hexPoints(g.cx, g.cy, g.S).map(p => ({ x: p.x, y: p.y }));
     if(g.shape === 'prism') return g.points.map(p => ({ x: p.x, y: p.y }));

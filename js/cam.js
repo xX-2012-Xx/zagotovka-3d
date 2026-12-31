@@ -169,7 +169,7 @@
 
   function stockOutline(g){
     if(g.shape === 'cyl') return { circle: { cx: g.cx, cy: g.cy, r: g.R }, pts: null };
-    if(g.shape === 'box') return { circle: null, pts: M.roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, 6) };
+    if(g.shape === 'box') return { circle: null, pts: M.stockPerimeterPoints(g) };
     if(g.shape === 'hex') return { circle: null, pts: M.hexPoints(g.cx, g.cy, g.S) };
     if(g.shape === 'prism') return { circle: null, pts: g.points.map(p => ({ x: p.x, y: p.y })) };
     return null;

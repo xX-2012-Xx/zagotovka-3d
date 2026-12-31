@@ -67,7 +67,7 @@
   }
   function newStock(shape){
     const base = {
-      shape: 'box', x: 100, y: 60, z: 12, r: 6, dia: 60, s: 50,
+      shape: 'box', x: 100, y: 60, z: 12, r: 6, c: 0, dia: 60, s: 50,
       axis: 'x', points: [], holes: [], elements: []
     };
     if(shape === 'cyl') return Object.assign(base, { shape: 'cyl', z: 40 });
@@ -80,7 +80,7 @@
     return {
       version: 4,
       stock: {
-        shape: 'box', x: 100, y: 60, z: 12, r: 6, dia: 60, s: 50,
+        shape: 'box', x: 100, y: 60, z: 12, r: 6, c: 0, dia: 60, s: 50,
         axis: 'x', points: [],
         holes: [{ x: 50, y: 30, d: 20, depth: 0, through: true, steps: [] }],
         elements: []
@@ -476,7 +476,7 @@
       x: lim(st.x, 100, 0.1, MAX_COORD),
       y: lim(st.y, 60, 0.1, MAX_COORD),
       z: lim(st.z, 12, 0.1, MAX_COORD),
-      r: lim(st.r, 0, 0, MAX_COORD),
+      r: lim(st.c, 0, 0, MAX_COORD) > 0 ? 0 : lim(st.r, 0, 0, MAX_COORD), c: lim(st.c, 0, 0, MAX_COORD),
       dia: lim(st.dia, 60, 0.1, MAX_COORD),
       s: lim(st.s, 50, 0.1, MAX_COORD),
       axis,
@@ -843,6 +843,7 @@
 
     /* box */
     const SX = st.x, SY = st.y, SZ = st.z;
+    const cCh = clamp(st.c || 0, 0, Math.min(SX, SY) / 2);
     let x0, x1, y0, y1;
     switch(origin.xy){
       case 'br': x0 = -SX; x1 = 0;  y0 = 0;   y1 = SY;  break;
@@ -858,7 +859,7 @@
       shape: 'box', x0, x1, y0, y1, z0, z1,
       cx: (x0 + x1) / 2, cy: (y0 + y1) / 2,
       w: x1 - x0, h: y1 - y0,
-      rEff: clamp(st.r, 0, Math.min(SX, SY) / 2)
+      c: cCh, rEff: cCh > 0 ? 0 : clamp(st.r, 0, Math.min(SX, SY) / 2)
     };
   }
 
@@ -1152,6 +1153,13 @@
     return inside ? dist : -dist;
   }
 
+  function stockPerimeterPoints(g){
+    if(g.shape !== 'box') return g.shape === 'hex' ? hexPoints(g.cx, g.cy, g.S) : g.shape === 'prism' ? g.points : g.shape === 'revolve' ? g.footprint : circlePoints(g.cx, g.cy, g.R, 64);
+    if(!(g.c > 0)) return roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, 6);
+    const x0 = g.cx - g.w / 2, x1 = g.cx + g.w / 2, y0 = g.cy - g.h / 2, y1 = g.cy + g.h / 2, c = Math.min(g.c, g.w / 2, g.h / 2);
+    return [{ x: x0 + c, y: y0 }, { x: x1 - c, y: y0 }, { x: x1, y: y0 + c }, { x: x1, y: y1 - c }, { x: x1 - c, y: y1 }, { x: x0 + c, y: y1 }, { x: x0, y: y1 - c }, { x: x0, y: y0 + c }];
+  }
+
   /* Расстояние от точки до границы заготовки внутрь (>0 — внутри). */
   function stockInsideDist(g, x, y){
     if(!g) return -Infinity;
@@ -1159,6 +1167,7 @@
     if(g.shape === 'hex') return polygonInsideDist(x, y, hexPoints(g.cx, g.cy, g.S));
     if(g.shape === 'prism') return polygonInsideDist(x, y, g.points);
     if(g.shape === 'revolve') return polygonInsideDist(x, y, g.footprint);
+    if(g.shape === 'box' && g.c > 0) return polygonInsideDist(x, y, stockPerimeterPoints(g));
     return -roundRectSDF(x, y, g.cx, g.cy, g.w, g.h, g.rEff);
   }
 
@@ -1245,9 +1254,8 @@
 
     if(st.shape === 'box'){
       const maxR = Math.min(st.x, st.y) / 2;
-      if(st.r > maxR + EPS){
-        warnings.push(`Скругление заготовки R${fmt(st.r)} больше половины меньшей стороны — при расчёте ограничено до R${fmt(maxR)}`);
-      }
+      if(st.r > maxR + EPS) warnings.push(`Скругление заготовки R${fmt(st.r)} больше половины меньшей стороны — при расчёте ограничено до R${fmt(maxR)}`);
+      if(st.c > maxR + EPS) warnings.push(`Фаска заготовки C${fmt(st.c)} больше половины меньшей стороны — при расчёте ограничено до C${fmt(maxR)}`);
     }
 
     /* --- готовые отверстия заготовки (включая внутренние цилиндрические ступени) --- */
@@ -1534,7 +1542,7 @@
     } else if(st.shape === 'revolve'){
       out.push(`Заготовка: вращение по эскизу вокруг оси ${g.axis.toUpperCase()} (${st.points.length} точек), R${fmt(g.Rmax)} мм, Z ±${fmt(g.Rmax)} мм`);
     } else {
-      out.push(`Заготовка: ${fmt(st.x)} × ${fmt(st.y)} × ${fmt(st.z)} мм (прямоугольник${st.r > 0 ? `, R${fmt(st.r)}` : ''})`);
+      out.push(`Заготовка: ${fmt(st.x)} × ${fmt(st.y)} × ${fmt(st.z)} мм (прямоугольник${st.c > 0 ? `, C${fmt(st.c)}` : st.r > 0 ? `, R${fmt(st.r)}` : ''})`);
     }
     out.push(`Система координат: ${s.wcs}`);
     const labels = ORIGIN_LABELS[st.shape] || ORIGIN_LABELS.box;
@@ -1639,7 +1647,7 @@
     normalize, normalizeStock, normalizeOp, normalizeStockHole, normalizeStockElement, normalizeTools, normalizeToolTno,
     normalizeMagazine, normalizeProgramNo, normalizeProgramName,
     geom, toolFor, toolPlan, toolByKey, magazinePlan, effectivePocketRadius,
-    roundedRectPoints, circlePoints, hexPoints, stockInsideDist,
+    roundedRectPoints, circlePoints, hexPoints, stockInsideDist, stockPerimeterPoints,
     elementFootprint, elementInsideDist, elementBounds, elementLabel, elementsOverlap, polygonsOverlap,
     revolveProfile, revolveEnvelope, signedArea,
     stockHoleTopD, stockHoleMaxD, stockHoleInfoAt, stockHoleSectionsAt, opTopOffsets,

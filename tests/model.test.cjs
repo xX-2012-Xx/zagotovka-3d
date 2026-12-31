@@ -847,4 +847,30 @@ t('боковые элементы заготовки: нормализация,
   assert.strictEqual(no.stock.sideFeatures, undefined);
 });
 
+t('фаска и скругление рёбер бруска: нормализация, геометрия, контур и сводка', () => {
+  const s = M.defaultState();
+  s.stock.c = 5; s.stock.r = 6;
+  const n = M.normalize(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(n.stock.c, 5);
+  assert.strictEqual(n.stock.r, 0, 'фаска вытесняет скругление');
+  const g = M.geom(n);
+  assert.strictEqual(g.c, 5);
+  assert.strictEqual(g.rEff, 0);
+  const per = M.stockPerimeterPoints(g);
+  assert.strictEqual(per.length, 8, 'контур бруска с фаской — 8 точек');
+  assert.strictEqual(M.stockInsideDist(g, 1, 1) < 0, true, 'угол срезан фаской');
+  assert.strictEqual(M.stockInsideDist(g, 50, 30) > 0, true);
+  assert(M.summary(n).includes(', C5'), M.summary(n));
+  s.stock.c = 0; s.stock.r = 6;
+  const n2 = M.normalize(JSON.parse(JSON.stringify(s)));
+  const g2 = M.geom(n2);
+  assert.strictEqual(g2.c, 0); assert.strictEqual(g2.rEff, 6);
+  assert(M.stockPerimeterPoints(g2).length > 8);
+  const big = M.defaultState(); big.stock.c = 80; big.stock.r = 0; big.stock.holes = [];
+  const nb = M.normalize(JSON.parse(JSON.stringify(big)));
+  assert.strictEqual(M.geom(nb).c, 30, 'фаска ограничена половиной меньшей стороны');
+  const w = M.validate(nb).warnings;
+  assert(w.some(x => x.includes('Фаска заготовки')), JSON.stringify(w));
+});
+
 console.log(ok + ' tests passed');

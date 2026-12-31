@@ -78,6 +78,9 @@ t('STEP: все формы без дыр', () => {
   const sy = M.stockFromSketch('revolve', [{x:0,y:0},{x:15,y:0},{x:15,y:30},{x:0,y:30}], {axis:'y'});
   const syy = { version:4, stock: sy, origin:{xy:'sketch', z:'axis'}, wcs:'G54', ops:[] };
   testState('revolve Y', syy);
+  const sc = M.emptyState(); sc.stock = M.newStock('box'); sc.stock.r = 0; sc.stock.c = 4; sc.stock.holes = [];
+  sc.origin = { xy:'bl', z:'top' }; sc.wcs = 'G54';
+  testState('box с фаской C4', sc);
 });
 
 t('STEP: готовые отверстия (сквозное, глухое, несколько) + операции не ломают', () => {

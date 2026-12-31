@@ -14,12 +14,12 @@
     stockNormal: $('stockNormal'), stockHolesBlock: $('stockHolesBlock'), removeStockWrap: $('removeStockWrap'), removeStock: $('removeStock'),
     boxFields: $('boxFields'), cylFields: $('cylFields'), hexFields: $('hexFields'),
     prismFields: $('prismFields'), revolveFields: $('revolveFields'),
-    sx: $('sx'), sy: $('sy'), sz: $('sz'), sr: $('sr'),
+    sx: $('sx'), sy: $('sy'), sz: $('sz'),
     sdia: $('sdia'), shz: $('shz'), ss: $('ss'), shzHex: $('shzHex'),
     prismH: $('prismH'), prismPts: $('prismPts'), redrawPrism: $('redrawPrism'),
     revolveAxis: $('revolveAxis'), revolveR: $('revolveR'), redrawRevolve: $('redrawRevolve'),
     shapeNote: $('shapeNote'), stockSum: $('stockSum'), opsSum: $('opsSum'),
-    stockHoles: $('stockHoles'), addStockHole: $('addStockHole'), treeBaseLabel: $('treeBaseLabel'), addContourBoss: $('addContourBoss'), addContourCut: $('addContourCut'),
+    stockHoles: $('stockHoles'), addStockHole: $('addStockHole'), treeBaseLabel: $('treeBaseLabel'), treeEdges: $('treeEdges'), treeFillet: $('treeFillet'), treeChamfer: $('treeChamfer'), addContourBoss: $('addContourBoss'), addContourCut: $('addContourCut'),
     stockElementsBlock: $('stockElementsBlock'), stockElements: $('stockElements'), addBoss: $('addBoss'), addCutout: $('addCutout'),
     wcs: $('wcs'), oxy: $('oxy'), oz: $('oz'), zShift: $('zShift'),
     ops: $('ops'), opsPlay: $('opsPlay'), opsMotion: $('opsMotion'), addHole: $('addHole'), addThread: $('addThread'), addPocket: $('addPocket'),
@@ -217,14 +217,14 @@
       const g = M.geom(state);
       return `Вращение (${st.axis.toUpperCase()}) · R${M.fmt(g ? g.Rmax : 0)}`;
     }
-    return `Брусок ${M.fmt(st.x)}×${M.fmt(st.y)}×${M.fmt(st.z)}${st.r > 0 ? ', R' + M.fmt(st.r) : ''}`;
+    return `Брусок ${M.fmt(st.x)}×${M.fmt(st.y)}×${M.fmt(st.z)}${st.c > 0 ? ', C' + M.fmt(st.c) : (st.r > 0 ? ', R' + M.fmt(st.r) : '')}`;
   }
   function shapeNoteText(shape){
     if(shape === 'cyl') return 'Цилиндр: диаметр Ø и высота Z. Ноль можно поставить в центр (ось) или на левый край.';
     if(shape === 'hex') return 'Шестигранник: размер под ключ S (между гранями) и высота Z.';
     if(shape === 'prism') return 'Вытяжка по эскизу: контур из вида сверху вытянут на высоту Z. Эскиз можно перерисовать.';
     if(shape === 'revolve') return 'Тело вращения: контур из вида сверху вращается вокруг оси X или Y на 360°. Z=0 на оси вращения.';
-    if(shape === 'box') return 'R — скругление наружных углов бруска (можно оставить 0).';
+    if(shape === 'box') return 'R — скругление наружных рёбер бруска, C — фаска 45° на тех же рёбрах (в дереве ниже, одно из двух).';
     return 'Выберите форму заготовки или создайте её по эскизу.';
   }
   function syncUI(){
@@ -259,7 +259,10 @@
       els.hexFields.classList.toggle('hidden', st.shape !== 'hex');
       els.prismFields.classList.toggle('hidden', st.shape !== 'prism');
       els.revolveFields.classList.toggle('hidden', st.shape !== 'revolve');
-      els.sx.value = st.x; els.sy.value = st.y; els.sz.value = st.z; els.sr.value = st.r;
+      if(els.treeEdges) els.treeEdges.classList.toggle('hidden', st.shape !== 'box');
+      if(els.treeFillet && document.activeElement !== els.treeFillet) els.treeFillet.value = st.r || 0;
+      if(els.treeChamfer && document.activeElement !== els.treeChamfer) els.treeChamfer.value = st.c || 0;
+      els.sx.value = st.x; els.sy.value = st.y; els.sz.value = st.z;
       els.sdia.value = st.dia; els.shz.value = st.z;
       els.ss.value = st.s; els.shzHex.value = st.z;
       els.prismH.value = st.z;
@@ -1196,7 +1199,6 @@
     updateResultNote();
     if(els.opsPlay) els.opsPlay.textContent = replayCtl.state.playing ? '⏸ Пауза (движение)' : '▶ Движение инструмента';
     const has = !!state.stock;
-
     if(sketch.active){
       clearCanvas(els.c3d);
       els.empty3d.innerHTML = SKETCH_3D;
@@ -1216,7 +1218,6 @@
       view3dInfo = null;
       return;
     }
-
     if(!has){
       clearCanvas(els.c3d);
       clearCanvas(els.ctop);
@@ -1234,7 +1235,6 @@
       els.viewHint2d.textContent = 'Заготовка не создана';
       return;
     }
-
     els.empty3d.classList.add('hidden');
     els.empty2d.classList.add('hidden');
     els.sketchBadge.classList.add('hidden');
@@ -1253,14 +1253,12 @@
       V.drawSide(els.ctop, state, validation, viewMode, rm);
     }
   }
-
   function redraw2d(){
     if(!state.stock || sketch.active) return;
     const rm = resultModeOn();
     if(viewMode === 'top') topT = V.drawTop(els.ctop, state, hover, validation, replayCtl.camView(), rm);
     else V.drawSide(els.ctop, state, validation, viewMode, rm);
   }
-
   function updateViewButton(){
     const i = VIEW_ORDER.indexOf(viewMode);
     const next = VIEW_ORDER[(i + 1) % VIEW_ORDER.length];
@@ -1270,7 +1268,6 @@
     els.viewBtn.setAttribute('aria-label', `${VIEW_LABELS[viewMode]} — нажми, чтобы переключить на «${VIEW_LABELS[next]}»`);
     els.ctop.setAttribute('aria-label', `${VIEW_LABELS[viewMode]}: заготовка, готовые отверстия, операции и оси координат`);
   }
-
   /* Обновляет поля привязанных фаски/ступени на месте, не перерисовывая карточки:
      иначе правка координат отверстия-источника теряла бы фокус в поле ввода на каждом символе. */
   function syncLinkedOpInputs(){
@@ -1289,7 +1286,6 @@
       }
     });
   }
-
   function refresh(){
     invalidateCam();
     if(!state.stock){
@@ -1306,7 +1302,6 @@
       saveLocal();
       return;
     }
-
     const linkedSnap = () => state.ops.map(o =>
       o && (o.type === 'chamfer_hole' || o.type === 'step')
         ? { x: o.x, y: o.y, edgeD: o.edgeD, pilotD: o.pilotD, ref: o.holeRef ? `${o.holeRef.kind}:${o.holeRef.index}` : '' }
@@ -1329,10 +1324,8 @@
     validation = M.validate(state);
     if(linkedStructure) renderOps();
     else if(linkedChanged) syncLinkedOpInputs();
-
     const baseSummary = M.summary(state, plan);
     els.summary.textContent = baseSummary;
-
     const w = validation.warnings;
     if(w.length){
       els.warn.textContent = w.map(x => '⚠ ' + x).join('\n');
@@ -1342,7 +1335,6 @@
       els.warn.classList.add('hidden');
     }
     summaryCopy = baseSummary + (w.length ? '\n\nВНИМАНИЕ:\n' + w.map(x => '⚠ ' + x).join('\n') : '');
-
     els.stockSum.textContent = stockLabel();
     if(els.treeBaseLabel) els.treeBaseLabel.textContent = stockLabel();
     els.opsSum.textContent = `операций: ${state.ops.length}`;
@@ -1352,7 +1344,6 @@
       els.revolveAxis.value = (state.stock.axis || 'x').toUpperCase();
     }
     if(state.stock.shape === 'prism') els.prismPts.value = String(state.stock.points.length);
-
     els.ops.querySelectorAll('.op-card').forEach(card => {
       const i = +card.dataset.i;
       const op = state.ops[i];
@@ -1374,7 +1365,6 @@
     updateTuneHints();
     updateOpStatuses();
     renderTools();
-
     els.stockHoles.querySelectorAll('.op-card').forEach(card => {
       const j = +card.dataset.i;
       if(!state.stock.holes[j]) return;
@@ -1389,14 +1379,12 @@
         card.classList.toggle('bad', bad);
       });
     }
-
     if(hover){
       if(hover.kind === 'op' && hover.index >= state.ops.length) hover = null;
       if(hover.kind === 'sh' && hover.index >= state.stock.holes.length) hover = null;
       if(hover.kind === 'el' && hover.index >= (state.stock.elements || []).length) hover = null;
     }
     els.tip.style.display = 'none';
-
     if(projects.getStep() === 'machining' && state.ops.length){
       computeCamPreview();
       updateOpStatuses();
@@ -1406,7 +1394,6 @@
     drawAll();
     saveLocal();
   }
-
   function applyState(next){
     closeFaceMenu();
     state = next;
@@ -1423,11 +1410,8 @@
     renderOps();
     refresh();
   }
-
   /* ---------- заготовка: создание, форма, размеры ---------- */
-
   els.wcs.innerHTML = M.WCS_LIST.map(k => `<option value="${k}">${k}</option>`).join('');
-
   function ensureOriginDefaults(shape){
     const valid = shape === 'cyl' ? M.CYL_ORIGINS
       : shape === 'hex' ? M.HEX_ORIGINS
@@ -1437,7 +1421,6 @@
     if(!valid.includes(state.origin.xy)) state.origin.xy = shape === 'box' ? 'bl' : shape === 'prism' || shape === 'revolve' ? 'sketch' : 'center';
     state.origin.z = shape === 'revolve' ? 'axis' : (state.origin.z === 'bottom' ? 'bottom' : 'top');
   }
-
   function onTileClick(shapeName){
     if(shapeName === 'prism' || shapeName === 'revolve'){
       const existing = state.stock && state.stock.shape === shapeName ? state.stock : null;
@@ -1464,7 +1447,7 @@
     if(state.stock.shape === shapeName) return;
     const keepZShift = state.origin && state.origin.zShift;
     const fresh = M.newStock(shapeName);
-    ['shape', 'x', 'y', 'z', 'r', 'dia', 's', 'axis', 'points'].forEach(k => { state.stock[k] = fresh[k]; });
+    ['shape', 'x', 'y', 'z', 'r', 'c', 'dia', 's', 'axis', 'points'].forEach(k => { state.stock[k] = fresh[k]; });
     state.origin = { xy: shapeName === 'box' ? 'bl' : (shapeName === 'prism' || shapeName === 'revolve') ? 'sketch' : 'center', z: shapeName === 'revolve' ? 'axis' : 'top' };
     if(keepZShift) state.origin.zShift = keepZShift;
     syncUI();
@@ -1474,17 +1457,16 @@
     refresh();
   }
   shapeTiles.forEach(btn => btn.addEventListener('click', () => onTileClick(btn.dataset.shape)));
-
   function syncHeights(v, except){
     [els.sz, els.shz, els.shzHex].forEach(inp => { if(inp && inp !== except) inp.value = v; });
   }
 
   [
-    ['sx', 'x'], ['sy', 'y'], ['sz', 'z'], ['sr', 'r'],
+    ['sx', 'x'], ['sy', 'y'], ['sz', 'z'],
     ['sdia', 'dia'], ['shz', 'z'], ['ss', 's'], ['shzHex', 'z']
   ].forEach(([id, key]) => {
     const el = els[id];
-    const min = key === 'r' ? 0 : 0.1;
+    const min = 0.1;
     el.addEventListener('input', () => {
       if(!state.stock) return;
       const v = parseFloat(el.value.replace(',', '.'));
@@ -1503,6 +1485,24 @@
       }
     });
   });
+
+  const bindEdgeField = (el, key, other) => {
+    if(!el) return;
+    el.addEventListener('input', () => {
+      if(!state.stock || state.stock.shape !== 'box') return;
+      const v = parseFloat(el.value.replace(',', '.'));
+      if(!(isFinite(v) && v >= 0 && v <= M.MAX_COORD)) return;
+      state.stock[key] = v;
+      if(v > 0) state.stock[other] = 0;
+      syncUI(); refresh();
+    });
+    el.addEventListener('blur', () => {
+      if(!state.stock) return;
+      el.value = state.stock[key] || 0;
+    });
+  };
+  bindEdgeField(els.treeFillet, 'r', 'c');
+  bindEdgeField(els.treeChamfer, 'c', 'r');
 
   els.prismH.addEventListener('input', () => {
     if(!state.stock || state.stock.shape !== 'prism') return;

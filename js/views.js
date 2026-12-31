@@ -335,14 +335,7 @@
     return clipped;
   }
 
-  function stockPerimeter(g){
-    if(g.shape === 'box') return M.roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, 5);
-    if(g.shape === 'hex') return M.hexPoints(g.cx, g.cy, g.S);
-    if(g.shape === 'prism') return g.points;
-    if(g.shape === 'revolve') return g.footprint;
-    if(g.shape === 'cyl') return M.circlePoints(g.cx, g.cy, g.R, 64);
-    return null;
-  }
+  function stockPerimeter(g){ return M.stockPerimeterPoints ? M.stockPerimeterPoints(g) : null; }
   function stockTopPath(ctx, map, g, z){
     const per = stockPerimeter(g);
     if(!per) return false;
@@ -677,7 +670,7 @@
 
     /* ---- заготовка (в режиме результата — с опущенным торцеванием верхом) ---- */
     if(g.shape === 'box'){
-      const per = M.roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, 5);
+      const per = stockPerimeter(g);
       drawStockFaces(ctx, per, gD, P);
     } else if(g.shape === 'hex'){
       drawStockFaces(ctx, M.hexPoints(g.cx, g.cy, g.S), gD, P);
@@ -740,7 +733,7 @@
       const perOld = g.shape === 'cyl' ? M.circlePoints(g.cx, g.cy, g.R, 56)
         : g.shape === 'hex' ? M.hexPoints(g.cx, g.cy, g.S)
         : g.shape === 'prism' ? g.points
-        : g.shape === 'box' ? M.roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, 5) : null;
+        : g.shape === 'box' ? stockPerimeter(g) : null;
       if(perOld){
         ctx.save();
         ctx.setLineDash([5, 5]);
@@ -820,7 +813,7 @@
         const per2 = g.shape === 'cyl' ? M.circlePoints(g.cx, g.cy, g.R, 56)
           : g.shape === 'hex' ? M.hexPoints(g.cx, g.cy, g.S)
           : g.shape === 'prism' ? g.points
-          : g.shape === 'box' ? M.roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, 5)
+          : g.shape === 'box' ? stockPerimeter(g)
           : null;
         if(per2){
           const z = op.type === 'face' ? zTop : zBotOp;
@@ -1072,8 +1065,7 @@
 
     /* заготовка */
     if(g.shape === 'box'){
-      const tl = T(g.x0, g.y1), br = T(g.x1, g.y0);
-      roundRectPath(ctx, tl.x, tl.y, br.x - tl.x, br.y - tl.y, g.rEff * scale);
+      polygonPath(ctx, stockPerimeter(g).map(p => T(p.x, p.y)));
       ctx.fillStyle = 'rgba(125,211,252,.41)';
       ctx.fill();
       ctx.strokeStyle = COL.stock;
@@ -1225,7 +1217,7 @@
         const tl = T(g.x0, g.y1), br = T(g.x1, g.y0);
         let any = true;
         if(g.shape === 'box'){
-          roundRectPath(ctx, tl.x, tl.y, br.x - tl.x, br.y - tl.y, g.rEff * scale);
+          polygonPath(ctx, stockPerimeter(g).map(p => T(p.x, p.y)));
         } else {
           const per = g.shape === 'cyl' ? M.circlePoints(g.cx, g.cy, g.R, 64)
             : g.shape === 'hex' ? M.hexPoints(g.cx, g.cy, g.S)
@@ -1268,7 +1260,7 @@
         const per = g.shape === 'cyl' ? M.circlePoints(g.cx, g.cy, g.R, 64)
           : g.shape === 'hex' ? M.hexPoints(g.cx, g.cy, g.S)
           : g.shape === 'prism' ? g.points
-          : g.shape === 'box' ? M.roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, 6) : null;
+          : g.shape === 'box' ? stockPerimeter(g) : null;
         if(per){
           polygonPath(ctx, per.map(p => T(p.x, p.y)));
           ctx.save();

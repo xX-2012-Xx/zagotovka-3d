@@ -779,3 +779,7 @@ canvas{display:block;width:100%;height:100%}
 .el-card.off{opacity:.55}
 .el-card.off .op-name{text-decoration:line-through}
 .tree-eye{color:#fde68a}
+
+.tree-edges{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.tree-edges-title{grid-column:1/-1;font-size:11px;color:#93c5fd;opacity:.9}
+.tree-edges .fld label{font-size:10px}

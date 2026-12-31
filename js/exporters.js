@@ -294,7 +294,7 @@
   const REVOLVE_N = 36;
 
   function outlineFor(state, g){
-    if(g.shape === 'box') return M.roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, ROUND_SEG);
+    if(g.shape === 'box') return M.stockPerimeterPoints(g);
     if(g.shape === 'cyl') return circle2D(g.cx, g.cy, g.R, CYL_N);
     if(g.shape === 'hex') return M.hexPoints(g.cx, g.cy, g.S);
     if(g.shape === 'prism') return g.points.map(p => ({ x: p.x, y: p.y }));
@@ -641,7 +641,7 @@
 
     /* контур заготовки */
     if(g.shape === 'box'){
-      poly('STOCK', M.roundedRectPoints(g.cx, g.cy, g.w, g.h, g.rEff, 16));
+      poly('STOCK', M.stockPerimeterPoints(g));
     } else if(g.shape === 'cyl'){
       circle('STOCK', g.cx, g.cy, g.R);
     } else if(g.shape === 'hex'){

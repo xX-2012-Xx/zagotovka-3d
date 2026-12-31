@@ -2156,6 +2156,34 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
+  await test('дерево заготовки: скругление и фаска рёбер бруска', async () => {
+    await click('#preset'); await click('#clear');
+    await click('#projectSteps button[data-step="stock"]'); await sleep(80);
+    assert.strictEqual(await hidden('#treeEdges'), false, 'поля кромок видны у бруска');
+    assert.strictEqual(await evaluate('document.getElementById("treeFillet").value'), '6');
+    assert.strictEqual(await evaluate('document.getElementById("treeChamfer").value'), '0');
+    await setVal('treeChamfer', '5'); await sleep(100);
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.stock.c, 5); assert.strictEqual(st.stock.r, 0);
+    assert.strictEqual(await evaluate('document.getElementById("treeFillet").value'), '0');
+    assert((await text('#treeBaseLabel')).includes('C5'), await text('#treeBaseLabel'));
+    assert((await text('#stockSum')).includes('C5'));
+    assert((await summary()).includes(', C5'));
+    await setVal('treeFillet', '4'); await sleep(100);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.stock.c, 0); assert.strictEqual(st.stock.r, 4);
+    assert.strictEqual(await evaluate('document.getElementById("treeChamfer").value'), '0');
+    assert((await text('#treeBaseLabel')).includes('R4'), await text('#treeBaseLabel'));
+    assert((await canvasInk('c3d')) > 20);
+    /* смена формы скрывает кромки, возврат к бруску сбрасывает их к значениям новой формы */
+    await click('[data-shape="cyl"]'); await sleep(100);
+    assert.strictEqual(await hidden('#treeEdges'), true);
+    await click('[data-shape="box"]'); await sleep(100);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.stock.r, 6); assert.strictEqual(st.stock.c, 0);
+    await click('#preset');
+  });
+
   await test('дерево заготовки: основа, вырез по контуру и правка точек', async () => {
     await click('#preset'); await click('#clear');
     await click('#projectSteps button[data-step="stock"]'); await sleep(80);
