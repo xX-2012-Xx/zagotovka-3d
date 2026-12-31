@@ -2349,6 +2349,53 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
+  await test('зажим: поворот заготовки сохраняется в обработке, G53 в углу стола', async () => {
+    await click('#preset'); await click('#clear');
+    await click('#projectSteps button[data-step="fixture"]'); await sleep(100);
+    await click('#cardFixture [data-fixture="vise"]'); await sleep(120);
+    const g53 = await evaluate(`(() => { const s = JSON.parse(localStorage.getItem('zagotovka3d-v4')); const out = window.ZagFixtureView.draw3D(document.getElementById('c3d'), s, { az:-55, el:28, zoom:1 }); return out && out.g53; })()`);
+    assert(g53 && isFinite(g53.x) && isFinite(g53.y) && isFinite(g53.z), 'G53 должен быть привязан к углу стола: ' + JSON.stringify(g53));
+    assert(g53.sx > 0 && g53.sx < 1200 && g53.sy > 0 && g53.sy < 1000, 'угол G53 должен быть в пределах вида: ' + JSON.stringify(g53));
+    /* поворот Z 90°: заготовка остаётся повёрнутой на виде сверху в обработке */
+    await click('#cardFixture [data-rot="z"]'); await sleep(100);
+    await click('#projectSteps button[data-step="machining"]'); await sleep(250);
+    let info = await evaluate(`(() => {
+      const s = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
+      const g = window.ZagModel.geom(s);
+      const rot = window.ZagSetupView.activeRot(s);
+      const out = window.ZagViews.drawTop(document.getElementById('ctop'), s, null, null, null, false);
+      const q = window.ZagSetupView.rotPoint(g, rot, { x: 10, y: 20, z: g.z0 });
+      const back = out.inv ? out.inv(q.x, q.y) : null;
+      return { rot, inv: !!out.inv, back, locked: !!out.locked };
+    })()`);
+    assert.deepStrictEqual(info.rot, { x: 0, y: 0, z: 90 });
+    assert.strictEqual(info.inv, true, 'для поворота вокруг Z вид сверху должен уметь обратное преобразование');
+    assert(Math.abs(info.back.x - 10) < 1e-6 && Math.abs(info.back.y - 20) < 1e-6, JSON.stringify(info.back));
+    assert((await canvasInk('c3d')) > 20);
+    assert((await canvasInk('ctop')) > 20);
+    /* поворот X 90°: заготовка ложится на бок, вид сверху — проекция повёрнутой заготовки */
+    await click('#projectSteps button[data-step="fixture"]'); await sleep(80);
+    await click('#stockRotReset'); await sleep(80);
+    await click('#cardFixture [data-rot="x"]'); await sleep(80);
+    await click('#projectSteps button[data-step="machining"]'); await sleep(250);
+    info = await evaluate(`(() => {
+      const s = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
+      const g = window.ZagModel.geom(s);
+      const rot = window.ZagSetupView.activeRot(s);
+      const out = window.ZagViews.drawTop(document.getElementById('ctop'), s, null, null, null, false);
+      const pts = [];
+      for(const x of [g.x0, g.x1]) for(const y of [g.y0, g.y1]) for(const z of [g.z0, g.z1]) pts.push(window.ZagSetupView.rotPoint(g, rot, { x, y, z }));
+      const ys = pts.map(p => p.y);
+      return { rot, locked: !!out.locked, spanY: Math.max(...ys) - Math.min(...ys) };
+    })()`);
+    assert.deepStrictEqual(info.rot, { x: 90, y: 0, z: 0 });
+    assert.strictEqual(info.locked, true, 'после поворота вокруг X вид сверху — проекция');
+    assert(Math.abs(info.spanY - 12) < 1e-6, 'толщина 12 мм после поворота X 90° должна стать размером по Y: ' + info.spanY);
+    assert((await canvasInk('c3d')) > 20);
+    assert((await canvasInk('ctop')) > 20);
+    await click('#preset');
+  });
+
   await test('окно проектов показывается всегда, старое состояние попадает в список', async () => {
     await evaluate(`(() => {
       const k = 'zagotovka3d-v4';

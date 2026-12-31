@@ -2700,9 +2700,10 @@
   /* ---------- наведение и подсказки (вид сверху) ---------- */
 
   function hitAt(mx, my){
-    if(!topT || !state.stock) return null;
-    const wx = (mx - topT.ox) / topT.scale;
-    const wy = (topT.oy - my) / topT.scale;
+    if(!topT || !state.stock || topT.locked) return null;
+    const rx = (mx - topT.ox) / topT.scale, ry = (topT.oy - my) / topT.scale;
+    const mp = topT.inv ? topT.inv(rx, ry) : { x: rx, y: ry };
+    const wx = mp.x, wy = mp.y;
     const tol = 6 / topT.scale;
     const g = M.geom(state);
     for(let i = state.ops.length - 1; i >= 0; i--){
@@ -2870,12 +2871,12 @@
   });
   els.ctop.addEventListener('contextmenu', e => { if(sketch.active) e.preventDefault(); });
   els.ctop.addEventListener('dblclick', e => {
-    if(sketch.active || viewMode !== 'top' || !state.stock || !topT) return;
+    if(sketch.active || viewMode !== 'top' || !state.stock || !topT || topT.locked) return;
     const r = els.ctop.getBoundingClientRect();
     const mx = e.clientX - r.left, my = e.clientY - r.top;
-    const wx = (mx - topT.ox) / topT.scale;
-    const wy = (topT.oy - my) / topT.scale;
-    const hit = V.classifyPoint(state, M.geom(state), wx, wy);
+    const rx = (mx - topT.ox) / topT.scale, ry = (topT.oy - my) / topT.scale;
+    const mp = topT.inv ? topT.inv(rx, ry) : { x: rx, y: ry };
+    const hit = V.classifyPoint(state, M.geom(state), mp.x, mp.y);
     e.preventDefault();
     if(!hit || hit.kind === 'side'){ closeFaceMenu(); return; }
     openFaceMenu(hit, e.clientX, e.clientY);
@@ -3059,6 +3060,5 @@
 
   window.addEventListener('pageshow', e => { if(e.persisted) reloadState(); });
   window.addEventListener('storage', e => { if(e.key === KEY) reloadState(); });
-
   reloadState();
 })();

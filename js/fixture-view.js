@@ -152,6 +152,37 @@
       ctx.restore();
     });
 
+    /* G53: машинный ноль в левом ближнем углу стола */
+    const g53 = { x: tableX0, y: tableYc - 350, z: tableTop };
+    const o53 = P(g53);
+    const axL = 46;
+    const axis53 = [
+      [{ x: g53.x + axL, y: g53.y, z: g53.z }, '#fb7185', 'X'],
+      [{ x: g53.x, y: g53.y + axL, z: g53.z }, '#4ade80', 'Y'],
+      [{ x: g53.x, y: g53.y, z: g53.z + axL }, '#60a5fa', 'Z']
+    ];
+    ctx.save();
+    axis53.forEach(([to, color, name]) => {
+      const p = P(to);
+      const a = Math.atan2(p.y - o53.y, p.x - o53.x);
+      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(o53.x, o53.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x - 8 * Math.cos(a - 0.42), p.y - 8 * Math.sin(a - 0.42));
+      ctx.lineTo(p.x - 8 * Math.cos(a + 0.42), p.y - 8 * Math.sin(a + 0.42));
+      ctx.closePath(); ctx.fill();
+      ctx.font = 'bold 11px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,7,20,.9)';
+      const lx = p.x + 10 * Math.cos(a), ly = p.y + 10 * Math.sin(a);
+      ctx.strokeText(name, lx, ly); ctx.fillStyle = color; ctx.fillText(name, lx, ly);
+    });
+    ctx.beginPath(); ctx.arc(o53.x, o53.y, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#f8fafc'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#050814'; ctx.stroke();
+    ctx.font = 'bold 11px ' + FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,7,20,.9)'; ctx.strokeText('G53 · X0 Y0 Z0', o53.x + 10, o53.y + 18);
+    ctx.fillStyle = '#fde68a'; ctx.fillText('G53 · X0 Y0 Z0', o53.x + 10, o53.y + 18);
+    ctx.restore();
+
     /* подписи */
     const label = type === 'vise'
       ? `Стол 400 × 700 · тиски: зажим вдоль ${v.orientation === 'y' ? 'Y' : 'X'} · зазор ${M.fmt(v.gap || 0)} мм`
@@ -176,7 +207,7 @@
     ctx.fillRect(12, H - 34, tw, 24);
     ctx.fillStyle = '#c4b5fd';
     ctx.fillText(label, 20, H - 18);
-    return { W, H, pick: () => null };
+    return { W, H, pick: () => null, g53: { x: g53.x, y: g53.y, z: g53.z, sx: o53.x, sy: o53.y } };
   }
 
   window.ZagFixtureView = { draw3D };

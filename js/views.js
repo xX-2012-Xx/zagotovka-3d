@@ -3,6 +3,8 @@
   'use strict';
 
   const M = window.ZagModel;
+  const SV = window.ZagSetupView;
+  const F = window.ZagFixture;
 
   const COL = {
     stock: '#93c5fd',
@@ -224,25 +226,6 @@
     ctx.moveTo(x2, y2);
     ctx.lineTo(x2 - hl * Math.cos(ang + 0.42), y2 - hl * Math.sin(ang + 0.42));
     ctx.stroke();
-  }
-
-  function roundRectPath(ctx, x, y, w, h, r){
-    r = Math.max(0, Math.min(r, w / 2, h / 2));
-    ctx.beginPath();
-    if(r <= 0.01){
-      ctx.rect(x, y, w, h);
-      return;
-    }
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.arcTo(x + w, y, x + w, y + r, r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
-    ctx.lineTo(x + r, y + h);
-    ctx.arcTo(x, y + h, x, y + h - r, r);
-    ctx.lineTo(x, y + r);
-    ctx.arcTo(x, y, x + r, y, r);
-    ctx.closePath();
   }
 
   function polygonPath(ctx, pts){
@@ -600,6 +583,8 @@
     const scx = (g.x0 + g.x1) / 2;
     const scy = (g.y0 + g.y1) / 2;
     const scz = (g.z0 + g.z1) / 2;
+    const rot = SV ? SV.activeRot(state) : null;
+    const rotPt = p => rot ? SV.rotPoint(g, rot, p) : p;
 
     const az = view.az * Math.PI / 180;
     const el = Math.max(-85, Math.min(85, view.el)) * Math.PI / 180;
@@ -626,25 +611,24 @@
       { x: g.x1, y: g.y1, z: g.z1 }, { x: g.x0, y: g.y1, z: g.z1 },
       { x: 0, y: 0, z: 0 },
       { x: axisLen, y: 0, z: 0 }, { x: 0, y: axisLen, z: 0 }, { x: 0, y: 0, z: axisLen }
-    ];
-
+    ].map(rotPt);
     const fd = window.ZagFixtureDraw.plan(state, g);
     window.ZagFixtureDraw.fit3D(fd).forEach(p => fitPts.push(p));
     stockEls.forEach(be => {
       if(be.kind !== 'boss' || be.disabled) return;
       M.elementFootprint(be, 12).forEach(p => {
-        fitPts.push({ x: p.x, y: p.y, z: g.z1 });
-        fitPts.push({ x: p.x, y: p.y, z: g.z1 + be.depth });
+        fitPts.push(rotPt({ x: p.x, y: p.y, z: g.z1 }));
+        fitPts.push(rotPt({ x: p.x, y: p.y, z: g.z1 + be.depth }));
       });
     });
     /* траектории и точки CAM вписываем в кадр (по полной программе, чтобы вид не «прыгал» при прогоне) */
     const fitSegs3 = (cam && (cam.fitSegments || cam.segments)) || [];
-    fitSegs3.forEach(sg => { fitPts.push(sg.a, sg.b); });
+    fitSegs3.forEach(sg => { fitPts.push(rotPt(sg.a), rotPt(sg.b)); });
     const fitPts3 = (cam && (cam.fitPoints || cam.points)) || [];
     fitPts3.forEach(p => {
       const r = Math.max(p.r || 0, 1);
-      fitPts.push({ x: p.x + r, y: p.y, z: g.z1 }, { x: p.x - r, y: p.y, z: g.z1 },
-        { x: p.x, y: p.y + r, z: g.z1 }, { x: p.x, y: p.y - r, z: g.z1 });
+      fitPts.push(rotPt({ x: p.x + r, y: p.y, z: g.z1 }), rotPt({ x: p.x - r, y: p.y, z: g.z1 }),
+        rotPt({ x: p.x, y: p.y + r, z: g.z1 }), rotPt({ x: p.x, y: p.y - r, z: g.z1 }));
     });
 
     let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
@@ -660,12 +644,13 @@
     const scale = Math.min(Math.max(40, W - 56) / spanU, Math.max(40, H - 56) / spanV) * view.zoom;
     const ox = W / 2 - ((minU + maxU) / 2) * scale;
     const oy = H / 2 + ((minV + maxV) / 2) * scale;
-    const P = p => {
+    const Praw = p => {
       const l = loc(p);
       return { x: ox + l.u * scale, y: oy - l.v * scale, d: l.d };
     };
+    const P = p => Praw(rotPt(p));
 
-    const redrawBase = () => window.ZagFixtureDraw.draw3DBase(ctx, P, state, g, fd);
+    const redrawBase = () => window.ZagFixtureDraw.draw3DBase(ctx, Praw, state, g, fd);
     redrawBase();
 
     /* ---- заготовка (в режиме результата — с опущенным торцеванием верхом) ---- */
@@ -888,7 +873,7 @@
       }
     });
 
-    window.ZagFixtureDraw.draw3DClamps(ctx, P, state, g, fd);
+    window.ZagFixtureDraw.draw3DClamps(ctx, Praw, state, g, fd);
 
     /* ---- траектории CAM ---- */
     if(cam && cam.segments){
@@ -944,8 +929,10 @@
       const qy = (rx * b - U * ux) / det;
       return { x: scx + qx, y: scy + qy, z };
     };
+    const invM = p => rot ? SV.invRotPoint(g, rot, p) : p;
     const pick = (mx, my) => {
       if(!state.stock || !(det > 0.08)) return null;
+      if(rot && (rot.x || rot.y)) return null;
       const ops = Array.isArray(state.ops) ? state.ops : [];
       const els = Array.isArray(state.stock.elements) ? state.stock.elements : [];
       /* выступы: силуэт = выпуклая оболочка проекций основания и верха */
@@ -959,13 +946,13 @@
             .concat(per.map(p => P({ x: p.x, y: p.y, z: zHi })))
         );
         if(!pointInConvex(mx, my, hull)) continue;
-        const topPt = invZ(mx, my, zHi);
+        const topPt = invM(invZ(mx, my, zHi));
         if(topPt && M.elementInsideDist(be, topPt.x, topPt.y) >= -1e-6){
           return { kind: 'el', index: i, x: topPt.x, y: topPt.y, side: false };
         }
         return { kind: 'el', index: i, x: be.x, y: be.y, side: true };
       }
-      const p1 = invZ(mx, my, g.z1);
+      const p1 = invM(invZ(mx, my, g.z1));
       if(!p1) return null;
       for(let i = ops.length - 1; i >= 0; i--){
         const op = ops[i];
@@ -1003,6 +990,8 @@
     if(!state.stock) return null;
 
     const g = M.geom(state);
+    const rot = SV ? SV.activeRot(state) : null;
+    if(rot && SV.hasXY(rot)) return SV.drawTopProjected(ctx, { W, H, state, g, rot, validation, cam });
     const ri = resultMode ? resultInfo(state, g) : null;
     const issues = (validation && validation.opIssues) || [];
     const holeIssues = (validation && validation.holeIssues) || [];
@@ -1010,8 +999,9 @@
     const stockHoles = Array.isArray(stock.holes) ? stock.holes : [];
     const stockEls = Array.isArray(stock.elements) ? stock.elements : [];
     const elementIssues = (validation && validation.elementIssues) || [];
+    const rb = rot ? F.orientedBounds(g, rot) : g;
     const fd = window.ZagFixtureDraw.plan(state, g);
-    let bx0 = g.x0, bx1 = g.x1, by0 = g.y0, by1 = g.y1;
+    let bx0 = rb.x0, bx1 = rb.x1, by0 = rb.y0, by1 = rb.y1;
     const grow = (x, y) => {
       if(x < bx0) bx0 = x;
       if(x > bx1) bx1 = x;
@@ -1019,17 +1009,20 @@
       if(y > by1) by1 = y;
     };
     window.ZagFixtureDraw.topPoints(fd).forEach(p => grow(p.x, p.y));
+    const rotZ = (p, z) => rot ? SV.rotPoint(g, rot, { x: p.x, y: p.y, z: z != null ? z : g.z1 }) : p;
     const padCam = cam ? Math.max(0, Number(cam.fitRadius) || 0) : 0;
     const fitSegsT = (cam && (cam.fitSegments || cam.segments)) || [];
     fitSegsT.forEach(sg => {
-      grow(sg.a.x - padCam, sg.a.y - padCam); grow(sg.a.x + padCam, sg.a.y + padCam);
-      grow(sg.b.x - padCam, sg.b.y - padCam); grow(sg.b.x + padCam, sg.b.y + padCam);
+      const a = rotZ(sg.a, sg.a.z), b = rotZ(sg.b, sg.b.z);
+      grow(a.x - padCam, a.y - padCam); grow(a.x + padCam, a.y + padCam);
+      grow(b.x - padCam, b.y - padCam); grow(b.x + padCam, b.y + padCam);
     });
     const fitPtsT = (cam && (cam.fitPoints || cam.points)) || [];
     fitPtsT.forEach(p => {
       const r = Math.max(p.r || 0, 1) + padCam;
-      grow(p.x - r, p.y - r);
-      grow(p.x + r, p.y + r);
+      const q = rotZ(p, g.z1);
+      grow(q.x - r, q.y - r);
+      grow(q.x + r, q.y + r);
     });
     const bw = Math.max(1e-6, bx1 - bx0);
     const bh = Math.max(1e-6, by1 - by0);
@@ -1042,7 +1035,8 @@
     const yTopS = padT + (availH - bh * scale) / 2;
     const ox = x0s - bx0 * scale;
     const oy = yTopS + by1 * scale;
-    const T = (x, y) => ({ x: ox + x * scale, y: oy - y * scale });
+    const Traw = (x, y) => ({ x: ox + x * scale, y: oy - y * scale });
+    const T = rot ? (x, y) => { const q = SV.rot2(g, rot, x, y); return Traw(q.x, q.y); } : Traw;
 
     /* сетка */
     const wxMin = (0 - ox) / scale, wxMax = (W - ox) / scale;
@@ -1053,11 +1047,11 @@
     if(isFinite(step) && step > 0){
       ctx.beginPath();
       for(let x = Math.ceil(wxMin / step) * step; x <= wxMax; x += step){
-        const p = T(x, 0);
+        const p = Traw(x, 0);
         ctx.moveTo(p.x, 0); ctx.lineTo(p.x, H);
       }
       for(let y = Math.ceil(wyMin / step) * step; y <= wyMax; y += step){
-        const p = T(0, y);
+        const p = Traw(0, y);
         ctx.moveTo(0, p.y); ctx.lineTo(W, p.y);
       }
       ctx.stroke();
@@ -1146,7 +1140,7 @@
       ctx.restore();
     }
 
-    window.ZagFixtureDraw.drawTopBase(ctx, T, state, g, fd);
+    window.ZagFixtureDraw.drawTopBase(ctx, Traw, state, g, fd);
 
     /* элементы заготовки: выступы и вырезы */
     stockEls.forEach((be, i) => {
@@ -1203,18 +1197,16 @@
 
       if(op.type === 'pocket'){
         const rr = M.effectivePocketRadius(op);
-        const x = ox + (op.x - op.w / 2) * scale;
-        const y = oy - (op.y + op.h / 2) * scale;
-        const w = op.w * scale, h = op.h * scale;
-        roundRectPath(ctx, x, y, w, h, rr * scale);
+        polygonPath(ctx, M.roundedRectPoints(op.x, op.y, op.w, op.h, rr, 4).map(p => T(p.x, p.y)));
         ctx.fillStyle = hov ? 'rgba(253,230,138,.2)' : 'rgba(12,44,84,.80)';
         ctx.fill();
         ctx.strokeStyle = ccol;
         ctx.lineWidth = hov ? 2.4 : 1.7;
         ctx.stroke();
-        haloText(ctx, String(i + 1), x + 6, y + 13, ccol, BOLD);
+        const pc = T(op.x, op.y);
+        haloText(ctx, String(i + 1), pc.x, pc.y + 3.5, ccol, BOLD, 'center');
       } else if(op.type === 'face'){
-        const tl = T(g.x0, g.y1), br = T(g.x1, g.y0);
+        const tl = T(g.x0, g.y1);
         let any = true;
         if(g.shape === 'box'){
           polygonPath(ctx, stockPerimeter(g).map(p => T(p.x, p.y)));
@@ -1235,12 +1227,13 @@
         }
         haloText(ctx, String(i + 1), tl.x + 8, tl.y + 14, ccol, BOLD);
       } else if(op.type === 'slot'){
-        const R = (M.toolFor(op, state.tools).d / 2) * scale;
+        const R = M.toolFor(op, state.tools).d / 2;
+        const c1 = T(g.x0, op.y - R), c2 = T(g.x1, op.y - R), c3 = T(g.x1, op.y + R), c4 = T(g.x0, op.y + R);
         ctx.save();
         if(stockTopPath(ctx, (x, y) => T(x, y), g, 0)) ctx.clip();
-        const sa = T(g.x0, op.y + R / scale), sb = T(g.x1, op.y - R / scale);
+        polygonPath(ctx, [c1, c2, c3, c4]);
         ctx.fillStyle = hov ? 'rgba(253,230,138,.2)' : 'rgba(12,44,84,.80)';
-        ctx.fillRect(sa.x, sa.y, sb.x - sa.x, sb.y - sa.y);
+        ctx.fill();
         ctx.restore();
         const a = T(g.x0, op.y), b = T(g.x1, op.y);
         ctx.save();
@@ -1248,14 +1241,15 @@
         ctx.lineWidth = hov ? 2.2 : 1.5;
         ctx.setLineDash([6, 4]);
         ctx.beginPath();
-        ctx.moveTo(a.x, a.y - R); ctx.lineTo(b.x, b.y - R);
-        ctx.moveTo(a.x, a.y + R); ctx.lineTo(b.x, b.y + R);
+        ctx.moveTo(c1.x, c1.y); ctx.lineTo(c2.x, c2.y);
+        ctx.moveTo(c4.x, c4.y); ctx.lineTo(c3.x, c3.y);
         ctx.stroke();
         ctx.restore();
         ctx.strokeStyle = `rgba(${fill},.9)`;
         ctx.lineWidth = 1.2;
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-        haloText(ctx, String(i + 1), (a.x + b.x) / 2, a.y - R - 4, ccol, BOLD, 'center');
+        const lab = T((g.x0 + g.x1) / 2, op.y);
+        haloText(ctx, String(i + 1), lab.x, lab.y - Math.max(6, R * scale + 4), ccol, BOLD, 'center');
       } else if(op.type === 'chamfer_outer'){
         const per = g.shape === 'cyl' ? M.circlePoints(g.cx, g.cy, g.R, 64)
           : g.shape === 'hex' ? M.hexPoints(g.cx, g.cy, g.S)
@@ -1318,7 +1312,7 @@
       }
     });
 
-    window.ZagFixtureDraw.drawTopClamps(ctx, T, state, g, fd);
+    window.ZagFixtureDraw.drawTopClamps(ctx, Traw, state, g, fd);
 
     /* траектории CAM */
     if(cam && cam.segments){
@@ -1340,10 +1334,14 @@
     /* оси */
     const O = T(0, 0);
     const alen = 42;
-    arrowScreen(ctx, O.x, O.y, O.x + alen, O.y, COL.axisX, 8);
-    haloText(ctx, 'X', O.x + alen + 9, O.y + 4, COL.axisX, 'bold 12px ' + UI_FONT, 'left');
-    arrowScreen(ctx, O.x, O.y, O.x, O.y - alen, COL.axisY, 8);
-    haloText(ctx, 'Y', O.x, O.y - alen - 8, COL.axisY, 'bold 12px ' + UI_FONT, 'center');
+    const axp = T(1, 0), ayp = T(0, 1);
+    const axl = Math.hypot(axp.x - O.x, axp.y - O.y) || 1, ayl = Math.hypot(ayp.x - O.x, ayp.y - O.y) || 1;
+    const axx = (axp.x - O.x) / axl, axy = (axp.y - O.y) / axl;
+    const ayx = (ayp.x - O.x) / ayl, ayy = (ayp.y - O.y) / ayl;
+    arrowScreen(ctx, O.x, O.y, O.x + axx * alen, O.y + axy * alen, COL.axisX, 8);
+    haloText(ctx, 'X', O.x + axx * (alen + 12), O.y + axy * (alen + 12) + 4, COL.axisX, 'bold 12px ' + UI_FONT, 'center');
+    arrowScreen(ctx, O.x, O.y, O.x + ayx * alen, O.y + ayy * alen, COL.axisY, 8);
+    haloText(ctx, 'Y', O.x + ayx * (alen + 14), O.y + ayy * (alen + 14) + 4, COL.axisY, 'bold 12px ' + UI_FONT, 'center');
     ctx.beginPath();
     ctx.arc(O.x, O.y, 4, 0, Math.PI * 2);
     ctx.fillStyle = COL.white;
@@ -1378,7 +1376,7 @@
     /* инструмент в точке прогона — поверх всего */
     drawToolTop(ctx, T, cam && cam.anim, scale);
 
-    return { scale, ox, oy, W, H };
+    return { scale, ox, oy, W, H, inv: rot ? ((x, y) => SV.invRot2(g, rot, x, y)) : null };
   }
 
   /* ---------- проекционные виды: спереди / слева ---------- */
@@ -1497,6 +1495,8 @@
     if(!state.stock) return;
 
     const g = M.geom(state);
+    const rot = SV ? SV.activeRot(state) : null;
+    if(rot) return SV.drawSideProjected(ctx, { W, H, state, g, rot, side, validation, resultMode });
     const ri = resultMode ? resultInfo(state, g) : null;
     const gD = ri ? Object.assign({}, g, { z1: ri.topZ }) : g;
     const stock = state.stock;
@@ -1902,7 +1902,6 @@
       }
       ctx.restore();
     }
-
     /* превью прямоугольника / круга / сегмента контура */
     if(tool === 'rect' && sketch.draft){
       const a = sketch.draft;
@@ -1971,7 +1970,6 @@
       }
       ctx.restore();
     }
-
     /* вершины */
     pts.forEach((p, i) => {
       const s = T(p.x, p.y);
@@ -1991,7 +1989,6 @@
       ctx.stroke();
       haloText(ctx, String(i + 1), s.x + 7, s.y - 7, bad ? COL.bad : '#fde68a', 'bold 10px ' + UI_FONT, 'left');
     });
-
     /* призрак курсора в режиме контура */
     if(tool === 'poly' && cursor){
       const c = T(cursor.x, cursor.y);
@@ -1999,7 +1996,6 @@
       ctx.fillStyle = 'rgba(253,230,138,.55)';
       ctx.fill();
     }
-
     /* координаты курсора */
     if(cursor){
       haloText(ctx, `X ${M.fmt(cursor.x)} · Y ${M.fmt(cursor.y)} · точек: ${pts.length}`, W - 14, 24,
@@ -2007,10 +2003,8 @@
     } else {
       haloText(ctx, `точек: ${pts.length}`, W - 14, 24, COL.muted, '11.5px ' + UI_FONT, 'right');
     }
-
     if(window.ZagSketchDims) window.ZagSketchDims.draw(ctx, T, sketch);
     return tr;
   }
-
   window.ZagViews = { draw3D, drawTop, drawSide, drawSketch, fitCanvas, classifyPoint, holeSections };
 })();

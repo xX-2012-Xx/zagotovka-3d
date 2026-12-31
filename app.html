@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20261231g">
+<link rel="stylesheet" href="css/site.css?v=20261231h">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -277,7 +277,7 @@
             <button class="mini" type="button" data-rot="z" title="Повернуть заготовку вокруг оси Z на 90°">⟳ Z +90°</button>
             <button class="mini" type="button" id="stockRotReset" title="Вернуть исходное положение">Сброс</button>
           </div>
-          <div class="tune-hint">Заготовка вращается вокруг центра по осям X, Y, Z с шагом 90° — видно в диметрии, от этого зависит её положение в тисках и вылет над губками.</div>
+          <div class="tune-hint">Заготовка вращается вокруг центра по осям X, Y, Z с шагом 90° — положение сохраняется на видах в шаге «Обработка», от него зависят габариты в тисках и вылет над губками. В левом ближнем углу стола на диметрии отмечен машинный ноль G53 (X0 Y0 Z0).</div>
         </div>
         <div id="viseInfo" class="fixture-info" aria-live="polite"></div>
         <div id="visePadEditor" class="pad-block">
@@ -505,22 +505,23 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20261231g"></script>
-<script src="js/tools.js?v=20261231g"></script>
-<script src="js/model.js?v=20261231g"></script>
-<script src="js/fixture.js?v=20261231g"></script>
-<script src="js/fixture-draw.js?v=20261231g"></script>
-<script src="js/fixture-view.js?v=20261231g"></script>
-<script src="js/fixture-ui.js?v=20261231g"></script>
-<script src="js/views.js?v=20261231g"></script>
-<script src="js/face-path.js?v=20261231g"></script>
-<script src="js/cam.js?v=20261231g"></script>
-<script src="js/tool-library.js?v=20261231g"></script>
-<script src="js/replay.js?v=20261231g"></script>
-<script src="js/exporters.js?v=20261231g"></script>
-<script src="js/projects.js?v=20261231g"></script>
-<script src="js/sketch-dims.js?v=20261231g"></script>
-<script src="js/side-features.js?v=20261231g"></script>
-<script src="js/app.js?v=20261231g"></script>
+<script src="js/bg.js?v=20261231h"></script>
+<script src="js/tools.js?v=20261231h"></script>
+<script src="js/model.js?v=20261231h"></script>
+<script src="js/fixture.js?v=20261231h"></script>
+<script src="js/fixture-draw.js?v=20261231h"></script>
+<script src="js/fixture-view.js?v=20261231h"></script>
+<script src="js/fixture-ui.js?v=20261231h"></script>
+<script src="js/setup-view.js?v=20261231h"></script>
+<script src="js/views.js?v=20261231h"></script>
+<script src="js/face-path.js?v=20261231h"></script>
+<script src="js/cam.js?v=20261231h"></script>
+<script src="js/tool-library.js?v=20261231h"></script>
+<script src="js/replay.js?v=20261231h"></script>
+<script src="js/exporters.js?v=20261231h"></script>
+<script src="js/projects.js?v=20261231h"></script>
+<script src="js/sketch-dims.js?v=20261231h"></script>
+<script src="js/side-features.js?v=20261231h"></script>
+<script src="js/app.js?v=20261231h"></script>
 </body>
 </html>
