@@ -2353,11 +2353,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset'); await click('#clear');
     await click('#projectSteps button[data-step="fixture"]'); await sleep(100);
     await click('#cardFixture [data-fixture="vise"]'); await sleep(120);
-    const viewInfo = await evaluate(`(() => { const s = JSON.parse(localStorage.getItem('zagotovka3d-v4')); const out = window.ZagFixtureView.draw3D(document.getElementById('c3d'), s, { az:-55, el:28, zoom:1 }); return out && { g53: out.g53, table: out.table }; })()`);
+    const viewInfo = await evaluate(`(() => { const s = JSON.parse(localStorage.getItem('zagotovka3d-v4')); const out = window.ZagFixtureView.draw3D(document.getElementById('c3d'), s, { az:-55, el:28, zoom:1 }); return out && { g53: out.g53, table: out.table, viseX0: out.viseX0 }; })()`);
     const g53 = viewInfo && viewInfo.g53;
     assert(g53 && isFinite(g53.x) && isFinite(g53.y) && isFinite(g53.z), 'G53 должен быть привязан к углу стола: ' + JSON.stringify(g53));
     assert(g53.sx > 0 && g53.sx < 1200 && g53.sy > 0 && g53.sy < 1000, 'угол G53 должен быть в пределах вида: ' + JSON.stringify(g53));
     assert(viewInfo.table && viewInfo.table.x === 700 && viewInfo.table.y === 400, 'стол X длиннее Y: ' + JSON.stringify(viewInfo.table));
+    assert.strictEqual(viewInfo.viseX0 - viewInfo.table.x0, 50, 'тиски в 50 мм от левого края стола по X');
     /* поворот Z 90°: заготовка остаётся повёрнутой на виде сверху в обработке */
     await click('#cardFixture [data-rot="z"]'); await sleep(100);
     await click('#projectSteps button[data-step="machining"]'); await sleep(250);

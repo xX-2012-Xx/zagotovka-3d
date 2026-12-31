@@ -82,7 +82,7 @@
     const tableYc = type === 'vise' ? (vis.platform.y0 + vis.platform.y1) / 2 : cy;
     if(type === 'vise'){
       tableTop = vis.platformBottom;
-      tableX0 = vis.platform.x0;
+      tableX0 = vis.platform.x0 - 50; /* тиски в 5 см (50 мм) от левого края стола по X */
     } else {
       const parH = fx.onParallels !== false ? Math.max(0, Number(fx.parallelH) || 0) : 0;
       tableTop = g.z0 - parH;
@@ -209,7 +209,7 @@
     ctx.fillRect(12, H - 34, tw, 24);
     ctx.fillStyle = '#c4b5fd';
     ctx.fillText(label, 20, H - 18);
-    return { W, H, pick: () => null, table: { x: TX, y: TY }, g53: { x: g53.x, y: g53.y, z: g53.z, sx: o53.x, sy: o53.y } };
+    return { W, H, pick: () => null, table: { x: TX, y: TY, x0: tableX0 }, viseX0: type === 'vise' ? vis.platform.x0 : null, g53: { x: g53.x, y: g53.y, z: g53.z, sx: o53.x, sy: o53.y } };
   }
 
   window.ZagFixtureView = { draw3D };
