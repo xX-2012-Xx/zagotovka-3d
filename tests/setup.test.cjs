@@ -12,7 +12,10 @@ load('tools.js');
 load('model.js');
 load('fixture.js');
 load('setup-view.js');
-const M = window.ZagModel, F = window.ZagFixture, S = window.ZagSetupView;
+load('face-path.js');
+load('cam.js');
+load('setups.js');
+const M = window.ZagModel, F = window.ZagFixture, S = window.ZagSetupView, Z = window.ZagSetups, C = window.ZagCam;
 
 let ok = 0;
 function t(name, fn){ try{ fn(); ok++; console.log('PASS', name); }catch(e){ console.log('FAIL', name, '::', e.message); process.exitCode = 1; } }
@@ -74,6 +77,74 @@ t('поворот X 90°: габариты и выпуклая оболочка 
   const xs = h.map(p => p.x), ys = h.map(p => p.y);
   assert(Math.abs((Math.max(...xs) - Math.min(...xs)) - 100) < 1e-9);
   assert(Math.abs((Math.max(...ys) - Math.min(...ys)) - 12) < 1e-9);
+});
+
+t('установ: добавление переносит обработку в реальные поверхности и переключает установы', () => {
+  const s = M.defaultState();
+  const res = Z.add(s);
+  assert.strictEqual(res.index, 1);
+  assert.strictEqual(Z.count(s), 2);
+  assert.strictEqual(s.activeSetup, 1);
+  assert.strictEqual(s.ops.length, 0, 'в новом установе обработка пустая');
+  assert.strictEqual(s.setups.length, 2);
+  assert.strictEqual(s.setups[0].ops.length, 5, 'обработка первого устава остаётся в его истории');
+  assert.strictEqual(s.stock.holes.length, 5, '4 отверстия + исходное готовое отверстие');
+  assert.strictEqual(s.stock.elements.length, 1, 'карман стал вырезом');
+  assert.strictEqual(s.stock.elements[0].kind, 'cut');
+  assert.strictEqual(s.stock.elements[0].shape, 'box');
+  assert.strictEqual(s.stock.elements[0].w, 30);
+  assert.strictEqual(s.stock.elements[0].depth, 4);
+  assert.deepStrictEqual(s.origin, s.setups[0].origin);
+  assert.strictEqual(s.wcs, s.setups[0].wcs);
+  /* нормализация сохраняет установы и идемпотентна */
+  const n = Z.normalize(JSON.parse(JSON.stringify(s)));
+  assert.strictEqual(n.setups.length, 2);
+  assert.strictEqual(n.activeSetup, 1);
+  assert.strictEqual(n.stock.holes.length, 5);
+  assert.deepStrictEqual(Z.normalize(JSON.parse(JSON.stringify(n))), n);
+  /* переключение на установ 1 возвращает его операции и заготовку */
+  assert.strictEqual(Z.switchTo(n, 0), true);
+  assert.strictEqual(n.activeSetup, 0);
+  assert.strictEqual(n.ops.length, 5);
+  assert.strictEqual(n.stock.holes.length, 1);
+  assert.strictEqual(Z.switchTo(n, 1), true);
+  assert.strictEqual(n.ops.length, 0);
+  assert.strictEqual(n.stock.holes.length, 5);
+});
+
+t('привязка координат: shiftGeometry двигает операции, отверстия, элементы и боковые вырезы', () => {
+  const s = M.defaultState();
+  s.stock.elements = [{ kind: 'cut', shape: 'prism', x: 20, y: 20, depth: 2, points: [{ x: 10, y: 10 }, { x: 30, y: 10 }, { x: 30, y: 30 }] }];
+  s.stock.sideFeatures = [
+    { kind: 'cut', side: 'front', points: [{ x: 10, y: -10 }, { x: 30, y: -10 }, { x: 30, y: 0 }], depth: 3 },
+    { kind: 'cut', side: 'left', points: [{ x: 10, y: -10 }, { x: 30, y: -10 }, { x: 30, y: 0 }], depth: 3 }
+  ];
+  const op0 = s.ops[0];
+  Z.shiftGeometry(s, -50, -30, 12);
+  assert.strictEqual(op0.x, -32); assert.strictEqual(op0.y, -12);
+  assert.strictEqual(s.stock.holes[0].x, 0); assert.strictEqual(s.stock.holes[0].y, 0);
+  assert.strictEqual(s.stock.elements[0].x, -30); assert.strictEqual(s.stock.elements[0].y, -10);
+  assert.deepStrictEqual(s.stock.elements[0].points[0], { x: -40, y: -20 });
+  assert.deepStrictEqual(s.stock.sideFeatures[0].points[0], { x: -40, y: 2 });
+  assert.deepStrictEqual(s.stock.sideFeatures[1].points[0], { x: -20, y: 2 });
+});
+
+t('общая УП по установам: секции, M00 и перезануление WCS', () => {
+  const s = M.defaultState();
+  Z.add(s);
+  s.wcs = 'G55';
+  s.ops = [M.normalizeOp({ type: 'hole', x: 30, y: 30, d: 8.5, depth: 3, through: false, toolId: 'drill-8.5' })];
+  const r = Z.generateProgram(s, 'fanuc-0i-mf');
+  assert(r && r.ok, JSON.stringify(r && r.errors));
+  assert(r.code.startsWith('%') && r.code.trimEnd().endsWith('%'));
+  assert(r.code.includes('(SETUP 1 WCS G54)'));
+  assert(r.code.includes('(REZERO G55 FOR SETUP 2)'));
+  assert(r.code.includes('M00'));
+  assert(r.code.includes('(SETUP 2 WCS G55)'));
+  assert(r.code.includes('G55 G0 X0.000 Y0.000'));
+  assert(r.code.includes('T1 M6') && r.code.includes('T2 M6'));
+
+  assert.strictEqual(Z.generateProgram(M.defaultState(), 'fanuc-0i-mf'), null, 'для одного устава общая УП не нужна');
 });
 
 console.log(ok + ' tests passed');

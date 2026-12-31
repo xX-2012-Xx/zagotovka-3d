@@ -34,6 +34,7 @@
 
   function create(opts){
     const M = window.ZagModel;
+    const norm = raw => (window.ZagSetups && window.ZagSetups.normalize) ? window.ZagSetups.normalize(raw) : M.normalize(raw);
     const el = {
       start: $('projectStart'), list: $('projectList'), newBtn: $('newProject'),
       loadProjectBtn: $('loadProjectBtn'), loadProjectFile: $('loadProjectFile'),
@@ -153,7 +154,7 @@
       hideStart();
       updateBar();
       setStep('stock');
-      opts.applyState(M.normalize(p.state));
+      opts.applyState(norm(p.state));
       renderList();
     }
     function openProject(id){
@@ -164,7 +165,7 @@
       hideStart();
       updateBar();
       setStep('stock');
-      opts.applyState(M.normalize(p.state || M.emptyState()));
+      opts.applyState(norm(p.state || M.emptyState()));
     }
     function deleteProject(id){
       const p = db.items.find(x => x.id === id);
@@ -174,7 +175,7 @@
       if(db.activeId === id){
         db.activeId = null;
         saveDb();
-        opts.applyState(M.normalize(M.emptyState()));
+        opts.applyState(norm(M.emptyState()));
         renderList();
         showStart();
         return;
@@ -189,10 +190,10 @@
     function importObject(o, fallbackName){
       let st = null, name = fallbackName || 'Проект из файла';
       if(o && o.tool === 'zagotovka-3d-project' && o.state && typeof o.state === 'object'){
-        st = M.normalize(o.state);
+        st = norm(o.state);
         if(typeof o.name === 'string' && o.name.trim()) name = o.name.trim().slice(0, 60);
       } else if(o && (o.stock || Array.isArray(o.ops) || Array.isArray(o.holes) || Array.isArray(o.pockets))){
-        st = M.normalize(o);
+        st = norm(o);
       } else {
         throw new Error('не похоже на файл проекта Заготовка 3D');
       }
@@ -203,7 +204,7 @@
       hideStart();
       updateBar();
       setStep('stock');
-      opts.applyState(M.normalize(st));
+      opts.applyState(norm(st));
       renderList();
     }
     function readJsonFile(file, onObject){
@@ -225,7 +226,7 @@
       readJsonFile(file, (o, fileName) => {
         try{
           if(o && o.tool === 'zagotovka-3d-project') importObject(o, fileName.replace(/\.json$/i, ''));
-          else if(o && (o.stock || Array.isArray(o.ops) || Array.isArray(o.holes) || Array.isArray(o.pockets))) opts.applyState(M.normalize(o));
+          else if(o && (o.stock || Array.isArray(o.ops) || Array.isArray(o.holes) || Array.isArray(o.pockets))) opts.applyState(norm(o));
           else throw new Error('не похоже на файл Заготовка 3D');
         }catch(err){ alert('Не получилось прочитать JSON: ' + err.message); }
       });

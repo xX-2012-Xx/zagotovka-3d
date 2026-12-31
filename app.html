@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20261231i">
+<link rel="stylesheet" href="css/site.css?v=20261231j">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -50,6 +50,12 @@
       <button class="mini" type="button" id="toProjects" title="К списку проектов">← Проекты</button>
       <input id="projectName" class="project-name" type="text" maxlength="60" value="Проект" aria-label="Название проекта">
     </div>
+    <div class="setup-bar hidden" id="setupBar" aria-label="Установы проекта">
+      <span class="setup-title">Установы</span>
+      <div class="setup-tabs" id="setupTabs" role="tablist"></div>
+      <button class="mini" id="addSetup" type="button" title="Новый установ">+ Установ 2</button>
+    </div>
+    <div class="setup-notice hidden" id="setupNotice" role="status"></div>
     <nav class="project-steps" id="projectSteps" aria-label="Шаги проекта">
       <button type="button" data-step="stock">1 Заготовка</button>
       <button type="button" data-step="fixture">2 Зажим</button>
@@ -505,23 +511,24 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20261231i"></script>
-<script src="js/tools.js?v=20261231i"></script>
-<script src="js/model.js?v=20261231i"></script>
-<script src="js/fixture.js?v=20261231i"></script>
-<script src="js/fixture-draw.js?v=20261231i"></script>
-<script src="js/fixture-view.js?v=20261231i"></script>
-<script src="js/fixture-ui.js?v=20261231i"></script>
-<script src="js/setup-view.js?v=20261231i"></script>
-<script src="js/views.js?v=20261231i"></script>
-<script src="js/face-path.js?v=20261231i"></script>
-<script src="js/cam.js?v=20261231i"></script>
-<script src="js/tool-library.js?v=20261231i"></script>
-<script src="js/replay.js?v=20261231i"></script>
-<script src="js/exporters.js?v=20261231i"></script>
-<script src="js/projects.js?v=20261231i"></script>
-<script src="js/sketch-dims.js?v=20261231i"></script>
-<script src="js/side-features.js?v=20261231i"></script>
-<script src="js/app.js?v=20261231i"></script>
+<script src="js/bg.js?v=20261231j"></script>
+<script src="js/tools.js?v=20261231j"></script>
+<script src="js/model.js?v=20261231j"></script>
+<script src="js/fixture.js?v=20261231j"></script>
+<script src="js/fixture-draw.js?v=20261231j"></script>
+<script src="js/fixture-view.js?v=20261231j"></script>
+<script src="js/fixture-ui.js?v=20261231j"></script>
+<script src="js/setup-view.js?v=20261231j"></script>
+<script src="js/views.js?v=20261231j"></script>
+<script src="js/face-path.js?v=20261231j"></script>
+<script src="js/cam.js?v=20261231j"></script>
+<script src="js/tool-library.js?v=20261231j"></script>
+<script src="js/replay.js?v=20261231j"></script>
+<script src="js/exporters.js?v=20261231j"></script>
+<script src="js/projects.js?v=20261231j"></script>
+<script src="js/sketch-dims.js?v=20261231j"></script>
+<script src="js/side-features.js?v=20261231j"></script>
+<script src="js/setups.js?v=20261231j"></script>
+<script src="js/app.js?v=20261231j"></script>
 </body>
 </html>

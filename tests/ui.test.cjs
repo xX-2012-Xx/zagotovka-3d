@@ -2436,6 +2436,56 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
+  await test('установы: перенос обработки в поверхности, переключение и привязка координат', async () => {
+    await click('#preset'); await click('#clear');
+    await click('#preset'); await sleep(150);
+    assert.strictEqual(await hidden('#setupBar'), false, 'панель установов видна');
+    assert.strictEqual(await evaluate('document.querySelectorAll("#setupTabs .setup-tab").length'), 1);
+    assert((await text('#setupTabs')).includes('Установ 1'));
+    assert((await text('#addSetup')).includes('Установ 2'));
+    /* координаты обработки и отверстий привязаны к заготовке: при смене нуля едут вместе с ней */
+    await click('#projectSteps button[data-step="coords"]'); await sleep(80);
+    await setVal('oxy', 'center', 'change'); await sleep(100);
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.origin.xy, 'center');
+    assert.strictEqual(st.ops[0].x, -32);
+    assert.strictEqual(st.ops[0].y, -12);
+    assert.strictEqual(st.stock.holes[0].x, 0);
+    assert.strictEqual(st.stock.holes[0].y, 0);
+    await click('#preset'); await sleep(120);
+    /* + Установ 2: обработка устава 1 становится реальными поверхностями заготовки */
+    await click('#addSetup'); await sleep(200);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.setups.length, 2);
+    assert.strictEqual(st.activeSetup, 1);
+    assert.strictEqual(st.ops.length, 0);
+    assert.strictEqual(st.stock.holes.length, 5);
+    assert.strictEqual(st.stock.elements.length, 1);
+    assert.strictEqual(await evaluate('document.querySelectorAll("#setupTabs .setup-tab").length'), 2);
+    assert((await text('#stepIntro')).includes('Шаг 2'), await text('#stepIntro'));
+    /* переключение установов туда-обратно */
+    await click('#setupTabs [data-setup="0"]'); await sleep(150);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.activeSetup, 0);
+    assert.strictEqual(st.ops.length, 5);
+    assert.strictEqual(st.stock.holes.length, 1);
+    await click('#setupTabs [data-setup="1"]'); await sleep(150);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.activeSetup, 1);
+    assert.strictEqual(st.ops.length, 0);
+    /* новая обработка во втором установе и общая УП с M00 */
+    await click('#projectSteps button[data-step="machining"]'); await sleep(120);
+    await click('#addHole'); await sleep(150);
+    await opSet(0, 'x', '30'); await opSet(0, 'y', '25'); await opSet(0, 'd', '8.5'); await opSet(0, 'through', false); await sleep(80);
+    await opSet(0, 'depth', '3'); await sleep(120);
+    await click('#projectSteps button[data-step="program"]'); await click('#camGenerate'); await sleep(250);
+    const code = await text('#gcodePreview');
+    assert(code.includes('(SETUP 1 WCS G54)'), code.slice(0, 500));
+    assert(code.includes('M00') && code.includes('(REZERO G54 FOR SETUP 2)'), code.split('\n').filter(l => /M00|REZERO|SETUP/.test(l)).join(' | '));
+    assert((await text('#camStats')).includes('УП рассчитана'), await text('#camStats'));
+    await click('#preset');
+  });
+
   await test('окно проектов показывается всегда, старое состояние попадает в список', async () => {
     await evaluate(`(() => {
       const k = 'zagotovka3d-v4';

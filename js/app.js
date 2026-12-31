@@ -86,16 +86,19 @@
   let sketchT = null;
   let sketchDrag = null;
   const round3 = v => Math.round(v * 1000) / 1000;
-  function withFixtureShift(fn){
+  function withFixtureShift(fn, all){
     const g0 = state && state.stock ? M.geom(state) : null;
     fn();
     const g1 = state && state.stock ? M.geom(state) : null;
-    if(!g0 || !g1 || !state.fixture) return;
+    if(!g0 || !g1) return;
     const dx = round3((g1.x0 + g1.x1 - g0.x0 - g0.x1) / 2);
     const dy = round3((g1.y0 + g1.y1 - g0.y0 - g0.y1) / 2);
     const dzTop = round3(g1.z1 - g0.z1);
-    (state.fixture.parallels || []).forEach(p => { p.x = round3(p.x + dx); p.y = round3(p.y + dy); });
-    (state.fixture.clamps || []).forEach(c => { c.x = round3(c.x + dx); c.y = round3(c.y + dy); c.zTop = round3(c.zTop + dzTop); });
+    if(all !== false && window.ZagSetups) window.ZagSetups.shiftGeometry(state, dx, dy, dzTop);
+    if(state.fixture){
+      (state.fixture.parallels || []).forEach(p => { p.x = round3(p.x + dx); p.y = round3(p.y + dy); });
+      (state.fixture.clamps || []).forEach(c => { c.x = round3(c.x + dx); c.y = round3(c.y + dy); c.zTop = round3(c.zTop + dzTop); });
+    }
   }
   const clampNum = (v, a, b) => Math.max(a, Math.min(b, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({
@@ -107,7 +110,7 @@
   const projects = window.ZagProjects.create({
     getState: () => state,
     applyState: next => applyState(next),
-    onStepChange: step => { if(state && step === 'machining') refresh(); }
+    onStepChange: step => { if(state){ if(step === 'machining') refresh(); else drawAll(); } }
   });
   const fixtureUi = window.ZagFixtureUI.create({
     getState: () => state,
@@ -122,13 +125,13 @@
       const raw = localStorage.getItem(KEY);
       if(raw){
         const o = JSON.parse(raw);
-        if(o && typeof o === 'object') return M.normalize(o);
+        if(o && typeof o === 'object') return window.ZagSetups ? window.ZagSetups.normalize(o) : M.normalize(o);
       }
     }catch(_){}
     return M.emptyState();
   }
   function saveLocal(){
-    try{ localStorage.setItem(KEY, JSON.stringify(state)); projects.sync(state); }catch(_){}
+    try{ if(window.ZagSetups) window.ZagSetups.sync(state); localStorage.setItem(KEY, JSON.stringify(state)); projects.sync(state); }catch(_){}
   }
   /* ---------- подписи и поля ---------- */
   /* ---------- инструменты из магазина станка ---------- */
@@ -315,6 +318,7 @@
       els.oz.disabled = true;
     }
     renderFixture();
+    if(window.ZagSetups) window.ZagSetups.renderUI(state);
     if(sketch.active){
       els.cardStock.classList.add('open');
       const head = els.cardStock.querySelector('.acc-head');
@@ -1129,9 +1133,17 @@
     if(op.type === 'pocket') parts.push(`скругление R кармана ≥ R${M.fmt(t.d / 2)}`);
     return `Инструмент${entry ? ' T' + entry.tno : ''}: ${parts.join(' · ')}` + (op.toolId === 'custom' ? ' (по диаметру)' : '');
   }
+  function runCam(){
+    const res = ZC.generate(state, state.post || 'fanuc-0i-mf');
+    if(window.ZagSetups && window.ZagSetups.generateProgram){
+      const multi = window.ZagSetups.generateProgram(state, state.post || 'fanuc-0i-mf');
+      if(multi){ res.code = multi.code; res.ok = multi.ok; res.errors = multi.errors; res.warnings = multi.warnings; res.stats = multi.stats; }
+    }
+    return res;
+  }
   function computeCamPreview(){
     if(!state.stock) return null;
-    camResult = ZC.generate(state, state.post || 'fanuc-0i-mf');
+    camResult = runCam();
     if(camResult) replayCtl.setup();
     return camResult;
   }
@@ -1484,7 +1496,7 @@
       if(!state.stock) return;
       const v = parseFloat(el.value.replace(',', '.'));
       if(isFinite(v) && v >= min && v <= M.MAX_COORD){
-        withFixtureShift(() => { state.stock[key] = v; if(key === 'z') syncHeights(v, el); });
+        withFixtureShift(() => { state.stock[key] = v; if(key === 'z') syncHeights(v, el); }, false);
         refresh();
       }
     });
@@ -1520,7 +1532,7 @@
     if(!state.stock || state.stock.shape !== 'prism') return;
     const v = parseFloat(els.prismH.value.replace(',', '.'));
     if(isFinite(v) && v >= 0.1 && v <= M.MAX_COORD){
-      withFixtureShift(() => { state.stock.z = v; });
+      withFixtureShift(() => { state.stock.z = v; }, false);
       refresh();
     }
   });
@@ -2564,7 +2576,6 @@
     renderOps();
     refresh();
   });
-
   els.copy.addEventListener('click', async () => {
     const done = () => {
       els.copy.textContent = 'Скопировано';
@@ -2591,7 +2602,6 @@
       if(ok) done(); else fail();
     }
   });
-
   function downloadText(fileName, content, mime){
     const blob = new Blob([content], { type: mime });
     const a = document.createElement('a');
@@ -2603,7 +2613,6 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-
   els.exportStep.addEventListener('click', () => {
     if(!state.stock) return;
     try{
@@ -2616,9 +2625,7 @@
       alert('Не удалось собрать STEP: ' + err.message);
     }
   });
-
   /* ---------- 3D: вращение и масштаб ---------- */
-
   let raf3d = 0;
   function schedule3D(){
     if(!state.stock || sketch.active) return;
@@ -2634,7 +2641,6 @@
     view.zoom = 1;
     schedule3D();
   }
-
   let drag = null;
   els.c3d.addEventListener('pointerdown', e => {
     if(!state.stock || sketch.active) return;
@@ -2681,7 +2687,6 @@
       resetView3D();
     }
   });
-
   els.c3d.addEventListener('keydown', e => {
     if(!state.stock || sketch.active) return;
     let used = true;
@@ -2695,9 +2700,7 @@
     else used = false;
     if(used){ e.preventDefault(); schedule3D(); }
   });
-
   /* ---------- переключатель вида 2D ---------- */
-
   els.viewBtn.addEventListener('click', () => {
     if(!state.stock || sketch.active) return;
     closeFaceMenu();
@@ -2708,9 +2711,7 @@
     updateViewButton();
     redraw2d();
   });
-
   /* ---------- наведение и подсказки (вид сверху) ---------- */
-
   function hitAt(mx, my){
     if(!topT || !state.stock || topT.locked) return null;
     const rx = (mx - topT.ox) / topT.scale, ry = (topT.oy - my) / topT.scale;
@@ -2755,12 +2756,10 @@
     }
     return null;
   }
-
   function sameHover(a, b){
     if(!a || !b) return a === b;
     return a.kind === b.kind && a.index === b.index;
   }
-
   function showTip(h, mx, my, vr){
     if(!h || h.index < 0 || !state.stock){
       els.tip.style.display = 'none';
@@ -2821,7 +2820,6 @@
     }
     els.tip.innerHTML = lines.join('<br>');
     els.tip.style.display = 'block';
-
     const tw = els.tip.offsetWidth;
     const th = els.tip.offsetHeight;
     let left = mx + 14;
@@ -2831,7 +2829,6 @@
     els.tip.style.left = Math.max(6, left) + 'px';
     els.tip.style.top = Math.max(6, top) + 'px';
   }
-
   function onTopPointer(e){
     if(sketch.active || viewMode !== 'top' || !state.stock || !topT) return;
     const r = els.ctop.getBoundingClientRect();
@@ -2845,7 +2842,6 @@
     const vr = els.viewTop.getBoundingClientRect();
     showTip(hover, e.clientX - vr.left, e.clientY - vr.top, vr);
   }
-
   function hideTopTip(){
     if(hover){
       hover = null;
@@ -2857,7 +2853,6 @@
       redrawSketch();
     }
   }
-
   els.ctop.addEventListener('pointerdown', e => {
     if(sketch.active){ handleSketchDown(e); return; }
     onTopPointer(e);
@@ -2909,9 +2904,7 @@
     const sx = e.clientX - r.left, sy = e.clientY - r.top;
     zoomSketchAt(sx, sy, Math.exp(-e.deltaY * 0.0014));
   }, { passive: false });
-
   /* ---------- аккордеоны ---------- */
-
   document.querySelectorAll('.acc-head').forEach(btn => {
     btn.addEventListener('click', () => {
       const card = btn.closest('.acc');
@@ -2919,9 +2912,7 @@
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
   });
-
   /* ---------- размеры окна ---------- */
-
   function onResize(){
     if(sketch.active){
       drawAll();
@@ -2938,7 +2929,6 @@
     if(viewMode === 'top') topT = V.drawTop(els.ctop, state, hover, validation, replayCtl.camView(), rmR);
     else V.drawSide(els.ctop, state, validation, viewMode, rmR);
   }
-
   if(window.ResizeObserver){
     const ro = new ResizeObserver(() => onResize());
     ro.observe(els.view3d);
@@ -2946,7 +2936,6 @@
   } else {
     window.addEventListener('resize', onResize);
   }
-
   /* ---------- CAM: материал, оснастка, генерация ---------- */
   const ZC = window.ZagCam;
   els.material.innerHTML = ZC.MATERIALS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
@@ -3027,7 +3016,7 @@
   });
   els.camGenerate.addEventListener('click', () => {
     if(!state.stock) return;
-    camResult = ZC.generate(state, state.post || 'fanuc-0i-mf');
+    camResult = runCam();
     updateCamUI();
     drawAll();
   });
@@ -3049,6 +3038,17 @@
   projects.bind();
   fixtureUi.bind();
   window.ZagSideFeatures.bind({ refresh: () => refresh() });
+  function reloadSetups(added){
+    closeFaceMenu();
+    hover = null;
+    if(added) projects.setStep('fixture');
+    syncUI();
+    renderStockHoles();
+    renderStockElements();
+    renderOps();
+    refresh();
+  }
+  if(window.ZagSetups) window.ZagSetups.bind({ getState: () => state, reload: reloadSetups });
   function reloadState(){
     state = loadState();
     projects.boot(state);
