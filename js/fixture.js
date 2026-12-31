@@ -169,7 +169,8 @@
   function visePreviewSvg(state){
     const M = window.ZagModel;
     const v = state && state.fixture && state.fixture.vise ? state.fixture.vise : { orientation: 'x', gap: 0, jawW: 50, jawL: 155 };
-    const TX = 400, TY = 700;
+    const TX = Math.max(100, Number(v.tableX) || 700);
+    const TY = Math.max(100, Number(v.tableY) || 400);
     const jawW = Math.max(1, Number(v.jawW) || 50);
     const jawL = Math.max(1, Number(v.jawL) || 155);
     const gap = Math.max(0, Number(v.gap) || 0);
@@ -201,8 +202,10 @@
       if(hasStock) parts.push(`<rect x="${jx1}" y="${(cy - stockH / 2).toFixed(1)}" width="${stockW}" height="${stockH}" rx="2" ${stockFill}/>`);
       parts.push(`<text x="${jx0 + 4}" y="${jy0 - 5}" font-size="11" fill="#c4b5fd">зажим вдоль X · губки ${jawL} мм</text>`);
     }
-    parts.push(`<text x="${tx + TX / 2}" y="${ty + TY - 10}" text-anchor="middle" font-size="12" fill="#7f92bd">Стол ${TX} × ${TY} мм · зазор под деталью ${M.fmt(gap)} мм${hasStock ? '' : ' · заготовка не создана'}</text>`);
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 432 732" role="img" aria-label="Схема стола и тисков">${parts.join('')}</svg>`;
+    parts.push(`<text x="${tx + TX / 2}" y="${ty + TY - 10}" text-anchor="middle" font-size="12" fill="#7f92bd">Стол ${TX} × ${TY} мм (X × Y) · зазор под деталью ${M.fmt(gap)} мм${hasStock ? '' : ' · заготовка не создана'}</text>`);
+    const axX = tx + TX - 52, axY = ty + TY - 26;
+    parts.push(`<g font-size="10" font-weight="700"><line x1="${axX}" y1="${axY}" x2="${axX + 28}" y2="${axY}" stroke="#fb7185" stroke-width="2"/><text x="${axX + 33}" y="${axY + 4}" fill="#fb7185">X</text><line x1="${axX}" y1="${axY}" x2="${axX}" y2="${axY - 28}" stroke="#4ade80" stroke-width="2"/><text x="${axX - 4}" y="${axY - 34}" fill="#4ade80">Y</text></g>`);
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TX + 32} ${TY + 32}" role="img" aria-label="Схема стола и тисков">${parts.join('')}</svg>`;
   }
 
   window.ZagFixture = { viseGeometry, viseEffective, fixtureInfo, testViseSegment, holderViseHits, visePreviewSvg, renderFixture, orientedBounds, rotXYZ, qrot };

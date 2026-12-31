@@ -776,8 +776,8 @@ t('зажим: старые состояния без типа → прижим�
   assert.strictEqual(v.fixture.vise.jawL, 200);
   assert.strictEqual(v.fixture.vise.jawH, 60);
   assert.strictEqual(v.fixture.vise.platformH, 15);
-  assert.strictEqual(v.fixture.vise.tableX, 400);
-  assert.strictEqual(v.fixture.vise.tableY, 700);
+  assert.strictEqual(v.fixture.vise.tableX, 700);
+  assert.strictEqual(v.fixture.vise.tableY, 400);
   assert.strictEqual(M.normalize(withFixture({ type: 'chuck' })).fixture.type, 'chuck');
 });
 

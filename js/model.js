@@ -58,7 +58,7 @@
       version: 4, stock: null, origin: null, wcs: null, ops: [],
       material: 'steel3', post: 'fanuc-0i-mf',
       programNo: 1, programName: 'ZAGOTOVKA 3D',
-      fixture: { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 400, tableY: 700, rot: { x: 0, y: 0, z: 0 } } },
+      fixture: { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400, rot: { x: 0, y: 0, z: 0 } } },
       machine: {},
       tools: [],
       toolTno: {},
@@ -90,7 +90,7 @@
       material: 'steel3',
       post: 'fanuc-0i-mf',
       programNo: 1, programName: 'ZAGOTOVKA 3D',
-      fixture: { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 400, tableY: 700, rot: { x: 0, y: 0, z: 0 } } },
+      fixture: { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400, rot: { x: 0, y: 0, z: 0 } } },
       machine: {},
       tools: [],
       toolTno: {},
@@ -136,7 +136,7 @@
       d: lim(z.d, 12, 0.1, MAX_COORD)
     };
   }
-  const VISE_DEFAULTS = { jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 400, tableY: 700 }, rotQ = v => (((Math.round(Number(v) / 90) * 90) % 360) + 360) % 360;
+  const VISE_DEFAULTS = { jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400 }, rotQ = v => (((Math.round(Number(v) / 90) * 90) % 360) + 360) % 360;
   function normalizeVise(v){
     const s = v && typeof v === 'object' ? v : {}, D = VISE_DEFAULTS;
     return { orientation: s.orientation === 'y' ? 'y' : 'x', gap: lim(s.gap, 0, 0, MAX_COORD),

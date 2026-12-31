@@ -75,7 +75,9 @@
       return { x: q.x + cx, y: q.y + cy, z: q.z + cz };
     };
 
-    /* стол 400 × 700 */
+    /* стол: X длиннее Y (700 × 400) */
+    const TX = Math.max(100, Number(v.tableX) || 700);
+    const TY = Math.max(100, Number(v.tableY) || 400);
     let tableTop, tableX0;
     const tableYc = type === 'vise' ? (vis.platform.y0 + vis.platform.y1) / 2 : cy;
     if(type === 'vise'){
@@ -84,9 +86,9 @@
     } else {
       const parH = fx.onParallels !== false ? Math.max(0, Number(fx.parallelH) || 0) : 0;
       tableTop = g.z0 - parH;
-      tableX0 = cx - 200;
+      tableX0 = cx - TX / 2;
     }
-    boxFaces(faces, tableX0, tableX0 + 400, tableYc - 350, tableYc + 350, tableTop - 24, tableTop,
+    boxFaces(faces, tableX0, tableX0 + TX, tableYc - TY / 2, tableYc + TY / 2, tableTop - 24, tableTop,
       { top: '#111a33', side: '#080c20', stroke: 'rgba(100,116,139,.55)', line: 1.2, alpha: 0.9 });
 
     if(type === 'vise'){
@@ -153,7 +155,7 @@
     });
 
     /* G53: машинный ноль в левом ближнем углу стола */
-    const g53 = { x: tableX0, y: tableYc - 350, z: tableTop };
+    const g53 = { x: tableX0, y: tableYc - TY / 2, z: tableTop };
     const o53 = P(g53);
     const axL = 46;
     const axis53 = [
@@ -185,8 +187,8 @@
 
     /* подписи */
     const label = type === 'vise'
-      ? `Стол 400 × 700 · тиски: зажим вдоль ${v.orientation === 'y' ? 'Y' : 'X'} · зазор ${M.fmt(v.gap || 0)} мм`
-      : 'Стол 400 × 700 · прижимы';
+      ? `Стол ${TX} × ${TY} (X × Y) · тиски: зажим вдоль ${v.orientation === 'y' ? 'Y' : 'X'} · зазор ${M.fmt(v.gap || 0)} мм`
+      : `Стол ${TX} × ${TY} (X × Y) · прижимы`;
     const leg = [['заготовка', '#7dd3fc'], ['подкладки', '#86efac'], ['тиски', '#fde047'], ['прижимы', '#c4b5fd']];
     ctx.font = '11px ' + FONT;
     ctx.textAlign = 'left';
@@ -207,7 +209,7 @@
     ctx.fillRect(12, H - 34, tw, 24);
     ctx.fillStyle = '#c4b5fd';
     ctx.fillText(label, 20, H - 18);
-    return { W, H, pick: () => null, g53: { x: g53.x, y: g53.y, z: g53.z, sx: o53.x, sy: o53.y } };
+    return { W, H, pick: () => null, table: { x: TX, y: TY }, g53: { x: g53.x, y: g53.y, z: g53.z, sx: o53.x, sy: o53.y } };
   }
 
   window.ZagFixtureView = { draw3D };
