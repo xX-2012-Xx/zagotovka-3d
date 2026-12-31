@@ -75,20 +75,22 @@
       return { x: q.x + cx, y: q.y + cy, z: q.z + cz };
     };
 
-    /* стол: X длиннее Y (700 × 400) */
+    /* стол: X длиннее Y (700 × 400); тиски в 50 мм от левого и ближнего края */
     const TX = Math.max(100, Number(v.tableX) || 700);
     const TY = Math.max(100, Number(v.tableY) || 400);
-    let tableTop, tableX0;
-    const tableYc = type === 'vise' ? (vis.platform.y0 + vis.platform.y1) / 2 : cy;
+    let tableTop, tableX0, tableYc;
     if(type === 'vise'){
       tableTop = vis.platformBottom;
-      tableX0 = vis.platform.x0 - 50; /* тиски в 5 см (50 мм) от левого края стола по X */
+      tableX0 = vis.platform.x0 - 50;
+      tableYc = vis.platform.y0 - 50 + TY / 2;
     } else {
       const parH = fx.onParallels !== false ? Math.max(0, Number(fx.parallelH) || 0) : 0;
       tableTop = g.z0 - parH;
       tableX0 = cx - TX / 2;
+      tableYc = cy;
     }
-    boxFaces(faces, tableX0, tableX0 + TX, tableYc - TY / 2, tableYc + TY / 2, tableTop - 24, tableTop,
+    const tableY0 = tableYc - TY / 2;
+    boxFaces(faces, tableX0, tableX0 + TX, tableY0, tableY0 + TY, tableTop - 24, tableTop,
       { top: '#111a33', side: '#080c20', stroke: 'rgba(100,116,139,.55)', line: 1.2, alpha: 0.9 });
 
     if(type === 'vise'){
@@ -155,7 +157,7 @@
     });
 
     /* G53: машинный ноль в левом ближнем углу стола */
-    const g53 = { x: tableX0, y: tableYc - TY / 2, z: tableTop };
+    const g53 = { x: tableX0, y: tableY0, z: tableTop };
     const o53 = P(g53);
     const axL = 46;
     const axis53 = [
@@ -209,7 +211,7 @@
     ctx.fillRect(12, H - 34, tw, 24);
     ctx.fillStyle = '#c4b5fd';
     ctx.fillText(label, 20, H - 18);
-    return { W, H, pick: () => null, table: { x: TX, y: TY, x0: tableX0 }, viseX0: type === 'vise' ? vis.platform.x0 : null, g53: { x: g53.x, y: g53.y, z: g53.z, sx: o53.x, sy: o53.y } };
+    return { W, H, pick: () => null, table: { x: TX, y: TY, x0: tableX0, y0: tableY0 }, viseX0: type === 'vise' ? vis.platform.x0 : null, viseY0: type === 'vise' ? vis.platform.y0 : null, g53: { x: g53.x, y: g53.y, z: g53.z, sx: o53.x, sy: o53.y } };
   }
 
   window.ZagFixtureView = { draw3D };
