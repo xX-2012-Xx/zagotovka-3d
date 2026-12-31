@@ -2396,6 +2396,46 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
+  await test('смена нуля G54–G59 сдвигает подкладки и прижимы вместе с заготовкой', async () => {
+    await click('#preset'); await click('#clear');
+    await click('#projectSteps button[data-step="fixture"]'); await sleep(80);
+    await click('#cardFixture [data-fixture="clamps"]'); await sleep(80);
+    await click('#addParallel'); await sleep(80);
+    await click('#addClamp'); await sleep(80);
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.fixture.parallels.length, 1);
+    assert.strictEqual(st.fixture.clamps.length, 1);
+    assert.strictEqual(st.fixture.parallels[0].x, 50);
+    assert.strictEqual(st.fixture.parallels[0].y, 10);
+    assert.strictEqual(st.fixture.clamps[0].zTop, 10);
+    await click('#projectSteps button[data-step="coords"]'); await sleep(80);
+    await setVal('oxy', 'center', 'change'); await sleep(100);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.origin.xy, 'center');
+    assert.strictEqual(st.fixture.parallels[0].x, 0, 'подкладка едет за центром заготовки по X');
+    assert.strictEqual(st.fixture.parallels[0].y, -20, 'подкладка едет за центром заготовки по Y');
+    assert.strictEqual(st.fixture.clamps[0].x, 40);
+    assert.strictEqual(st.fixture.clamps[0].y, -78);
+    const geomBefore = await evaluate('JSON.stringify(window.ZagModel.geom(JSON.parse(localStorage.getItem("zagotovka3d-v4"))))');
+    await setVal('wcs', 'G55', 'change'); await sleep(80);
+    const afterWcs = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(afterWcs.wcs, 'G55');
+    assert.strictEqual(afterWcs.fixture.parallels[0].x, 0, 'выбор WCS G55 не двигает подкладки');
+    assert.strictEqual(afterWcs.fixture.clamps[0].x, 40);
+    const geomAfterWcs = await evaluate('JSON.stringify(window.ZagModel.geom(JSON.parse(localStorage.getItem("zagotovka3d-v4"))))');
+    assert.strictEqual(geomAfterWcs, geomBefore, 'выбор WCS G54–G59 не двигает заготовку');
+    await setVal('wcs', 'G54', 'change'); await sleep(60);
+    await setVal('oz', 'bottom', 'change'); await sleep(100);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.fixture.clamps[0].zTop, 22, 'при нуле по низу прижим поднимается вместе с верхом заготовки');
+    await setVal('zShift', '5'); await sleep(100);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.fixture.clamps[0].zTop, 27, 'сдвиг заготовки по Z тянет прижим за собой');
+    assert.strictEqual(st.fixture.parallels[0].x, 0);
+    assert(geomBefore.includes('"x0":-50'), geomBefore);
+    await click('#preset');
+  });
+
   await test('окно проектов показывается всегда, старое состояние попадает в список', async () => {
     await evaluate(`(() => {
       const k = 'zagotovka3d-v4';

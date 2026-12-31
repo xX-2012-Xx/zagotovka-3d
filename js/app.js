@@ -86,6 +86,17 @@
   let sketchT = null;
   let sketchDrag = null;
   const round3 = v => Math.round(v * 1000) / 1000;
+  function withFixtureShift(fn){
+    const g0 = state && state.stock ? M.geom(state) : null;
+    fn();
+    const g1 = state && state.stock ? M.geom(state) : null;
+    if(!g0 || !g1 || !state.fixture) return;
+    const dx = round3((g1.x0 + g1.x1 - g0.x0 - g0.x1) / 2);
+    const dy = round3((g1.y0 + g1.y1 - g0.y0 - g0.y1) / 2);
+    const dzTop = round3(g1.z1 - g0.z1);
+    (state.fixture.parallels || []).forEach(p => { p.x = round3(p.x + dx); p.y = round3(p.y + dy); });
+    (state.fixture.clamps || []).forEach(c => { c.x = round3(c.x + dx); c.y = round3(c.y + dy); c.zTop = round3(c.zTop + dzTop); });
+  }
   const clampNum = (v, a, b) => Math.max(a, Math.min(b, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -1447,9 +1458,11 @@
     if(state.stock.shape === shapeName) return;
     const keepZShift = state.origin && state.origin.zShift;
     const fresh = M.newStock(shapeName);
-    ['shape', 'x', 'y', 'z', 'r', 'c', 'dia', 's', 'axis', 'points'].forEach(k => { state.stock[k] = fresh[k]; });
-    state.origin = { xy: shapeName === 'box' ? 'bl' : (shapeName === 'prism' || shapeName === 'revolve') ? 'sketch' : 'center', z: shapeName === 'revolve' ? 'axis' : 'top' };
-    if(keepZShift) state.origin.zShift = keepZShift;
+    withFixtureShift(() => {
+      ['shape', 'x', 'y', 'z', 'r', 'c', 'dia', 's', 'axis', 'points'].forEach(k => { state.stock[k] = fresh[k]; });
+      state.origin = { xy: shapeName === 'box' ? 'bl' : (shapeName === 'prism' || shapeName === 'revolve') ? 'sketch' : 'center', z: shapeName === 'revolve' ? 'axis' : 'top' };
+      if(keepZShift) state.origin.zShift = keepZShift;
+    });
     syncUI();
     renderStockHoles();
     renderStockElements();
@@ -1471,8 +1484,7 @@
       if(!state.stock) return;
       const v = parseFloat(el.value.replace(',', '.'));
       if(isFinite(v) && v >= min && v <= M.MAX_COORD){
-        state.stock[key] = v;
-        if(key === 'z') syncHeights(v, el);
+        withFixtureShift(() => { state.stock[key] = v; if(key === 'z') syncHeights(v, el); });
         refresh();
       }
     });
@@ -1508,7 +1520,7 @@
     if(!state.stock || state.stock.shape !== 'prism') return;
     const v = parseFloat(els.prismH.value.replace(',', '.'));
     if(isFinite(v) && v >= 0.1 && v <= M.MAX_COORD){
-      state.stock.z = v;
+      withFixtureShift(() => { state.stock.z = v; });
       refresh();
     }
   });
@@ -1518,14 +1530,14 @@
     if(!(isFinite(v) && v >= 0.1 && v <= M.MAX_COORD)) els.prismH.value = state.stock.z;
   });
 
-  els.oxy.addEventListener('change', () => { state.origin.xy = els.oxy.value; refresh(); });
-  els.oz.addEventListener('change', () => { state.origin.z = els.oz.value; refresh(); });
+  els.oxy.addEventListener('change', () => { withFixtureShift(() => { state.origin.xy = els.oxy.value; }); refresh(); });
+  els.oz.addEventListener('change', () => { withFixtureShift(() => { state.origin.z = els.oz.value; }); refresh(); });
   if(els.zShift){
     els.zShift.addEventListener('input', () => {
       if(!state.stock) return;
       const v = parseFloat(els.zShift.value.replace(',', '.'));
       if(isFinite(v) && Math.abs(v) <= M.MAX_COORD){
-        if(v) state.origin.zShift = v; else delete state.origin.zShift;
+        withFixtureShift(() => { if(v) state.origin.zShift = v; else delete state.origin.zShift; });
         refresh();
       }
     });
@@ -2936,11 +2948,9 @@
   }
 
   /* ---------- CAM: материал, оснастка, генерация ---------- */
-
   const ZC = window.ZagCam;
   els.material.innerHTML = ZC.MATERIALS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
   els.post.innerHTML = ZC.POSTS.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
-
   els.material.addEventListener('change', () => {
     state.material = els.material.value;
     const mat = ZC.getMaterial(state.material);
@@ -2968,7 +2978,6 @@
   if(els.progName) els.progName.addEventListener('blur', () => {
     els.progName.value = state.programName != null ? state.programName : 'ZAGOTOVKA 3D';
   });
-
   document.querySelectorAll('[data-ml]').forEach(inp => {
     const k = inp.dataset.ml;
     const limitOk = v => isFinite(v) && ((k === 'sMax' || k === 'fMax') ? (v > 0 && v <= 1000000) : (k === 'powerKw' ? (v > 0 && v <= 1000) : Math.abs(v) <= M.MAX_COORD));
@@ -3007,7 +3016,6 @@
     updateResultNote();
     drawAll();
   });
-
   if(els.opsPlay) els.opsPlay.addEventListener('click', () => {
     if(!state.stock || !state.ops.length) return;
     if(!camResult || !replayCtl.state.list.length){
@@ -3017,14 +3025,12 @@
     replayCtl.toggle();
     drawAll();
   });
-
   els.camGenerate.addEventListener('click', () => {
     if(!state.stock) return;
     camResult = ZC.generate(state, state.post || 'fanuc-0i-mf');
     updateCamUI();
     drawAll();
   });
-
   els.camDownload.addEventListener('click', () => {
     if(!camResult || !camResult.ok) return;
     const blob = new Blob([camResult.code], { type: 'text/plain;charset=utf-8' });
@@ -3037,17 +3043,12 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
-
   /* ---------- прогон траектории ---------- */
-
   replayCtl.bind();
-
   /* ---------- старт ---------- */
-
   projects.bind();
   fixtureUi.bind();
   window.ZagSideFeatures.bind({ refresh: () => refresh() });
-
   function reloadState(){
     state = loadState();
     projects.boot(state);
@@ -3057,7 +3058,6 @@
     renderOps();
     refresh();
   }
-
   window.addEventListener('pageshow', e => { if(e.persisted) reloadState(); });
   window.addEventListener('storage', e => { if(e.key === KEY) reloadState(); });
   reloadState();
