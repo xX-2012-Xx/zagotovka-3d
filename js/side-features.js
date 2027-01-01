@@ -76,6 +76,20 @@
     });
   }
 
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function parsePts(txt){
+    const out = [];
+    String(txt || '').split(';').forEach(part => {
+      const t = part.trim();
+      if(!t) return;
+      const m = t.split(/[,\s]+/).filter(Boolean).map(v => parseFloat(String(v).replace(',', '.')));
+      if(m.length >= 2 && isFinite(m[0]) && isFinite(m[1])){
+        out.push({ x: Math.round(m[0] * 1000) / 1000, y: Math.round(m[1] * 1000) / 1000 });
+      }
+    });
+    return out;
+  }
+
   function render(state){
     lastState = state;
     const box = $('stockSideFeatures');
@@ -85,6 +99,9 @@
     box.innerHTML = feats.map((f, i) => {
       const isBoss = f.kind === 'boss';
       const nm = (isBoss ? 'БВ' : 'БУ') + (feats.slice(0, i + 1).filter(x => (x.kind === 'boss') === isBoss).length);
+      const sideOpts = ['front', 'back', 'left', 'right'].map(sd =>
+        `<option value="${sd}"${f.side === sd ? ' selected' : ''}>${SIDE_NAMES[sd] || sd}</option>`).join('');
+      const profTxt = (f.points || []).map(p => `${p.x}, ${p.y}`).join('; ');
       return `<div class="op-card sh-card el-card side-card${f.disabled ? ' off' : ''}" data-si="${i}">
         <div class="op-head">
           <span class="op-no">${nm}</span>
@@ -95,7 +112,13 @@
           <button class="icon-btn tree-eye" type="button" data-stoggle title="${f.disabled ? 'Включить' : 'Выключить'}">${f.disabled ? '○' : '●'}</button>
           <button class="icon-btn" type="button" data-sdel title="Удалить">✕</button>
         </div>
-        <div class="tool-meta">${f.points.length} точек · ${isBoss ? 'высота ' + M.fmt(f.depth) : (f.through ? 'сквозной' : 'глубина ' + M.fmt(f.depth))} мм</div>
+        <div class="grid2">
+          <div class="fld"><label>Грань</label><select data-sk="side" aria-label="Боковая грань ${nm}">${sideOpts}</select></div>
+          <div class="fld"><label>${isBoss ? 'Высота, мм' : 'Глубина, мм'}</label><input data-sk="depth" type="number" min="0.1" step="0.5" value="${f.depth}"${!isBoss && f.through ? ' disabled' : ''} aria-label="Глубина бокового элемента ${nm}"></div>
+        </div>
+        ${isBoss ? '' : `<label class="chk"><input type="checkbox" data-sk="through"${f.through ? ' checked' : ''}> Сквозной</label>`}
+        <div class="fld"><label>Профиль: u, Z; …</label><textarea class="el-points" data-sk="points" aria-label="Профиль ${nm}">${esc(profTxt)}</textarea></div>
+        <div class="tool-meta">${(f.points || []).length} точек · ${isBoss ? 'высота ' + M.fmt(f.depth) : (f.through ? 'сквозной' : 'глубина ' + M.fmt(f.depth))} мм</div>
       </div>`;
     }).join('');
   }
@@ -116,6 +139,45 @@
       else if(e.target.closest('[data-sup]') && i > 0) feats.splice(i - 1, 0, feats.splice(i, 1)[0]);
       else if(e.target.closest('[data-sdown]') && i < feats.length - 1) feats.splice(i + 1, 0, feats.splice(i, 1)[0]);
       else return;
+      render(lastState);
+      if(hooks && hooks.refresh) hooks.refresh();
+    });
+    const getFeat = t => {
+      const card = t.closest && t.closest('[data-si]');
+      if(!card || !lastState || !lastState.stock) return null;
+      const feats = lastState.stock.sideFeatures || [];
+      const f = feats[+card.dataset.si];
+      return f || null;
+    };
+    box.addEventListener('input', e => {
+      const t = e.target;
+      if(!t.matches || !t.matches('[data-sk="depth"]')) return;
+      const f = getFeat(t); if(!f) return;
+      const v = parseFloat(String(t.value).replace(',', '.'));
+      if(isFinite(v) && v > 0 && v <= M.MAX_COORD){
+        f.depth = Math.round(v * 1000) / 1000;
+        if(hooks && hooks.refresh) hooks.refresh();
+      }
+    });
+    box.addEventListener('change', e => {
+      const t = e.target;
+      if(!t.matches || !t.matches('[data-sk]')) return;
+      const f = getFeat(t); if(!f) return;
+      const k = t.dataset.sk;
+      if(k === 'side'){
+        if(!SIDE_NAMES[t.value]) return;
+        f.side = t.value;
+        f.axis = (f.side === 'left' || f.side === 'right') ? 'x' : 'y';
+      } else if(k === 'through'){
+        if(f.kind === 'boss') return;
+        f.through = !!t.checked;
+      } else if(k === 'depth'){
+        const v = parseFloat(String(t.value).replace(',', '.'));
+        if(isFinite(v) && v > 0 && v <= M.MAX_COORD) f.depth = Math.round(v * 1000) / 1000;
+      } else if(k === 'points'){
+        const pts = parsePts(t.value);
+        if(pts.length >= 3) f.points = pts;
+      } else return;
       render(lastState);
       if(hooks && hooks.refresh) hooks.refresh();
     });

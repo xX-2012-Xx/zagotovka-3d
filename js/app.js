@@ -3034,6 +3034,7 @@
     isSketch: () => sketch.active,
     save: () => saveLocal(), refresh: () => refresh(), renderOps: () => renderOps()
   });
+  if(window.ZagStockTree) window.ZagStockTree.bind(document.getElementById('modelTree'));
   window.ZagSideFeatures.bind({ refresh: () => refresh() });
   function reloadSetups(){
     closeFaceMenu();

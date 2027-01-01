@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20261231v">
+<link rel="stylesheet" href="css/site.css?v=20261231w">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -238,45 +238,77 @@
 
           <div class="note" id="shapeNote">Выберите форму заготовки или создайте её по эскизу.</div>
 
-          <div class="model-tree" id="modelTree">
+          <div class="model-tree stock-tree" id="modelTree">
             <div class="tree-title">Дерево построения заготовки</div>
-            <div class="tree-root"><span class="tree-dot"></span><span class="tree-kind">Основа</span><b id="treeBaseLabel">—</b></div>
-            <div class="tree-edges" id="treeEdges">
-              <div class="tree-edges-title">Кромки бруска: скругление R или фаска C×45° (одно из двух)</div>
-              <div class="fld"><label>Скругление рёбер R, мм</label><input id="treeFillet" type="number" min="0" step="1" value="6" aria-label="Скругление наружных рёбер бруска, мм"></div>
-              <div class="fld"><label>Фаска рёбер C×45°, мм</label><input id="treeChamfer" type="number" min="0" step="1" value="0" aria-label="Фаска наружных рёбер бруска, мм"></div>
-            </div>
-            <div class="tree-children">
-              <div id="stockHolesBlock">
-                <div class="subhead">
-                  <span>Отверстия</span>
-                  <button class="mini" id="addStockHole" type="button">+ Отверстие</button>
+            <div class="tree-hint">Порядок построения — сверху вниз. Параметры любого пункта можно править здесь же, элементы — двигать ↑/↓, включать/выключать и удалять.</div>
+
+            <div class="tree-group tree-base" data-tree-group="base">
+              <div class="tree-group-head">
+                <button type="button" class="tree-toggle" data-tree-toggle="base" aria-expanded="true"><span class="tree-caret" aria-hidden="true">▾</span><span class="tree-dot"></span><span class="tree-kind">Основа</span><b id="treeBaseLabel">—</b></button>
+              </div>
+              <div class="tree-group-body" data-tree-body="base">
+                <div class="tree-edges" id="treeEdges">
+                  <div class="tree-edges-title">Кромки бруска: скругление R или фаска C×45° (одно из двух)</div>
+                  <div class="grid2">
+                    <div class="fld"><label>Скругление рёбер R, мм</label><input id="treeFillet" type="number" min="0" step="1" value="6" aria-label="Скругление наружных рёбер бруска, мм"></div>
+                    <div class="fld"><label>Фаска рёбер C×45°, мм</label><input id="treeChamfer" type="number" min="0" step="1" value="0" aria-label="Фаска наружных рёбер бруска, мм"></div>
+                  </div>
                 </div>
+                <div class="note tree-base-note">Форма, размеры и эскиз основы задаются в полях выше.</div>
+              </div>
+            </div>
+
+            <div class="tree-group" id="stockHolesBlock" data-tree-group="holes">
+              <div class="tree-group-head">
+                <button type="button" class="tree-toggle" data-tree-toggle="holes" aria-expanded="true"><span class="tree-caret" aria-hidden="true">▾</span><span class="tree-kind">Отверстия</span><span class="tree-badge" data-tree-count="holes">0</span></button>
+                <div class="tree-head-actions"><button class="mini" id="addStockHole" type="button">+ Отверстие</button></div>
+              </div>
+              <div class="tree-group-body" data-tree-body="holes">
                 <div id="stockHoles"></div>
                 <div class="note">Готовые отверстия — часть заготовки: видны на видах, учитываются в проверках и не входят в обработку.</div>
               </div>
+            </div>
 
-              <div id="stockElementsBlock">
-                <div class="subhead">
-                  <span>Выступы и вырезы</span>
-                  <button class="mini" id="addBoss" type="button" title="Выступ цилиндром вверх от верхней грани">+ Выступ</button>
-                  <button class="mini" id="addCutout" type="button" title="Вырез бруском вниз в тело заготовки">+ Вырез</button>
-                  <button class="mini" id="addContourBoss" type="button" title="Выступ по замкнутому контуру вверх от верхней грани">+ Контур↑</button>
-                  <button class="mini" id="addContourCut" type="button" title="Вырез по замкнутому контуру вниз в тело заготовки">+ Контур↓</button>
+            <div id="stockElementsBlock">
+              <div class="tree-group" data-tree-group="elements">
+                <div class="tree-group-head">
+                  <button type="button" class="tree-toggle" data-tree-toggle="elements" aria-expanded="true"><span class="tree-caret" aria-hidden="true">▾</span><span class="tree-kind">Выступы и вырезы</span><span class="tree-badge" data-tree-count="elements">0</span></button>
+                  <div class="tree-head-actions">
+                    <button class="mini" id="addBoss" type="button" title="Выступ цилиндром вверх от верхней грани">+ Выступ</button>
+                    <button class="mini" id="addCutout" type="button" title="Вырез бруском вниз в тело заготовки">+ Вырез</button>
+                    <button class="mini" id="addContourBoss" type="button" title="Выступ по замкнутому контуру вверх от верхней грани">+ Контур↑</button>
+                    <button class="mini" id="addContourCut" type="button" title="Вырез по замкнутому контуру вниз в тело заготовки">+ Контур↓</button>
+                  </div>
                 </div>
-                <div id="stockElements"></div>
-                <div class="subhead" style="margin-top:8px"><span>Боковые грани</span>
-                  <button class="mini" id="addSideCut" type="button" title="Вырез на боковой грани (спереди/сзади/слева/справа)">+ Вырез сбоку</button>
-                  <button class="mini" id="addSideBoss" type="button" title="Выступ на боковой грани">+ Выступ сбоку</button>
+                <div class="tree-group-body" data-tree-body="elements">
+                  <div id="stockElements"></div>
+                  <div class="note">Выступы и вырезы — выдавливание от верхней грани: выступ вверх, вырез вниз в тело; контур задаётся точками X,Y. Двойной клик по грани на 3D-виде или виде сверху открывает меню: обработка или элемент заготовки.</div>
                 </div>
-                <div id="stockSideFeatures"></div>
-                <div class="note">Выступы и вырезы — выдавливание от верхней грани: выступ вверх, вырез вниз в тело; контур задаётся точками X,Y. Двойной клик по грани на 3D-виде или виде сверху открывает меню: обработка или элемент заготовки.</div>
               </div>
 
-              <div id="stockFaceOpsBlock">
-                <div class="subhead"><span>Фаски и скругления по граням</span></div>
+              <div class="tree-group" data-tree-group="side">
+                <div class="tree-group-head">
+                  <button type="button" class="tree-toggle" data-tree-toggle="side" aria-expanded="true"><span class="tree-caret" aria-hidden="true">▾</span><span class="tree-kind">Боковые грани</span><span class="tree-badge" data-tree-count="side">0</span></button>
+                  <div class="tree-head-actions">
+                    <button class="mini" id="addSideCut" type="button" title="Вырез на боковой грани (спереди/сзади/слева/справа)">+ Вырез сбоку</button>
+                    <button class="mini" id="addSideBoss" type="button" title="Выступ на боковой грани">+ Выступ сбоку</button>
+                  </div>
+                </div>
+                <div class="tree-group-body" data-tree-body="side">
+                  <div id="stockSideFeatures"></div>
+                  <div class="note">Боковой вырез/выступ — контур на выбранной боковой грани; глубину, профиль и включение можно править в карточке.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="tree-group" id="stockFaceOpsBlock" data-tree-group="faces">
+              <div class="tree-group-head">
+                <button type="button" class="tree-toggle" data-tree-toggle="faces" aria-expanded="true"><span class="tree-caret" aria-hidden="true">▾</span><span class="tree-kind">Фаски и скругления</span><span class="tree-badge" data-tree-count="faces">0</span></button>
+              </div>
+              <div class="tree-group-body" data-tree-body="faces">
+                <div id="stockFaceToolsHost"></div>
                 <div id="stockFaceOps"></div>
-                <div class="note">Панель «Фаска / Скругление» над 3D-видом: выберите инструмент и кликните грань (Ctrl — несколько граней).</div>
+                <div class="note">Выберите «Фаска» или «Скругление», кликните нужную грань в 3D-виде (Ctrl — несколько граней) и нажмите «Применить».</div>
               </div>
             </div>
           </div>
@@ -640,30 +672,31 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20261231v"></script>
-<script src="js/tools.js?v=20261231v"></script>
-<script src="js/model.js?v=20261231v"></script>
-<script src="js/face-core.js?v=20261231v"></script>
-<script src="js/face-draw.js?v=20261231v"></script>
-<script src="js/face-tools.js?v=20261231v"></script>
-<script src="js/fixture.js?v=20261231v"></script>
-<script src="js/fixture-draw.js?v=20261231v"></script>
-<script src="js/fixture-view.js?v=20261231v"></script>
-<script src="js/fixture-ui.js?v=20261231v"></script>
-<script src="js/fixture-config.js?v=20261231v"></script>
-<script src="js/setup-view.js?v=20261231v"></script>
-<script src="js/tool-draw.js?v=20261231v"></script>
-<script src="js/views.js?v=20261231v"></script>
-<script src="js/face-path.js?v=20261231v"></script>
-<script src="js/cam.js?v=20261231v"></script>
-<script src="js/tool-library.js?v=20261231v"></script>
-<script src="js/replay.js?v=20261231v"></script>
-<script src="js/exporters.js?v=20261231v"></script>
-<script src="js/projects.js?v=20261231v"></script>
-<script src="js/sketch-dims.js?v=20261231v"></script>
-<script src="js/side-features.js?v=20261231v"></script>
-<script src="js/setups.js?v=20261231v"></script>
-<script src="js/project-view.js?v=20261231v"></script>
-<script src="js/app.js?v=20261231v"></script>
+<script src="js/bg.js?v=20261231w"></script>
+<script src="js/tools.js?v=20261231w"></script>
+<script src="js/model.js?v=20261231w"></script>
+<script src="js/face-core.js?v=20261231w"></script>
+<script src="js/face-draw.js?v=20261231w"></script>
+<script src="js/face-tools.js?v=20261231w"></script>
+<script src="js/stock-tree.js?v=20261231w"></script>
+<script src="js/fixture.js?v=20261231w"></script>
+<script src="js/fixture-draw.js?v=20261231w"></script>
+<script src="js/fixture-view.js?v=20261231w"></script>
+<script src="js/fixture-ui.js?v=20261231w"></script>
+<script src="js/fixture-config.js?v=20261231w"></script>
+<script src="js/setup-view.js?v=20261231w"></script>
+<script src="js/tool-draw.js?v=20261231w"></script>
+<script src="js/views.js?v=20261231w"></script>
+<script src="js/face-path.js?v=20261231w"></script>
+<script src="js/cam.js?v=20261231w"></script>
+<script src="js/tool-library.js?v=20261231w"></script>
+<script src="js/replay.js?v=20261231w"></script>
+<script src="js/exporters.js?v=20261231w"></script>
+<script src="js/projects.js?v=20261231w"></script>
+<script src="js/sketch-dims.js?v=20261231w"></script>
+<script src="js/side-features.js?v=20261231w"></script>
+<script src="js/setups.js?v=20261231w"></script>
+<script src="js/project-view.js?v=20261231w"></script>
+<script src="js/app.js?v=20261231w"></script>
 </body>
 </html>

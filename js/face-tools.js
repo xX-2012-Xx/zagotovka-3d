@@ -65,13 +65,26 @@
     if(!bar) return;
     const s = state();
     const tgt = target();
+    const win = windowName();
+    /* в окне «Заготовка» панель живёт в дереве построений, в «Установах» — компактно над 3D-видом */
+    const host = $('stockFaceToolsHost');
+    if(win === 'stock' && host){
+      if(bar.parentElement !== host) host.appendChild(bar);
+      bar.classList.add('face-toolbar--inline');
+    } else {
+      const home = $('view3d');
+      if(home && bar.parentElement !== home){
+        const vh = home.querySelector('.vhint');
+        home.insertBefore(bar, vh || null);
+      }
+      bar.classList.remove('face-toolbar--inline');
+    }
     const visible = !!(s && s.stock && tgt && !isSketch());
     bar.classList.toggle('hidden', !visible);
     if(!visible){
       if(tgt === null || isSketch()){ selection = []; }
       return;
     }
-    const win = windowName();
     if(lastWindow && lastWindow !== win && selection.length) selection = [];
     lastWindow = win;
 
@@ -116,7 +129,7 @@
     if(!s || !s.stock){ box.innerHTML = ''; return; }
     const mods = Array.isArray(s.stock.faceOps) ? s.stock.faceOps : [];
     if(!mods.length){
-      box.innerHTML = '<div class="note">Фасок и скруглений по граням пока нет. Выберите инструмент на панели 3D-вида и кликните грань.</div>';
+      box.innerHTML = '<div class="note">Фасок и скруглений по граням пока нет. Выберите инструмент выше и кликните грань в 3D-виде.</div>';
       return;
     }
     box.innerHTML = mods.map((m, i) => {
@@ -134,6 +147,8 @@
           <span class="op-no">${i + 1}</span>
           <span class="op-name">${isCh ? 'Фаска по грани' : 'Скругление по грани'}</span>
           <span class="op-type">${isCh ? 'фаска' : 'скругление'}</span>
+          <button class="icon-btn move" type="button" data-fi-up title="Выше" aria-label="Переместить выше"${i === 0 ? ' disabled' : ''}>↑</button>
+          <button class="icon-btn move" type="button" data-fi-down title="Ниже" aria-label="Переместить ниже"${i === mods.length - 1 ? ' disabled' : ''}>↓</button>
           <label class="chk face-mod-use"><input type="checkbox" data-fi-use${m.disabled ? '' : ' checked'}> вкл</label>
           <button class="icon-btn" type="button" data-fi-del title="Удалить" aria-label="Удалить ${isCh ? 'фаску' : 'скругление'} ${i + 1}">✕</button>
         </div>
@@ -236,16 +251,22 @@
     if(box){
       box.addEventListener('click', e => {
         const del = e.target.closest('[data-fi-del]');
-        if(!del) return;
-        const card = del.closest('[data-fi]');
+        const up = e.target.closest('[data-fi-up]');
+        const down = e.target.closest('[data-fi-down]');
+        if(!del && !up && !down) return;
+        const card = (del || up || down).closest('[data-fi]');
         const s = state();
         const arr = s && s.stock && Array.isArray(s.stock.faceOps) ? s.stock.faceOps : [];
         const idx = card ? +card.dataset.fi : -1;
-        if(idx >= 0 && arr[idx]){
-          arr.splice(idx, 1);
-          if(hooks.save) hooks.save();
-          if(hooks.refresh) hooks.refresh();
+        if(idx < 0 || !arr[idx]) return;
+        if(del){ arr.splice(idx, 1); }
+        else {
+          const k = idx + (up ? -1 : 1);
+          if(k < 0 || k >= arr.length) return;
+          const tmp = arr[idx]; arr[idx] = arr[k]; arr[k] = tmp;
         }
+        if(hooks.save) hooks.save();
+        if(hooks.refresh) hooks.refresh();
       });
       box.addEventListener('change', e => {
         const s = state();

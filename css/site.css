@@ -852,3 +852,36 @@ body:not([data-window="setups"]) #setupNotice{display:none!important}
 .face-mod-faces,.face-op-faces{font-size:10.5px;margin:2px 0 4px;line-height:1.35;color:#93a4cc}
 .face-mod .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .face-mod-use{margin:0 0 0 auto;font-size:10px}
+
+/* ---------- дерево построений заготовки (группы) ---------- */
+.stock-tree{padding:10px 10px 8px}
+.stock-tree .tree-hint{margin:-2px 0 8px;font-size:10px;line-height:1.35;color:#8fa3cc}
+.tree-group{position:relative;margin-top:7px;padding-left:12px;border-left:1px dashed rgba(167,139,250,.38)}
+.tree-group.tree-base{margin-top:0;padding-left:0;border-left:0}
+.tree-group-head{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:4px}
+.tree-base > .tree-group-head{margin-bottom:0}
+.tree-toggle{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;text-align:left;background:rgba(12,17,42,.55);border:1px solid rgba(139,120,246,.28);border-radius:9px;padding:5px 8px;color:#e2e8f5;font-size:11.5px;font-weight:700;cursor:pointer}
+.tree-toggle:hover{border-color:rgba(253,230,138,.55)}
+.tree-caret{display:inline-block;width:10px;color:#c4b5fd;transition:transform .12s ease}
+.tree-group.collapsed .tree-caret{transform:rotate(-90deg)}
+.tree-group.collapsed .tree-group-body{display:none}
+.tree-badge{font-size:9.5px;font-weight:800;padding:1px 6px;border-radius:999px;background:rgba(124,58,237,.28);color:#c4b5fd;border:1px solid rgba(167,139,250,.35)}
+.tree-head-actions{display:flex;flex-wrap:wrap;gap:4px}
+.tree-head-actions .mini{padding:3px 6px;font-size:9.5px}
+.tree-group-body{margin-top:4px;padding-left:2px}
+.stock-tree .op-card{margin:0 0 6px;padding:8px 9px;border-radius:10px;background:rgba(10,15,36,.6)}
+.stock-tree .op-head{gap:5px}
+.stock-tree .op-name{font-size:11.5px}
+.stock-tree .op-type{font-size:9px}
+.stock-tree .op-card .grid4,.stock-tree .op-card .grid3{gap:5px}
+.stock-tree .op-card .fld label{font-size:9.5px}
+.stock-tree .op-card .fld input,.stock-tree .op-card .fld select,.stock-tree .op-card .fld textarea{font-size:11px;padding:4px 6px}
+.stock-tree .tree-base .tree-toggle{background:rgba(120,53,15,.18);border-color:rgba(253,230,138,.35);color:#fde68a}
+.stock-tree .tree-base .tree-toggle b{color:#fef3c7;margin-left:auto;font-size:10.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tree-edges{display:block;margin-top:4px;padding:6px 8px;border:1px solid rgba(139,120,246,.22);border-radius:9px;background:rgba(5,8,22,.32)}
+.tree-edges-title{font-size:10px;color:#93c5fd;margin-bottom:5px}
+.tree-base-note{margin:5px 0 0;font-size:9.5px}
+.face-toolbar.face-toolbar--inline{position:static;left:auto;top:auto;width:auto;max-width:none;margin:0 0 8px;padding:8px;background:rgba(10,15,36,.6);box-shadow:none}
+.face-toolbar--inline .ft-target{display:none}
+.face-toolbar--inline .ft-hint{font-size:9.5px}
+.face-toolbar--inline .ft-row .mini{padding:4px 8px;font-size:10.5px}

@@ -2261,6 +2261,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert((await text('#stockSideFeatures')).includes('Боковой вырез'));
     assert((await summary()).includes('Боковые элементы заготовки'), await summary());
     assert((await canvasInk('c3d')) > 20);
+    /* правка бокового элемента прямо в дереве: глубина, профиль, грань */
+    await evaluate(`(() => { const el = document.querySelector('#stockSideFeatures [data-sk="depth"]'); el.value = '6'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await sleep(100);
+    let sEdit = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(sEdit.stock.sideFeatures[0].depth, 6, 'глубина бокового выреза правится');
+    await evaluate(`(() => { const el = document.querySelector('#stockSideFeatures textarea[data-sk="points"]'); el.value = '10, -8; 30, -8; 30, -2; 10, -2'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(120);
+    sEdit = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(sEdit.stock.sideFeatures[0].points.length, 4);
+    assert.strictEqual(sEdit.stock.sideFeatures[0].points[0].x, 10);
+    await evaluate(`(() => { const el = document.querySelector('#stockSideFeatures select[data-sk="side"]'); el.value = 'back'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(120);
+    sEdit = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(sEdit.stock.sideFeatures[0].side, 'back', 'грань бокового элемента правится');
     await click('#stockSideFeatures [data-stoggle]'); await sleep(100);
     let s2 = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
     assert.strictEqual(s2.stock.sideFeatures[0].disabled, true);
@@ -2892,6 +2906,56 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await sleep(180);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
     assert.strictEqual(st.ops.length, 1);
+    await click('#preset');
+  });
+
+  await test('дерево построений заготовки: группы сворачиваются, счётчики, правка и порядок фасок, панель в дереве', async () => {
+    await click('#toProjects'); await sleep(100);
+    await click('#newProject'); await sleep(200);
+    await click('#projectOverview [data-po="stock-edit"]'); await sleep(180);
+    await click('.shape-tiles .tile[data-shape="box"]'); await sleep(180);
+    /* панель фасок/скруглений — в дереве, а не поверх 3D-вида */
+    assert.strictEqual(await evaluate('document.getElementById("faceToolbar").parentElement.id'), 'stockFaceToolsHost');
+    assert.strictEqual(await evaluate('document.getElementById("faceToolbar").classList.contains("face-toolbar--inline")'), true);
+    assert.strictEqual(await evaluate('getComputedStyle(document.getElementById("faceToolbar")).position'), 'static', 'панель в дереве не плавает поверх 3D');
+    assert.strictEqual(await hidden('#stockFaceToolsHost'), false);
+    /* счётчики дерева */
+    assert.strictEqual(await evaluate('document.querySelector(\'[data-tree-count="holes"]\').textContent'), '0');
+    await click('#addStockHole'); await sleep(120);
+    await click('#addBoss'); await sleep(150);
+    assert.strictEqual(await evaluate('document.querySelector(\'[data-tree-count="holes"]\').textContent'), '1');
+    assert.strictEqual(await evaluate('document.querySelector(\'[data-tree-count="elements"]\').textContent'), '1');
+    /* сворачивание и разворачивание группы */
+    await click('[data-tree-toggle="holes"]'); await sleep(100);
+    assert.strictEqual(await evaluate('document.getElementById("stockHolesBlock").classList.contains("collapsed")'), true);
+    assert.strictEqual(await evaluate('getComputedStyle(document.querySelector("#stockHolesBlock .tree-group-body")).display'), 'none');
+    await click('[data-tree-toggle="holes"]'); await sleep(100);
+    assert.strictEqual(await evaluate('document.getElementById("stockHolesBlock").classList.contains("collapsed")'), false);
+    /* две фаски/скругления и их порядок ↑/↓ */
+    await evaluate("ZagFaceTools.selectFace('stock:top', false)"); await sleep(80);
+    await evaluate("document.getElementById('ftChamfer').click()"); await sleep(80);
+    await evaluate("ZagFaceTools.selectFace('stock:top', false)"); await sleep(80);
+    await click('#ftApply'); await sleep(180);
+    await evaluate("document.getElementById('ftFillet').click()"); await sleep(80);
+    await evaluate("ZagFaceTools.selectFace('el:0:top', false)"); await sleep(80);
+    await click('#ftApply'); await sleep(180);
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.stock.faceOps.length, 2);
+    assert.deepStrictEqual(st.stock.faceOps.map(m => m.type), ['chamfer', 'fillet']);
+    assert.strictEqual(await evaluate('document.querySelector(\'[data-tree-count="faces"]\').textContent'), '2');
+    await evaluate("document.querySelector('#stockFaceOps [data-fi-down]').click()"); await sleep(150);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.deepStrictEqual(st.stock.faceOps.map(m => m.type), ['fillet', 'chamfer'], 'порядок фасок/скруглений меняется ↑/↓');
+    assert((await text('#stockFaceOps .face-mod')).includes('Скругление по грани'));
+    await click('[data-tree-toggle="faces"]'); await sleep(100);
+    assert.strictEqual(await evaluate('document.getElementById("stockFaceOpsBlock").classList.contains("collapsed")'), true);
+    await click('[data-tree-toggle="faces"]'); await sleep(100);
+    /* в окне «Установы» панель снова над 3D-видом (компактный выбор граней для операции) */
+    await click('#toProjectOverview'); await sleep(150);
+    await click('#poAddSetup'); await sleep(150);
+    await click('#poOpenSetups'); await sleep(200);
+    assert.strictEqual(await evaluate('document.getElementById("faceToolbar").parentElement.id'), 'view3d');
+    assert.strictEqual(await evaluate('document.getElementById("faceToolbar").classList.contains("face-toolbar--inline")'), false);
     await click('#preset');
   });
 
