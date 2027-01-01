@@ -47,18 +47,18 @@
       const dEnd = isBoss ? depth : (f.through ? q.thickness : depth);
       const base = projPoly(P, g, f, 0);
       const far = projPoly(P, g, f, isBoss ? depth : -dEnd);
-      const col = isBoss ? '#6ee7b7' : '#7dd3fc';
+      const col = '#93c5fd';
       ctx.save();
       if(isBoss){
         for(let i = 0; i < base.length; i++){
           const j = (i + 1) % base.length;
           ctx.beginPath(); ctx.moveTo(base[i].x, base[i].y); ctx.lineTo(base[j].x, base[j].y); ctx.lineTo(far[j].x, far[j].y); ctx.lineTo(far[i].x, far[i].y); ctx.closePath();
-          ctx.fillStyle = 'rgba(34,197,94,.32)'; ctx.fill();
+          ctx.fillStyle = 'rgba(125,211,252,.32)'; ctx.fill();
           ctx.strokeStyle = col; ctx.lineWidth = 1.1; ctx.stroke();
         }
-        poly(ctx, far); ctx.fillStyle = 'rgba(74,222,128,.52)'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.stroke();
+        poly(ctx, far); ctx.fillStyle = 'rgba(125,211,252,.52)'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.stroke();
         const c = far.reduce((a, p) => ({ x: a.x + p.x / far.length, y: a.y + p.y / far.length }), { x: 0, y: 0 });
-        label(ctx, 'БВ' + (fi + 1), c.x, c.y, '#bbf7d0');
+        label(ctx, 'БВ' + (fi + 1), c.x, c.y, '#bae6fd');
       } else {
         poly(ctx, base); ctx.fillStyle = 'rgba(8,28,56,.86)'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.7; ctx.stroke();
         poly(ctx, far); ctx.fillStyle = f.through ? 'rgba(4,14,32,.78)' : 'rgba(10,34,70,.95)'; ctx.fill();

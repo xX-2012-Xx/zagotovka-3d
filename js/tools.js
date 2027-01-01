@@ -44,6 +44,7 @@
     slot: ['endmill'],
     chamfer_outer: ['endmill', 'chamfer'],
     chamfer_hole: ['endmill', 'chamfer'],
+    edge_finish: ['endmill', 'chamfer'],
     step: ['endmill'],
     face: ['facemill', 'endmill'],
     contour: ['endmill']

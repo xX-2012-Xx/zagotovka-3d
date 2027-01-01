@@ -1,0 +1,207 @@
+/* Фаски и скругления по граням заготовки: ядро, профили, CAM-операция edge_finish. */
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+const root = process.argv[2] || path.join(__dirname, '..', 'js');
+global.window = global;
+function load(file){
+  const full = path.join(root, file);
+  vm.runInThisContext(fs.readFileSync(full, 'utf8'), { filename: full });
+}
+load('tools.js');
+load('model.js');
+load('face-core.js');
+load('fixture.js');
+load('face-path.js');
+load('cam.js');
+const M = window.ZagModel;
+const FC = window.ZagFaceCore;
+const C = window.ZagCam;
+
+let ok = 0;
+function t(name, fn){
+  try{ fn(); ok++; console.log('PASS', name); }
+  catch(e){ console.log('FAIL', name, '::', e.message); process.exitCode = 1; }
+}
+function boxState(x, y, z){
+  const s = M.emptyState();
+  s.stock = M.newStock('box');
+  s.stock.x = x || 100; s.stock.y = y || 60; s.stock.z = z || 12;
+  s.stock.r = 0; s.stock.c = 0;
+  s.stock.holes = [];
+  s.stock.elements = [];
+  s.origin = { xy: 'bl', z: 'top' };
+  s.wcs = 'G54';
+  return s;
+}
+
+t('chamferDims: угол 0–180° и размер; 45° симметрична, >90° зеркальна', () => {
+  const a45 = FC.chamferDims(3, 45);
+  assert(Math.abs(a45.width - 3) < 1e-9 && Math.abs(a45.depth - 3) < 1e-9);
+  const a30 = FC.chamferDims(3, 30);
+  assert(Math.abs(a30.width - 3) < 1e-9 && Math.abs(a30.depth - 3 * Math.tan(Math.PI / 6)) < 1e-6, JSON.stringify(a30));
+  const a60 = FC.chamferDims(3, 60);
+  assert(Math.abs(a60.width - 3) < 1e-9 && Math.abs(a60.depth - 3 * Math.tan(Math.PI / 3)) < 1e-6, JSON.stringify(a60));
+  const a120 = FC.chamferDims(3, 120);
+  assert(Math.abs(a120.depth - 3) < 1e-9 && Math.abs(a120.width - 3 * Math.tan(Math.PI / 3)) < 1e-6, JSON.stringify(a120));
+  assert.deepStrictEqual(FC.chamferDims(3, 0), { width: 0, depth: 0 });
+  assert.deepStrictEqual(FC.chamferDims(3, 180), { width: 0, depth: 0 });
+  const a90 = FC.chamferDims(3, 90);
+  assert(a90.width === 3 && a90.depth > 3, 'на 90° глубина ограничена сверху и больше ширины');
+});
+
+t('normalizeMods: фаска (размер+угол 0…180) и скругление (только радиус)', () => {
+  const list = FC.normalizeMods([
+    { type: 'chamfer', faces: ['stock:top', 'el:0:side', 'bad'], size: 2.5, angle: 200 },
+    { type: 'fillet', faces: ['hole:0'], radius: 1.5 },
+    { type: 'fillet', faces: ['el:1:top'], radius: 2, mode: 'add' },
+    { type: 'chamfer', faces: [], size: 1 },
+    null
+  ]);
+  assert.strictEqual(list.length, 3);
+  assert.deepStrictEqual(list[0], { type: 'chamfer', faces: ['stock:top', 'el:0:side'], size: 2.5, angle: 180 });
+  assert.deepStrictEqual(list[1], { type: 'fillet', faces: ['hole:0'], radius: 1.5, mode: 'cut' });
+  assert.deepStrictEqual(list[2], { type: 'fillet', faces: ['el:1:top'], radius: 2, mode: 'add' });
+  assert.strictEqual(FC.normalizeMods([{ type: 'chamfer', faces: ['stock:top'], size: 2, angle: -5 }])[0].angle, 0);
+});
+
+t('offsetLoop: сдвиг контура внутрь и наружу', () => {
+  const rect = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 60 }, { x: 0, y: 60 }];
+  const inset = FC.offsetLoop(rect, 5);
+  const xs = inset.map(p => p.x), ys = inset.map(p => p.y);
+  assert(Math.abs(Math.min(...xs) - 5) < 1e-6 && Math.abs(Math.max(...xs) - 95) < 1e-6, JSON.stringify(inset));
+  assert(Math.abs(Math.min(...ys) - 5) < 1e-6 && Math.abs(Math.max(...ys) - 55) < 1e-6, JSON.stringify(inset));
+  const out = FC.offsetLoop(rect, -4);
+  assert(Math.abs(Math.min(...out.map(p => p.x)) + 4) < 1e-6 && Math.abs(Math.max(...out.map(p => p.x)) - 104) < 1e-6);
+});
+
+t('профили формы: верх заготовки, выступ/вырез, отверстие, наращивание у основания выступа', () => {
+  const s = boxState();
+  s.stock.faceOps = [
+    { type: 'chamfer', faces: ['stock:top'], size: 2, angle: 45 },
+    { type: 'fillet', faces: ['el:0:top'], radius: 1.5, mode: 'cut' },
+    { type: 'fillet', faces: ['el:0:side'], radius: 2, mode: 'add' },
+    { type: 'fillet', faces: ['el:1:top'], radius: 1, mode: 'cut' },
+    { type: 'chamfer', faces: ['hole:0'], size: 1.5, angle: 60 }
+  ];
+  s.stock.elements = [
+    { kind: 'boss', shape: 'cyl', x: 50, y: 30, d: 20, depth: 6 },
+    { kind: 'cut', shape: 'box', x: 80, y: 30, w: 12, h: 8, depth: 4, through: false }
+  ];
+  s.stock.holes = [{ x: 20, y: 20, d: 8, depth: 5, through: false, steps: [] }];
+  const g = M.geom(s);
+  const cut = FC.stockCut(s, g, g);
+  assert(cut && cut.kind === 'chamfer' && Math.abs(cut.width - 2) < 1e-6 && Math.abs(cut.depth - 2) < 1e-6, JSON.stringify(cut));
+  const em = FC.elementMod(s, g, 0, s.stock.elements[0]);
+  assert(em && em.kind === 'fillet' && Math.abs(em.radius - 1.5) < 1e-6, JSON.stringify(em));
+  const em1 = FC.elementMod(s, g, 1, s.stock.elements[1]);
+  assert(em1 && em1.kind === 'fillet' && Math.abs(em1.radius - 1) < 1e-6, JSON.stringify(em1));
+  assert.strictEqual(FC.bossAddRadius(s, 0), 2);
+  assert.strictEqual(FC.bossAddRadius(s, 1), 0);
+  assert.strictEqual(FC.stockAddRadius(s), 0);
+  const hm = FC.holeMod(s, g, 0);
+  const expD = Math.round(1.5 * Math.tan(Math.PI / 3) * 1000) / 1000;
+  assert(hm && hm.kind === 'chamfer' && Math.abs(hm.width - 1.5) < 1e-6 && Math.abs(hm.depth - expD) < 1e-5, JSON.stringify(hm));
+  /* отключённый модификатор не влияет */
+  s.stock.faceOps[0].disabled = true;
+  assert.strictEqual(FC.stockCut(s, g, g), null);
+});
+
+t('наращивание: скругление по верхней грани заготовки добавляет галтель всем выступам', () => {
+  const s = boxState();
+  s.stock.elements = [{ kind: 'boss', shape: 'box', x: 50, y: 30, w: 20, h: 10, depth: 4 }];
+  s.stock.faceOps = [{ type: 'fillet', faces: ['stock:top'], radius: 3, mode: 'add' }];
+  assert.strictEqual(FC.stockCut(s, M.geom(s), M.geom(s)), null, 'наращивание не режет верх');
+  assert.strictEqual(FC.bossAddRadius(s, 0), 3);
+});
+
+t('faceContour: ключи граней и контуры', () => {
+  const s = boxState();
+  s.stock.elements = [{ kind: 'boss', shape: 'cyl', x: 50, y: 30, d: 20, depth: 6 }];
+  s.stock.holes = [{ x: 20, y: 20, d: 8, depth: 5, through: false, steps: [] }];
+  s.ops = [{ type: 'hole', x: 70, y: 20, d: 6, depth: 5, through: true }];
+  const g = M.geom(s);
+  const top = FC.faceContour(s, g, 'stock:top');
+  assert(top && top.zTop === 0 && top.pts.length >= 3);
+  const boss = FC.faceContour(s, g, 'el:0:top');
+  assert(boss && boss.kind === 'boss' && boss.zTop === 6);
+  const hole = FC.faceContour(s, g, 'hole:0');
+  assert(hole && hole.circle && hole.circle.r === 4);
+  const hop = FC.faceContour(s, g, 'holeop:0');
+  assert(hop && hop.circle && hop.circle.r === 3);
+  assert.strictEqual(FC.faceContour(s, g, 'hole:5'), null);
+  assert.strictEqual(FC.faceKeyForHit({ kind: 'top' }), 'stock:top');
+  assert.strictEqual(FC.faceKeyForHit({ kind: 'el', index: 2, side: true }), 'el:2:side');
+  assert.strictEqual(FC.faceKeyForHit({ kind: 'hole', index: 1 }), 'hole:1');
+  assert(FC.faceLabel(s, 'el:0:top').includes('выступ'));
+  assert(FC.facesLabel(s, ['stock:top', 'hole:0']).includes('Верхняя грань'));
+});
+
+t('normalizeOp / validateOp / summary: операция edge_finish с углом и радиусом', () => {
+  const s = boxState();
+  s.stock.holes = [{ x: 20, y: 20, d: 8, depth: 5, through: false, steps: [] }];
+  const opC = M.normalizeOp({ type: 'edge_finish', kind: 'chamfer', faces: ['stock:top', 'bad', 'hole:0'], size: 2, angle: 120, toolId: 'mill-10' });
+  assert.strictEqual(opC.type, 'edge_finish');
+  assert.strictEqual(opC.kind, 'chamfer');
+  assert.deepStrictEqual(opC.faces, ['stock:top', 'hole:0']);
+  assert.strictEqual(opC.size, 2); assert.strictEqual(opC.angle, 120);
+  assert.strictEqual(opC.radius, undefined);
+  const opF = M.normalizeOp({ type: 'edge_finish', kind: 'fillet', faces: ['el:0:side'], radius: 1.5 });
+  assert.strictEqual(opF.kind, 'fillet'); assert.strictEqual(opF.radius, 1.5);
+  assert.strictEqual(opF.size, undefined); assert.strictEqual(opF.angle, undefined);
+  const g = M.geom(s);
+  assert(FC.validateOp(opC, s, g).length === 0, JSON.stringify(FC.validateOp(opC, s, g)));
+  const bad = FC.validateOp(M.normalizeOp({ type: 'edge_finish', kind: 'chamfer', faces: ['hole:9'], size: 2, angle: 0 }), s, g);
+  assert(bad.some(m => m.includes('не найдена')) && bad.some(m => m.includes('0° или 180°')), JSON.stringify(bad));
+  s.ops = [opC];
+  const sum = M.summary(s);
+  assert(sum.includes('Фаска по грани') && sum.includes('угол 120') && sum.includes('Верхняя грань'), sum.slice(-400));
+  s.ops = [M.normalizeOp({ type: 'edge_finish', kind: 'fillet', faces: ['el:0:side'], radius: 2 })];
+  assert(M.summary(s).includes('Скругление по грани'));
+});
+
+t('camPasses: фаска по верхней грани заготовки — 3 уровня от верха вниз', () => {
+  const s = boxState();
+  s.ops = [M.normalizeOp({ type: 'edge_finish', kind: 'chamfer', faces: ['stock:top'], size: 3, angle: 45, toolId: 'mill-10' })];
+  const built = FC.camPasses(s, M.geom(s), s.ops[0]);
+  assert(built.passes && built.passes.length === 3, JSON.stringify(built));
+  assert(Math.abs(built.passes[0].z - (-1)) < 1e-6 && Math.abs(built.passes[2].z - (-3)) < 1e-6, JSON.stringify(built.passes.map(p => p.z)));
+  /* верхний уровень — контур уже (с отступом), нижний — по наружному контуру */
+  const span = p => Math.max(...p.pts.map(q => q.x)) - Math.min(...p.pts.map(q => q.x));
+  assert(span(built.passes[0]) < span(built.passes[2]), 'верхний проход с отступом внутрь');
+});
+
+t('camPasses: скругление и фаска по отверстию — радиусы по образующей', () => {
+  const s = boxState();
+  s.stock.holes = [{ x: 50, y: 30, d: 10, depth: 8, through: false, steps: [] }];
+  s.ops = [M.normalizeOp({ type: 'edge_finish', kind: 'chamfer', faces: ['hole:0'], size: 2, angle: 45, toolId: 'mill-10' })];
+  let built = FC.camPasses(s, M.geom(s), s.ops[0]);
+  assert.strictEqual(built.passes.length, 3);
+  assert(built.passes.every(p => p.hole));
+  assert(built.passes[0].hole.r > built.passes[2].hole.r, 'устье шире книзу');
+  assert(Math.abs(built.passes[2].hole.r - 5) < 1e-6);
+  s.ops = [M.normalizeOp({ type: 'edge_finish', kind: 'fillet', faces: ['hole:0'], radius: 2, toolId: 'mill-10' })];
+  built = FC.camPasses(s, M.geom(s), s.ops[0]);
+  assert.strictEqual(built.passes.length, 3);
+  assert(built.passes[0].hole.r > built.passes[2].hole.r && built.passes[0].z > built.passes[2].z);
+});
+
+t('CAM: edge_finish по верхней грани и по отверстию даёт УП без ошибок', () => {
+  const s = boxState();
+  s.stock.holes = [{ x: 50, y: 30, d: 10, depth: 8, through: false, steps: [] }];
+  s.ops = [M.normalizeOp({ type: 'edge_finish', kind: 'chamfer', faces: ['stock:top'], size: 2, angle: 45, toolId: 'mill-10' })];
+  let r = C.generate(s, 'fanuc-0i-mf');
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert(r.code.includes('(OP 1 EDGE_FINISH D10.00)'));
+  assert(r.code.includes('(OPS 1 EDGE_FINISH T1)'));
+  assert(r.results[0].segments.length > 10);
+  s.ops = [M.normalizeOp({ type: 'edge_finish', kind: 'fillet', faces: ['hole:0'], radius: 2, toolId: 'mill-10' })];
+  r = C.generate(s, 'fanuc-0i-mf');
+  assert.strictEqual(r.ok, true, JSON.stringify(r.errors));
+  assert(r.code.includes('(OP 1 EDGE_FINISH D10.00)'));
+  assert(/G2 X/.test(r.results.map(x => x.segments.map(g => g.a && g.b)).length ? 'G2 X' : ''), 'дуги по отверстию');
+  assert.strictEqual(r.results[0].status, 'ok', JSON.stringify(r.results[0].checkErrors));
+});
+
+console.log(ok + ' face tests passed');

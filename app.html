@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20261231r">
+<link rel="stylesheet" href="css/site.css?v=20261231s">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -271,6 +271,12 @@
                 </div>
                 <div id="stockSideFeatures"></div>
                 <div class="note">Выступы и вырезы — выдавливание от верхней грани: выступ вверх, вырез вниз в тело; контур задаётся точками X,Y. Двойной клик по грани на 3D-виде или виде сверху открывает меню: обработка или элемент заготовки.</div>
+              </div>
+
+              <div id="stockFaceOpsBlock">
+                <div class="subhead"><span>Фаски и скругления по граням</span></div>
+                <div id="stockFaceOps"></div>
+                <div class="note">Панель «Фаска / Скругление» над 3D-видом: выберите инструмент и кликните грань (Ctrl — несколько граней).</div>
               </div>
             </div>
           </div>
@@ -590,6 +596,26 @@
     <div class="view" id="view3d">
       <canvas id="c3d" tabindex="0" role="img" aria-label="3D-вид заготовки с операциями и осями координат. Стрелки — вращать, плюс и минус — масштаб, ноль — сброс." title="Стрелки — вращать, + и − — масштаб, 0 — сброс"></canvas>
       <div class="vbadge">3D</div>
+      <div class="face-toolbar hidden" id="faceToolbar" role="group" aria-label="Фаска и скругление по граням">
+        <div class="ft-row">
+          <button class="mini" type="button" id="ftChamfer" title="Фаска по выбранным граням">Фаска</button>
+          <button class="mini" type="button" id="ftFillet" title="Скругление по выбранным граням">Скругление</button>
+          <span class="ft-target" id="ftTarget"></span>
+        </div>
+        <div class="ft-row ft-params">
+          <label class="ft-fld" id="ftSizeFld">Размер, мм <input id="ftSize" type="number" min="0.1" step="0.5" value="2" aria-label="Размер фаски, мм"></label>
+          <label class="ft-fld" id="ftAngleFld">Угол, ° <input id="ftAngle" type="number" min="0" max="180" step="1" value="45" aria-label="Угол фаски, градусы 0–180"></label>
+          <label class="ft-fld" id="ftRadiusFld">Радиус, мм <input id="ftRadius" type="number" min="0.1" step="0.5" value="2" aria-label="Радиус скругления, мм"></label>
+          <label class="chk" id="ftAddFld"><input type="checkbox" id="ftAdd"> Наращивать (вогнутый стык)</label>
+        </div>
+        <div class="note ft-hint" id="ftHint"></div>
+        <div class="ft-sel" id="ftSel"></div>
+        <div class="ft-row">
+          <button class="mini primary" type="button" id="ftApply" disabled>Применить</button>
+          <button class="mini" type="button" id="ftReset">Сброс</button>
+          <span class="ft-msg" id="ftMsg" role="status"></span>
+        </div>
+      </div>
       <div class="vhint">ЛКМ или касание — вращать · колесо — масштаб · двойной клик по грани — меню, по пустому — сброс</div>
       <div class="empty-state" id="empty3d"></div>
     </div>
@@ -614,26 +640,29 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20261231r"></script>
-<script src="js/tools.js?v=20261231r"></script>
-<script src="js/model.js?v=20261231r"></script>
-<script src="js/fixture.js?v=20261231r"></script>
-<script src="js/fixture-draw.js?v=20261231r"></script>
-<script src="js/fixture-view.js?v=20261231r"></script>
-<script src="js/fixture-ui.js?v=20261231r"></script>
-<script src="js/fixture-config.js?v=20261231r"></script>
-<script src="js/setup-view.js?v=20261231r"></script>
-<script src="js/views.js?v=20261231r"></script>
-<script src="js/face-path.js?v=20261231r"></script>
-<script src="js/cam.js?v=20261231r"></script>
-<script src="js/tool-library.js?v=20261231r"></script>
-<script src="js/replay.js?v=20261231r"></script>
-<script src="js/exporters.js?v=20261231r"></script>
-<script src="js/projects.js?v=20261231r"></script>
-<script src="js/sketch-dims.js?v=20261231r"></script>
-<script src="js/side-features.js?v=20261231r"></script>
-<script src="js/setups.js?v=20261231r"></script>
-<script src="js/project-view.js?v=20261231r"></script>
-<script src="js/app.js?v=20261231r"></script>
+<script src="js/bg.js?v=20261231s"></script>
+<script src="js/tools.js?v=20261231s"></script>
+<script src="js/model.js?v=20261231s"></script>
+<script src="js/face-core.js?v=20261231s"></script>
+<script src="js/face-draw.js?v=20261231s"></script>
+<script src="js/face-tools.js?v=20261231s"></script>
+<script src="js/fixture.js?v=20261231s"></script>
+<script src="js/fixture-draw.js?v=20261231s"></script>
+<script src="js/fixture-view.js?v=20261231s"></script>
+<script src="js/fixture-ui.js?v=20261231s"></script>
+<script src="js/fixture-config.js?v=20261231s"></script>
+<script src="js/setup-view.js?v=20261231s"></script>
+<script src="js/views.js?v=20261231s"></script>
+<script src="js/face-path.js?v=20261231s"></script>
+<script src="js/cam.js?v=20261231s"></script>
+<script src="js/tool-library.js?v=20261231s"></script>
+<script src="js/replay.js?v=20261231s"></script>
+<script src="js/exporters.js?v=20261231s"></script>
+<script src="js/projects.js?v=20261231s"></script>
+<script src="js/sketch-dims.js?v=20261231s"></script>
+<script src="js/side-features.js?v=20261231s"></script>
+<script src="js/setups.js?v=20261231s"></script>
+<script src="js/project-view.js?v=20261231s"></script>
+<script src="js/app.js?v=20261231s"></script>
 </body>
 </html>

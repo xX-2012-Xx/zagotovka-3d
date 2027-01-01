@@ -2774,6 +2774,127 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
+  await test('фаска/скругление по граням: выбор граней (Ctrl), размер и угол 0–180°, радиус, наращивание', async () => {
+    await click('#toProjects'); await sleep(100);
+    await click('#newProject'); await sleep(200);
+    await click('#projectOverview [data-po="stock-edit"]'); await sleep(180);
+    await click('.shape-tiles .tile[data-shape="box"]'); await sleep(180);
+    assert.strictEqual(await hidden('#faceToolbar'), false, 'панель граней видна в окне «Заготовка»');
+    assert((await text('#ftTarget')).includes('форма заготовки'));
+    /* клик по верхней грани в 3D + Ctrl-клик снимает выбор */
+    const r = await evaluate('(() => { const b = document.getElementById("c3d").getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()');
+    await click('#ftChamfer'); await sleep(100);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+    await sleep(180);
+    let sel = await evaluate('ZagFaceTools.getSelection()');
+    assert.deepStrictEqual(sel, ['stock:top'], 'клик по верхней грани выбирает её: ' + JSON.stringify(sel));
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1, modifiers: 2 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', clickCount: 1, modifiers: 2 });
+    await sleep(180);
+    assert.deepStrictEqual(await evaluate('ZagFaceTools.getSelection()'), [], 'Ctrl-клик по выбранной грани убирает её');
+    /* несколько граней: верх + отверстие */
+    await click('#addStockHole'); await sleep(150);
+    await shSet(0, 'x', 85); await shSet(0, 'y', 15); await sleep(100);
+    await evaluate("ZagFaceTools.selectFace('stock:top', false)"); await sleep(80);
+    await evaluate("ZagFaceTools.selectFace('hole:0', true)"); await sleep(120);
+    assert.deepStrictEqual(await evaluate('ZagFaceTools.getSelection()'), ['stock:top', 'hole:0']);
+    assert((await text('#ftSel')).includes('Верхняя грань') && (await text('#ftSel')).includes('Отверстие Г1'));
+    /* фаска: размер и угол 0–180 */
+    assert.strictEqual(await hidden('#ftSizeFld'), false);
+    assert.strictEqual(await hidden('#ftAngleFld'), false);
+    assert.strictEqual(await hidden('#ftRadiusFld'), true);
+    await setVal('ftSize', '3'); await setVal('ftAngle', '60'); await sleep(60);
+    await click('#ftApply'); await sleep(220);
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.deepStrictEqual(st.stock.faceOps[0], { type: 'chamfer', faces: ['stock:top', 'hole:0'], size: 3, angle: 60 });
+    assert.deepStrictEqual(await evaluate('ZagFaceTools.getSelection()'), []);
+    assert((await text('#stockFaceOps')).includes('Фаска по грани') && (await text('#stockFaceOps')).includes('Угол'));
+    /* угол 0 и 180 не снимают материал — не применяется */
+    await evaluate("ZagFaceTools.selectFace('stock:top', false)"); await sleep(80);
+    await setVal('ftAngle', '180'); await sleep(60);
+    await click('#ftApply'); await sleep(150);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).stock.faceOps.length'), 1, 'угол 180° не создаёт фаску');
+    assert((await text('#ftMsg')).includes('0° или 180°'));
+    /* правка угла и режима в списке */
+    await evaluate(`(() => { const el = document.querySelector('#stockFaceOps .face-mod[data-fi="0"] [data-fi-k="angle"]'); el.value = '120'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(180);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.stock.faceOps[0].angle, 120);
+    assert((await canvasInk('c3d')) > 50, 'заготовка с фаской рисуется');
+    /* отключение и удаление модификатора */
+    await evaluate(`(() => { const el = document.querySelector('#stockFaceOps [data-fi-use]'); el.checked = false; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(150);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).stock.faceOps[0].disabled'), true, 'модификатор можно отключить');
+    /* скругление: только радиус; наращивание у основания выступа */
+    await click('#addBoss'); await sleep(200);
+    await click('#ftFillet'); await sleep(100);
+    assert.strictEqual(await hidden('#ftSizeFld'), true, 'у скругления нет размера фаски');
+    assert.strictEqual(await hidden('#ftAngleFld'), true, 'у скругления нет угла');
+    assert.strictEqual(await hidden('#ftRadiusFld'), false);
+    assert.strictEqual(await hidden('#ftAddFld'), false);
+    await setVal('ftRadius', '2');
+    await evaluate('document.getElementById("ftAdd").checked = true');
+    await evaluate("ZagFaceTools.selectFace('el:0:top', false)"); await sleep(100);
+    await click('#ftApply'); await sleep(220);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.deepStrictEqual(st.stock.faceOps[1], { type: 'fillet', faces: ['el:0:top'], radius: 2, mode: 'add' });
+    assert((await text('#stockFaceOps')).includes('Скругление по грани') && (await text('#stockFaceOps')).includes('наращивать'));
+    assert.strictEqual(await evaluate('!!document.querySelector(\'#stockFaceOps .face-mod[data-fi="1"] [data-fi-k="angle"]\')'), false, 'в карточке скругления только радиус');
+    assert((await canvasInk('c3d')) > 50);
+  });
+
+  await test('фаска/скругление по граням в обработке: операция edge_finish, карточка и УП', async () => {
+    await click('#toProjectOverview'); await sleep(160);
+    /* зажимы: панель граней скрыта */
+    await click('#poFixtureEmptyBtn'); await sleep(180);
+    assert.strictEqual(await hidden('#faceToolbar'), true, 'в окне «Зажимы» панель граней скрыта');
+    await click('#toProjectOverview'); await sleep(160);
+    await click('#poAddSetup'); await sleep(180);
+    await click('#poOpenSetups'); await sleep(220);
+    assert.strictEqual(await hidden('#faceToolbar'), false, 'панель граней видна в окне «Установы»');
+    assert((await text('#ftTarget')).includes('операция обработки'));
+    /* фаска по верхней грани как операция */
+    await click('#ftChamfer'); await sleep(80);
+    await setVal('ftSize', '2'); await setVal('ftAngle', '45'); await sleep(60);
+    await evaluate("ZagFaceTools.selectFace('stock:top', false)"); await sleep(100);
+    await click('#ftApply'); await sleep(250);
+    let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.ops.length, 1);
+    assert.strictEqual(st.ops[0].type, 'edge_finish');
+    assert.strictEqual(st.ops[0].kind, 'chamfer');
+    assert.deepStrictEqual(st.ops[0].faces, ['stock:top']);
+    assert.strictEqual(st.ops[0].size, 2); assert.strictEqual(st.ops[0].angle, 45);
+    const cardTxt = await text('#ops .op-card');
+    assert(cardTxt.includes('Фаска по грани') && cardTxt.includes('Верхняя грань заготовки'), cardTxt.slice(0, 200));
+    await evaluate(`(() => { const el = document.querySelector('#ops .op-card [data-k="angle"]'); el.value = '60'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await sleep(150);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.ops[0].angle, 60);
+    /* скругление по грани как вторая операция */
+    await click('#ftFillet'); await sleep(80);
+    await setVal('ftRadius', '1.5'); await sleep(60);
+    await evaluate("ZagFaceTools.selectFace('stock:top', false)"); await sleep(100);
+    await click('#ftApply'); await sleep(250);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.ops.length, 2);
+    assert.strictEqual(st.ops[1].type, 'edge_finish'); assert.strictEqual(st.ops[1].kind, 'fillet');
+    assert.strictEqual(st.ops[1].radius, 1.5);
+    assert((await text('#ops .op-card:nth-child(2)')).includes('Скругление по грани'));
+    /* УП: обе операции edge_finish в коде, без ошибок */
+    await click('#camGenerate'); await sleep(350);
+    const code = await text('#gcodePreview');
+    assert(code.includes('EDGE_FINISH'), code.slice(0, 300));
+    assert((await text('#camMsg')).indexOf('✖') < 0, await text('#camMsg'));
+    assert((await text('#camStats')).includes('УП рассчитана'), await text('#camStats'));
+    /* удаление операции */
+    await evaluate("document.querySelectorAll('#ops .op-card')[1].querySelector('[data-del]').click()");
+    await sleep(180);
+    st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st.ops.length, 1);
+    await click('#preset');
+  });
+
   await test('нет JS-исключений за весь прогон', async () => {
     assert.deepStrictEqual(exceptions, []);
   });

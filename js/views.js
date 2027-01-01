@@ -11,8 +11,8 @@
     stockFill: '125,211,252',
     stockHole: '#2dd4bf',
     stockHoleFill: '45,212,191',
-    boss: '#c4b5fd',
-    bossFill: '196,181,253',
+    boss: '#93c5fd',
+    bossFill: '125,211,252',
     cut: '#f0abfc',
     cutFill: '240,171,252',
     op: '#fbbf24',
@@ -420,7 +420,8 @@
 
   /* ---------- элементы заготовки: 3D, сверху, наложение ---------- */
 
-  function drawElement3D(ctx, P, g, el, label, bad, topZ, redraw){
+  function drawElement3D(ctx, P, g, el, label, bad, topZ, redraw, state, idx){
+    if(el.kind === 'boss' && window.ZagFaceDraw && window.ZagFaceDraw.hasBossMods(state, idx, g, el)){ window.ZagFaceDraw.drawBoss3D(ctx, P, g, el, label, bad, topZ, state, idx); return; }
     const per = M.elementFootprint(el, 36);
     const isBoss = el.kind === 'boss';
     const col = bad ? COL.bad : (isBoss ? COL.boss : COL.cut);
@@ -655,7 +656,8 @@
     redrawBase();
 
     /* ---- заготовка (в режиме результата — с опущенным торцеванием верхом) ---- */
-    if(g.shape === 'box'){
+    if(window.ZagFaceDraw && window.ZagFaceDraw.drawStock3D(ctx, P, gD, state)){ /* фаски/скругления по граням */ }
+    else if(g.shape === 'box'){
       const per = stockPerimeter(g);
       drawStockFaces(ctx, per, gD, P);
     } else if(g.shape === 'hex'){
@@ -736,7 +738,8 @@
     stockEls.forEach((be, i) => {
       if(be.disabled) return;
       const bad = !!(elementIssues[i] && elementIssues[i].length);
-      drawElement3D(ctx, P, g, be, M.elementLabel(stockEls, i), bad, ri ? ri.topZ : undefined, redrawBase);
+      drawElement3D(ctx, P, g, be, M.elementLabel(stockEls, i), bad, ri ? ri.topZ : undefined, redrawBase, state, i);
+      if(be.kind === 'cut' && window.ZagFaceDraw) window.ZagFaceDraw.drawCutOverlay3D(ctx, P, state, g, be, i, ri ? ri.topZ : undefined);
     });
 
     /* ---- готовые отверстия заготовки ---- */
@@ -747,6 +750,7 @@
         bad ? COL.bad : COL.stockHole,
         bad ? COL.badFill : COL.stockHoleFill,
         'Г' + (j + 1), ri ? ri.topZ : undefined);
+      if(window.ZagFaceDraw) window.ZagFaceDraw.drawHoleRim3D(ctx, P, state, g, h, j, ri ? ri.topZ : undefined);
     });
 
     if(window.ZagSideFeatures) window.ZagSideFeatures.draw3D(ctx, P, state, g);
@@ -868,6 +872,8 @@
       } else if(op.type === 'chamfer_hole'){
         cutHole3D(ctx, P, gOp, { x: op.x, y: op.y, d: op.edgeD, depth: Math.max(0.001, zTop - zBotOp), through: false }, zTop, false, redrawBase);
         drawHole3D(ctx, P, gOp, { x: op.x, y: op.y, d: op.edgeD, depth: Math.max(0.001, zTop - zBotOp), through: false }, col, fill, String(i + 1));
+      } else if(op.type === 'edge_finish'){
+        if(window.ZagFaceDraw) window.ZagFaceDraw.drawEdgeOp3D(ctx, P, state, g, op, i, col, fill);
       } else {
         cutHole3D(ctx, P, gOp, op.through ? op : Object.assign({}, op, { depth: Math.max(0.001, zTop - zBotOp) }), zTop, !!op.through, redrawBase);
         drawHole3D(ctx, P, gOp, op.through ? op : Object.assign({}, op, { depth: Math.max(0.001, zTop - zBotOp) }), col, fill, String(i + 1));
@@ -892,6 +898,7 @@
       });
     }
 
+    if(window.ZagFaceDraw) window.ZagFaceDraw.drawSelection3D(ctx, P, state, g);
     /* ---- оси активной WCS: направления привязаны к G53/столу и не вращаются с заготовкой ---- */
     const O = Praw({ x: 0, y: 0, z: 0 });
     const axes = [
@@ -1142,6 +1149,7 @@
       ctx.restore();
     }
 
+    if(window.ZagFaceDraw) window.ZagFaceDraw.drawStockTop(ctx, T, state, g);
     window.ZagFixtureDraw.drawTopBase(ctx, Traw, state, g, fd);
 
     /* элементы заготовки: выступы и вырезы */
@@ -1150,6 +1158,7 @@
       const bad = !!(elementIssues[i] && elementIssues[i].length);
       const hov = !!(hover && hover.kind === 'el' && hover.index === i);
       drawElementTop(ctx, T, be, M.elementLabel(stockEls, i), bad, hov, g);
+      if(window.ZagFaceDraw) window.ZagFaceDraw.drawElementTop(ctx, T, state, g, be, i);
     });
 
     /* готовые отверстия заготовки */
@@ -1185,6 +1194,7 @@
       const label = 'Г' + (j + 1);
       const ty = rp >= 12 ? p.y + 3.5 : p.y - rp - 4;
       haloText(ctx, label, p.x, ty, hov ? '#99f6e4' : col, BOLD, 'center');
+      if(window.ZagFaceDraw) window.ZagFaceDraw.drawHoleTop(ctx, T, state, g, h, j);
     });
 
     /* операции обработки */
@@ -1288,6 +1298,8 @@
         ctx.restore();
         const ty = rp >= 9 ? p.y + 3.5 : p.y - rp - 4;
         haloText(ctx, String(i + 1), p.x, ty, ccol, BOLD, 'center');
+      } else if(op.type === 'edge_finish'){
+        if(window.ZagFaceDraw) window.ZagFaceDraw.drawEdgeOpTop(ctx, T, state, g, op, i, ccol, hov);
       } else {
         const d = op.type === 'chamfer_hole' ? op.edgeD : op.d;
         const p = T(op.x, op.y);
@@ -1333,6 +1345,7 @@
       });
     }
 
+    if(window.ZagFaceDraw) window.ZagFaceDraw.drawSelectionTop(ctx, T, state, g);
     /* оси: направления и начало привязаны к G53/столу, а не к повороту заготовки */
     const O = Traw(0, 0);
     const alen = 42;

@@ -487,7 +487,8 @@
       points: (shape === 'prism' || shape === 'revolve') ? points : [],
       holes: Array.isArray(st.holes) ? st.holes.map(normalizeStockHole).filter(Boolean) : [],
       elements: Array.isArray(st.elements) ? st.elements.map(normalizeStockElement).filter(Boolean).slice(0, 100) : [],
-      ...(Array.isArray(st.sideFeatures) && st.sideFeatures.length ? { sideFeatures: st.sideFeatures.map(normalizeSideFeature).filter(Boolean).slice(0, 100) } : {})
+      ...(Array.isArray(st.sideFeatures) && st.sideFeatures.length ? { sideFeatures: st.sideFeatures.map(normalizeSideFeature).filter(Boolean).slice(0, 100) } : {}),
+      ...(Array.isArray(st.faceOps) && st.faceOps.length ? { faceOps: (window.ZagFaceCore && window.ZagFaceCore.normalizeMods) ? window.ZagFaceCore.normalizeMods(st.faceOps) : [] } : {})
     };
   }
   function normalizeOp(o, userTools){
@@ -585,7 +586,6 @@
         toolD: lim(o.toolD, defD, 0.1, MAX_COORD)
       }, opt());
     }
-
     if(o.type === 'step'){
       const toolId = pickNewTool('step', 'mill-6');
       const defD = tools.byId[toolId] ? tools.byId[toolId].d : 6;
@@ -603,29 +603,25 @@
         toolD: lim(o.toolD, defD, 0.1, MAX_COORD)
       }, opt());
     }
-
+    if(o.type === 'edge_finish') return (window.ZagFaceCore && window.ZagFaceCore.normalizeOp) ? window.ZagFaceCore.normalizeOp(o, opt(), pickNewTool) : null;
     return null;
   }
-
   function normalize(raw){
     if(!raw || typeof raw !== 'object') return emptyState();
     const stock = normalizeStock(raw.stock);
     if(!stock) return emptyState();
-
     const shape = stock.shape;
     const validOrigins = shape === 'cyl' ? CYL_ORIGINS
       : shape === 'hex' ? HEX_ORIGINS
       : shape === 'prism' ? PRISM_ORIGINS
       : shape === 'revolve' ? REVOLVE_ORIGINS
       : BOX_ORIGINS;
-
     const org = raw.origin || {};
     const defaultOrigin = shape === 'box' ? 'bl'
       : shape === 'prism' ? 'sketch'
       : shape === 'revolve' ? 'sketch'
       : 'center';
     const originZ = shape === 'revolve' ? 'axis' : (org.z === 'bottom' ? 'bottom' : 'top');
-
     const out = {
       version: 4,
       stock,
@@ -648,7 +644,6 @@
     out.magazine = normalizeMagazine(raw.magazine, out.tools);
     if(WCS_LIST.includes(raw.wcs)) out.wcs = raw.wcs;
     else if(WCS_LIST.includes(raw.activeWcs)) out.wcs = raw.activeWcs;
-
     if(Array.isArray(raw.ops)){
       out.ops = raw.ops.map(o => normalizeOp(o, out.tools)).filter(Boolean);
     } else if(Array.isArray(raw.holes) || Array.isArray(raw.pockets)){
@@ -678,9 +673,7 @@
     syncHoleRefs(out);
     return out;
   }
-
   /* ---------- геометрия ---------- */
-
   function signedArea(pts){
     let a = 0;
     for(let i = 0; i < pts.length; i++){
@@ -689,11 +682,9 @@
     }
     return a / 2;
   }
-
   function ensureCCW(pts){
     return signedArea(pts) < 0 ? pts.slice().reverse() : pts.slice();
   }
-
   function pointBounds(pts){
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     pts.forEach(p => {
@@ -704,14 +695,12 @@
     });
     return { x0, x1, y0, y1 };
   }
-
   /* Профиль вращения: (a, r) — координата вдоль оси и радиус. */
   function revolveProfile(points, axis){
     return points.map(p => axis === 'x'
       ? { a: p.x, r: Math.abs(p.y) }
       : { a: p.y, r: Math.abs(p.x) });
   }
-
   /* Огибающая радиуса r(a) по замкнутому профилю (a, r). */
   function revolveEnvelope(profile, count){
     const aMin = Math.min(...profile.map(p => p.a));
@@ -746,7 +735,6 @@
     Rmax = Math.max(Rmax, ...profile.map(p => p.r));
     return { aMin, aMax, Rmax, samples };
   }
-
   function geomBase(s){
     const st = s.stock;
     if(!st) return null;
@@ -1500,6 +1488,9 @@
           else if(src.avail + EPS < op.depth) add(`Отверстие-источник глубиной ${fmt(src.avail)} мм недостаточно для ступени ${fmt(op.depth)} мм`);
         }
         addBossIssues(add, circlePoints(op.x, op.y, Math.max(op.stepD, op.pilotD) / 2, 24));
+      } else if(op.type === 'edge_finish'){
+        if(window.ZagFaceCore && window.ZagFaceCore.validateOp) window.ZagFaceCore.validateOp(op, s, g).forEach(add);
+        else add('модуль граней не загружен');
       }
     });
 
@@ -1630,6 +1621,8 @@
         } else if(op.type === 'step'){
           const src = holeSourceInfo(s, op.holeRef, g);
           out.push(`  ${i + 1}. Ступень отверстия: X ${fmt(op.x)}  Y ${fmt(op.y)}  Ø${fmt(op.pilotD)} → Ø${fmt(op.stepD)}${src ? ' (' + src.label + ')' : ''}  глуб. ${fmt(op.depth)}  [T${tno}]`);
+        } else if(op.type === 'edge_finish'){
+          out.push(`  ${i + 1}. ${window.ZagFaceCore && window.ZagFaceCore.opSummary ? window.ZagFaceCore.opSummary(op, s) : 'Обработка грани'}  [T${tno}]`);
         }
       });
     } else {

@@ -20,7 +20,6 @@
     powerKw: 11,       /* мощность шпинделя VMC1160 (11/15 кВт; проверка по 11 кВт) */
     powerEff: 0.8      /* КПД привода для оценки потребной мощности */
   };
-
   /* Марки материалов: стартовые ориентиры, проверять на станке.
      kc — удельная сила резания (Н/мм²) для оценки мощности. */
   const MATERIALS = [
@@ -38,35 +37,29 @@
   ];
   const materialById = Object.fromEntries(MATERIALS.map(m => [m.id, m]));
   function getMaterial(id){ return materialById[id] || MATERIALS[0]; }
-
   const POSTS = [
     { id: 'fanuc-0i-mf', name: 'Fanuc 0i-MF Plus (post-spec)' }
   ];
-
   const OP_LABELS = {
     hole: 'Сверление', thread: 'Резьба', pocket: 'Карман', face: 'Торцевание',
     slot: 'Паз', chamfer_outer: 'Фаска цилиндра', chamfer_hole: 'Фаска отверстия',
-    step: 'Ступень отверстия'
+    step: 'Ступень отверстия', edge_finish: 'Обработка грани'
   };
   const OP_ASCII = {
     hole: 'DRILL', thread: 'TAP', pocket: 'POCKET', face: 'FACE',
     slot: 'SLOT', chamfer_outer: 'CHAMFER_OUTER', chamfer_hole: 'CHAMFER_HOLE',
-    step: 'STEP'
+    step: 'STEP', edge_finish: 'EDGE_FINISH'
   };
-
   const r2 = v => Math.round(v * 100) / 100;
   const r3 = v => Math.round(v * 1000) / 1000;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const rpmRound = v => Math.max(50, Math.round(v / 10) * 10);
-
   function fmt(v, n = 2){
     if(!isFinite(v)) return '0';
     const r = Math.round(v * Math.pow(10, n)) / Math.pow(10, n);
     return (Object.is(r, -0) ? 0 : r).toFixed(n);
   }
-
   /* ---------- лимиты станка (профиль из state.machine, иначе значения по умолчанию) ---------- */
-
   function machineOf(state){
     const out = Object.assign({}, MACHINE);
     const m = state && state.machine;
@@ -86,9 +79,7 @@
     out.tapRigid = !!(state && state.machine && state.machine.tapRigid === true);
     return out;
   }
-
   /* ---------- автоматические режимы ---------- */
-
   function autoParams(state, op){
     const mat = getMaterial(state.material);
     const mac = machineOf(state);
@@ -96,7 +87,6 @@
     const tm = (T.TOOL_MATERIALS && (T.TOOL_MATERIALS[t.toolMat] || T.TOOL_MATERIALS.carbide)) ||
       { millVc:1, millFz:1, drillVc:1, drillFeed:1, tapVc:1 };
     const out = { s: 1000, f: 100, ap: 1, passes: 1, q: 1, note: '' };
-
     if(op.type === 'hole'){
       const n = rpmRound(1000 * mat.drillVc * tm.drillVc / (Math.PI * Math.max(0.1, op.d)));
       out.s = clamp(n, 100, mac.sMax);
@@ -112,7 +102,6 @@
       out.note = t.pitch ? `F = S × шаг ${fmt(t.pitch, 2)}` : 'Шаг резьбы не задан — выберите метчик из каталога';
       return out;
     }
-
     /* фрезерные операции: скорость резания и подача на зуб зависят от материала инструмента */
     const n = rpmRound(1000 * mat.vc * tm.millVc / (Math.PI * Math.max(0.1, t.d)));
     out.s = clamp(n, 100, mac.sMax);
@@ -123,7 +112,6 @@
     const slend = t.d > 0 && stickout > 0 ? stickout / t.d : 0;
     const rigid = slend > 6 ? Math.max(0.75, 6 / slend) : 1;
     out.f = clamp(Math.round(out.s * fz * flutes * rigid), 5, mac.fMax);
-
     const cutLen = Number(t.cutLen) > 0 ? Number(t.cutLen) : null;
     if(op.type === 'face' && t.kind === 'facemill'){
       /* торцевая фреза: глубина за проход по пластинке и материалу (не по диаметру) */
@@ -478,6 +466,48 @@
       mvRapid(res, p0.x, p0.y, fi.safeZ);
     }
     res.note = `глубина ${M.fmt(op.depth)}, по часовой`;
+  }
+
+  function genEdgeFinish(res, state, g, fi){
+    const op = res.op, R = res.toolR, f = res.f;
+    const built = window.ZagFaceCore && window.ZagFaceCore.camPasses ? window.ZagFaceCore.camPasses(state, g, op) : null;
+    if(!built || built.error){ res.errors.push((built && built.error) || 'Не удалось построить траекторию по граням'); return; }
+    const rPlane = r3(g.z1 + MACHINE.rClearance);
+    const fPlunge = Math.max(5, Math.round(f * 0.3));
+    built.passes.forEach(ps => {
+      if(ps.hole){
+        const h = ps.hole;
+        const safeR = Math.max(0.1, h.r - R - 0.6);
+        const sx = h.cx + safeR, sy = h.cy;
+        mvRapid(res, sx, sy, fi.safeZ); mvRapid(res, sx, sy, rPlane);
+        mvCut(res, sx, sy, ps.z, fPlunge, 'plunge');
+        mvCut(res, h.cx + h.r, h.cy, ps.z, f, 'lead');
+        mvArc(res, 'G2', h.cx - h.r, h.cy, ps.z, h.r, f);
+        mvArc(res, 'G2', h.cx + h.r, h.cy, ps.z, h.r, f);
+        mvCut(res, sx, sy, ps.z, f, 'lead');
+        mvRapid(res, sx, sy, fi.safeZ);
+        return;
+      }
+      const pts = ps.pts;
+      if(!pts || pts.length < 3) return;
+      const c = { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length };
+      const p0 = pts[0];
+      let vx = p0.x - c.x, vy = p0.y - c.y;
+      const vl = Math.hypot(vx, vy) || 1;
+      vx /= vl; vy /= vl;
+      const lead = R + Math.max(1, MACHINE.xyMargin);
+      const sgn = ps.inside ? -1 : 1;
+      const lx = p0.x + vx * lead * sgn, ly = p0.y + vy * lead * sgn;
+      mvRapid(res, lx, ly, fi.safeZ); mvRapid(res, lx, ly, rPlane);
+      mvCut(res, lx, ly, ps.z, fPlunge, 'plunge');
+      mvCut(res, p0.x, p0.y, ps.z, f, 'lead');
+      for(let i = 1; i < pts.length; i++) mvCut(res, pts[i].x, pts[i].y, ps.z, f);
+      mvCut(res, p0.x, p0.y, ps.z, f);
+      mvRapid(res, p0.x, p0.y, fi.safeZ);
+      mvRapid(res, lx, ly, fi.safeZ);
+    });
+    const what = op.kind === 'fillet' ? `скругление R${M.fmt(op.radius)}` : `фаска ${M.fmt(op.size)}×${M.fmt(op.angle)}°`;
+    res.note = `${what}, граней: ${(op.faces || []).length}`;
   }
 
   /* Поиск отверстия-источника в готовых отверстиях заготовки и предыдущих операциях.
@@ -1108,6 +1138,7 @@
       else if(op.type === 'chamfer_outer') genChamferOuter(res, state, gOp, fi);
       else if(op.type === 'chamfer_hole') genChamferHole(res, state, gOp, fi, priorOps, topZ, priorTops);
       else if(op.type === 'step') genStep(res, state, gOp, fi, priorOps, topZ, priorTops);
+      else if(op.type === 'edge_finish') genEdgeFinish(res, state, gOp, fi);
 
       if(res.moves.length) runMoves(res, state, gOp, fi);
       results.push(res);

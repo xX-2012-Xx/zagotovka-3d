@@ -10,7 +10,7 @@
   const COL = {
     stock: '#93c5fd', stockFill: '125,211,252',
     hole: '#2dd4bf', holeFill: '45,212,191',
-    boss: '#c4b5fd', bossFill: '196,181,253',
+    boss: '#93c5fd', bossFill: '125,211,252',
     cut: '#f0abfc', cutFill: '240,171,252',
     op: '#fbbf24', opFill: '251,191,36',
     thread: '#e879f9', threadFill: '232,121,249',

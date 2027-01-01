@@ -321,6 +321,7 @@
     }
     renderFixture();
     if(window.ZagSetups) window.ZagSetups.renderUI(state);
+    if(window.ZagFaceTools) window.ZagFaceTools.refresh();
     if(sketch.active){
       els.cardStock.classList.add('open');
       const head = els.cardStock.querySelector('.acc-head');
@@ -343,6 +344,8 @@
     }
     if(k === 'd' || k === 'edgeD' || k === 'pilotD' || k === 'stepD' || k === 'w' || k === 'h' || k === 'toolD') return v >= 0.1 && v <= MAX;
     if(k === 'finishAllowance') return v >= 0.01 && v <= MAX;
+    if(k === 'size' || k === 'radius') return v > 0 && v <= MAX;
+    if(k === 'angle') return v >= 0 && v <= 180;
     return false;
   }
   /* ---------- готовые отверстия заготовки ---------- */
@@ -844,6 +847,8 @@
           <div class="tool-meta hole-src-hint">${refOn ? 'Координаты и Ø исходного отверстия берутся из источника; фреза входит в него и расширяет до Ø ступени.' : 'Источник не выбран — координаты и Ø исходного отверстия задаются вручную.'}</div>
           ${toolRowHTML('step', 'Фреза', op, i)}
           ${tuneHTML(op)}`;
+      } else if(op.type === 'edge_finish' && window.ZagFaceTools){
+        card.innerHTML = window.ZagFaceTools.opCardHTML(op, i, { head: opHeadHTML, tool: toolRowHTML, tune: tuneHTML, esc });
       }
       card.insertAdjacentHTML('beforeend', '<div class="op-stats"></div>');
       card.querySelector('[data-del]').addEventListener('click', () => {
@@ -1419,6 +1424,7 @@
     renderFixture();
     drawAll();
     saveLocal();
+    if(window.ZagFaceTools) window.ZagFaceTools.refresh();
     if(window.ZagProjectView && els.projectOverview && !els.projectOverview.classList.contains('hidden')) window.ZagProjectView.refresh();
   }
   function showProjectsScreen(){ if(els.appShell) els.appShell.classList.add('hidden'); if(els.projectOverview) els.projectOverview.classList.add('hidden'); }
@@ -1496,7 +1502,6 @@
   function syncHeights(v, except){
     [els.sz, els.shz, els.shzHex].forEach(inp => { if(inp && inp !== except) inp.value = v; });
   }
-
   [
     ['sx', 'x'], ['sy', 'y'], ['sz', 'z'],
     ['sdia', 'dia'], ['shz', 'z'], ['ss', 's'], ['shzHex', 'z']
@@ -1520,7 +1525,6 @@
       }
     });
   });
-
   const bindEdgeField = (el, key, other) => {
     if(!el) return;
     el.addEventListener('input', () => {
@@ -1538,7 +1542,6 @@
   };
   bindEdgeField(els.treeFillet, 'r', 'c');
   bindEdgeField(els.treeChamfer, 'c', 'r');
-
   els.prismH.addEventListener('input', () => {
     if(!state.stock || state.stock.shape !== 'prism') return;
     const v = parseFloat(els.prismH.value.replace(',', '.'));
@@ -1552,7 +1555,6 @@
     const v = parseFloat(els.prismH.value.replace(',', '.'));
     if(!(isFinite(v) && v >= 0.1 && v <= M.MAX_COORD)) els.prismH.value = state.stock.z;
   });
-
   els.oxy.addEventListener('change', () => { withFixtureShift(() => { state.origin.xy = els.oxy.value; }); refresh(); });
   els.oz.addEventListener('change', () => { withFixtureShift(() => { state.origin.z = els.oz.value; }); refresh(); });
   if(els.zShift){
@@ -1570,7 +1572,6 @@
     });
   }
   els.wcs.addEventListener('change', () => { state.wcs = els.wcs.value; refresh(); });
-
   els.removeStock.addEventListener('click', () => {
     state = M.emptyState();
     hover = null;
@@ -1585,9 +1586,7 @@
     renderOps();
     refresh();
   });
-
   /* ---------- эскиз ---------- */
-
   function startSketch(mode, prefill){
     const isFeat = mode === 'cut' || mode === 'boss';
     const isSide = mode === 'side-cut' || mode === 'side-boss';
@@ -1632,7 +1631,6 @@
     syncSketchUI();
     drawAll();
   }
-
   function sketchCheck(){
     if(sketch.draft){
       return { ok: false, msg: 'Завершите фигуру вторым кликом или нажмите Esc, чтобы сбросить начало.' };
@@ -1666,7 +1664,6 @@
     }
     return { ok: true, msg: '' };
   }
-
   function syncSketchUI(){
     if(!sketch.active) return;
     const chk = sketchCheck();
@@ -1681,7 +1678,6 @@
       els.sketchMsg.classList.add('hidden');
     }
   }
-
   function redrawSketch(){
     if(!sketch.active) return;
     sketchT = V.drawSketch(els.ctop, {
@@ -1690,17 +1686,14 @@
       bg: (sketch.mode === 'feature' || sketch.mode === 'side') && state.stock ? M.geom(state) : null, bg2d: sketch.mode === 'side' ? sideProjection() : null
     });
   }
-
   function snapScalar(v){
     const s = sketch.snap;
     if(!(s > 0)) return round3(Math.round(v * 10) / 10);
     return round3(Math.round(v / s) * s);
   }
-
   function snapPoint(w){
     return { x: snapScalar(w.x), y: snapScalar(w.y) };
   }
-
   function sketchPointFromEvent(e){
     if(!sketchT) return null;
     const r = els.ctop.getBoundingClientRect();
@@ -1710,12 +1703,10 @@
     if(Math.abs(pt.x) > M.MAX_COORD || Math.abs(pt.y) > M.MAX_COORD) return null;
     return pt;
   }
-
   function screenOfPoint(e){
     const r = els.ctop.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
-
   function sketchPointAt(sx, sy){
     if(!sketchT) return -1;
     let best = -1, bestD = 11;
@@ -1726,7 +1717,6 @@
     });
     return best;
   }
-
   function renderSketchPoints(){
     els.sketchPoints.innerHTML = '';
     els.sketchPtsCount.textContent = String(sketch.points.length);
@@ -3038,6 +3028,12 @@
   });
   const toOverview = document.getElementById('toProjectOverview');
   if(toOverview) toOverview.addEventListener('click', () => { saveLocal(); showProjectOverview(); });
+  if(window.ZagFaceTools) window.ZagFaceTools.bind({
+    getState: () => state, getWindow: () => projects.getWindow(),
+    pick: (mx, my) => view3dInfo && view3dInfo.pick ? view3dInfo.pick(mx, my) : null,
+    isSketch: () => sketch.active,
+    save: () => saveLocal(), refresh: () => refresh(), renderOps: () => renderOps()
+  });
   window.ZagSideFeatures.bind({ refresh: () => refresh() });
   function reloadSetups(){
     closeFaceMenu();
