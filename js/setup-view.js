@@ -273,8 +273,8 @@
   }
 
   function drawAxes(ctx, T, state, g, rot, proj){
-    const o3 = rotPoint(g, rot, { x: 0, y: 0, z: 0 });
-    const o2 = proj(o3);
+    /* Оси WCS всегда вдоль G53/стола; поворот заготовки их не вращает. */
+    const o2 = proj({ x: 0, y: 0, z: 0 });
     const O = T(o2.x, o2.y);
     const defs = [
       [{ x: 1, y: 0, z: 0 }, COL.X, 'X'],
@@ -282,8 +282,7 @@
       [{ x: 0, y: 0, z: 1 }, COL.Z, 'Z']
     ];
     defs.forEach(([d, col, name]) => {
-      const rv = F.rotXYZ(d.x, d.y, d.z, rot);
-      const dp = proj({ x: o3.x + rv.x * 10, y: o3.y + rv.y * 10, z: o3.z + rv.z * 10 });
+      const dp = proj({ x: d.x * 10, y: d.y * 10, z: d.z * 10 });
       const dx = dp.x - o2.x, dy = dp.y - o2.y;
       const len = Math.hypot(dx, dy);
       if(len < 0.2) return;
@@ -312,7 +311,7 @@
     const proj = p => ({ x: p.x, y: p.y });
     const stock = stockHull(g, rot, proj);
     const fd = window.ZagFixtureDraw.plan(state, g);
-    const fit = [];
+    const fit = [{ x: 0, y: 0 }];
     stock.forEach(p => fit.push(p));
     window.ZagFixtureDraw.topPoints(fd).forEach(p => fit.push(p));
     ((cam && (cam.fitSegments || cam.segments)) || []).forEach(sg => {
@@ -357,7 +356,7 @@
     const front = side !== 'left';
     const proj = front ? (p => ({ x: p.x, y: p.z })) : (p => ({ x: -p.y, y: p.z }));
     const stock = stockHull(g, rot, proj);
-    let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+    let uMin = 0, uMax = 0, vMin = 0, vMax = 0;
     stock.forEach(p => {
       if(p.x < uMin) uMin = p.x;
       if(p.x > uMax) uMax = p.x;

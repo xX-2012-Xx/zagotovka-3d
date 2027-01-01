@@ -608,10 +608,11 @@
       { x: g.x0, y: g.y0, z: g.z0 }, { x: g.x1, y: g.y0, z: g.z0 },
       { x: g.x1, y: g.y1, z: g.z0 }, { x: g.x0, y: g.y1, z: g.z0 },
       { x: g.x0, y: g.y0, z: g.z1 }, { x: g.x1, y: g.y0, z: g.z1 },
-      { x: g.x1, y: g.y1, z: g.z1 }, { x: g.x0, y: g.y1, z: g.z1 },
+      { x: g.x1, y: g.y1, z: g.z1 }, { x: g.x0, y: g.y1, z: g.z1 }
+    ].map(rotPt).concat([
       { x: 0, y: 0, z: 0 },
       { x: axisLen, y: 0, z: 0 }, { x: 0, y: axisLen, z: 0 }, { x: 0, y: 0, z: axisLen }
-    ].map(rotPt);
+    ]);
     const fd = window.ZagFixtureDraw.plan(state, g);
     window.ZagFixtureDraw.fit3D(fd).forEach(p => fitPts.push(p));
     stockEls.forEach(be => {
@@ -891,15 +892,15 @@
       });
     }
 
-    /* ---- оси активной WCS ---- */
-    const O = P({ x: 0, y: 0, z: 0 });
+    /* ---- оси активной WCS: направления привязаны к G53/столу и не вращаются с заготовкой ---- */
+    const O = Praw({ x: 0, y: 0, z: 0 });
     const axes = [
       [{ x: axisLen, y: 0, z: 0 }, COL.axisX, 'X'],
       [{ x: 0, y: axisLen, z: 0 }, COL.axisY, 'Y'],
       [{ x: 0, y: 0, z: axisLen }, COL.axisZ, 'Z']
     ];
     axes.forEach(([to, color, label]) => {
-      const tp = P(to);
+      const tp = Praw(to);
       const ang = Math.atan2(tp.y - O.y, tp.x - O.x);
       arrowScreen(ctx, O.x, O.y, tp.x, tp.y, color, 9);
       haloText(ctx, label, tp.x + 9 * Math.cos(ang), tp.y + 9 * Math.sin(ang) + 4, color,
@@ -1001,7 +1002,8 @@
     const elementIssues = (validation && validation.elementIssues) || [];
     const rb = rot ? F.orientedBounds(g, rot) : g;
     const fd = window.ZagFixtureDraw.plan(state, g);
-    let bx0 = rb.x0, bx1 = rb.x1, by0 = rb.y0, by1 = rb.y1;
+    let bx0 = rot ? Math.min(rb.x0, 0) : rb.x0, bx1 = rot ? Math.max(rb.x1, 0) : rb.x1;
+    let by0 = rot ? Math.min(rb.y0, 0) : rb.y0, by1 = rot ? Math.max(rb.y1, 0) : rb.y1;
     const grow = (x, y) => {
       if(x < bx0) bx0 = x;
       if(x > bx1) bx1 = x;
@@ -1331,10 +1333,10 @@
       });
     }
 
-    /* оси */
-    const O = T(0, 0);
+    /* оси: направления и начало привязаны к G53/столу, а не к повороту заготовки */
+    const O = Traw(0, 0);
     const alen = 42;
-    const axp = T(1, 0), ayp = T(0, 1);
+    const axp = Traw(1, 0), ayp = Traw(0, 1);
     const axl = Math.hypot(axp.x - O.x, axp.y - O.y) || 1, ayl = Math.hypot(ayp.x - O.x, ayp.y - O.y) || 1;
     const axx = (axp.x - O.x) / axl, axy = (axp.y - O.y) / axl;
     const ayx = (ayp.x - O.x) / ayl, ayy = (ayp.y - O.y) / ayl;
