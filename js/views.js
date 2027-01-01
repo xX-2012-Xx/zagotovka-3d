@@ -32,6 +32,8 @@
 
   const UI_FONT = 'system-ui, "Segoe UI", sans-serif';
   const BOLD = 'bold 10.5px ' + UI_FONT;
+  /* В окне «Заготовка» оснастка (тиски/патрон/подкладки/прижимы) не показывается. */
+  function fixtureOff(){ try{ return typeof document !== 'undefined' && document.body && document.body.dataset && document.body.dataset.window === 'stock'; }catch(_){ return false; } }
 
   /* ---------- траектории CAM: цвета и прогон инструмента ---------- */
 
@@ -615,7 +617,7 @@
       { x: axisLen, y: 0, z: 0 }, { x: 0, y: axisLen, z: 0 }, { x: 0, y: 0, z: axisLen }
     ]);
     const fd = window.ZagFixtureDraw.plan(state, g);
-    window.ZagFixtureDraw.fit3D(fd).forEach(p => fitPts.push(p));
+    if(!fixtureOff()) window.ZagFixtureDraw.fit3D(fd).forEach(p => fitPts.push(p));
     stockEls.forEach(be => {
       if(be.kind !== 'boss' || be.disabled) return;
       M.elementFootprint(be, 12).forEach(p => {
@@ -652,7 +654,7 @@
     };
     const P = p => Praw(rotPt(p));
 
-    const redrawBase = () => window.ZagFixtureDraw.draw3DBase(ctx, Praw, state, g, fd);
+    const redrawBase = () => { if(!fixtureOff()) window.ZagFixtureDraw.draw3DBase(ctx, Praw, state, g, fd); };
     redrawBase();
 
     /* ---- заготовка (в режиме результата — с опущенным торцеванием верхом) ---- */
@@ -880,7 +882,7 @@
       }
     });
 
-    window.ZagFixtureDraw.draw3DClamps(ctx, Praw, state, g, fd);
+    if(!fixtureOff()) window.ZagFixtureDraw.draw3DClamps(ctx, Praw, state, g, fd);
 
     /* ---- траектории CAM ---- */
     if(cam && cam.segments){
@@ -1017,7 +1019,7 @@
       if(y < by0) by0 = y;
       if(y > by1) by1 = y;
     };
-    window.ZagFixtureDraw.topPoints(fd).forEach(p => grow(p.x, p.y));
+    if(!fixtureOff()) window.ZagFixtureDraw.topPoints(fd).forEach(p => grow(p.x, p.y));
     const rotZ = (p, z) => rot ? SV.rotPoint(g, rot, { x: p.x, y: p.y, z: z != null ? z : g.z1 }) : p;
     const padCam = cam ? Math.max(0, Number(cam.fitRadius) || 0) : 0;
     const fitSegsT = (cam && (cam.fitSegments || cam.segments)) || [];
@@ -1150,7 +1152,7 @@
     }
 
     if(window.ZagFaceDraw) window.ZagFaceDraw.drawStockTop(ctx, T, state, g);
-    window.ZagFixtureDraw.drawTopBase(ctx, Traw, state, g, fd);
+    if(!fixtureOff()) window.ZagFixtureDraw.drawTopBase(ctx, Traw, state, g, fd);
 
     /* элементы заготовки: выступы и вырезы */
     stockEls.forEach((be, i) => {
@@ -1326,7 +1328,7 @@
       }
     });
 
-    window.ZagFixtureDraw.drawTopClamps(ctx, Traw, state, g, fd);
+    if(!fixtureOff()) window.ZagFixtureDraw.drawTopClamps(ctx, Traw, state, g, fd);
 
     /* траектории CAM */
     if(cam && cam.segments){
