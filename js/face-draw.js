@@ -55,24 +55,43 @@
       list.push({ pts, fill, stroke, depth: pts.reduce((a, p) => a + p.d, 0) / 4 });
     }
   }
-  /* Слои перехода от наружного контура (z = topZ - depth) к верхнему (topZ, со сдвигом dx/dy). */
-  function bevelLoops(base, verts, topZ){
-    const anyFil = verts.some(v => v.depth > 1e-6 && v.kind === 'fillet');
-    const steps = anyFil ? 4 : 1;
-    const loops = [];
-    for(let s = 0; s <= steps; s++){
-      const t = s / steps;
-      loops.push(verts.map(v => {
-        if(!(v.depth > 1e-6)) return { x: v.x, y: v.y, z: topZ };
-        if(v.kind === 'fillet'){
-          const w = 1 - Math.cos(t * Math.PI / 2);
-          const zm = Math.sin(t * Math.PI / 2);
-          return { x: v.x + v.dx * w, y: v.y + v.dy * w, z: topZ - v.depth * (1 - zm) };
-        }
-        return { x: v.x + v.dx * t, y: v.y + v.dy * t, z: topZ - v.depth * (1 - t) };
-      }));
+  function topLoopOf(geo, zTop){
+    if(!geo) return null;
+    const b = FC.geoLoops(geo, zTop);
+    return b.loops[b.loops.length - 1];
+  }
+  function ptBySrc(loop, src){
+    for(let i = 0; i < loop.length; i++) if(loop[i].src === src) return loop[i];
+    return null;
+  }
+  function distXY(a, b){ return Math.hypot(a.x - b.x, a.y - b.y); }
+  /* Чистые контуры фаски/скругления: верх, низ, нижняя граница и рёбра фасок на углах. */
+  function strokeBevel3(ctx, P, geo, loops, stroke, dim){
+    const base = geo.base, verts = geo.verts, n = base.length;
+    const top = loops[loops.length - 1], low = loops[0];
+    strokeLoop3(ctx, P, top, stroke, 1.3);
+    /* нижняя граница фаски/скругления по сегментам, где профиль есть */
+    for(let k = 0; k < low.length; k++){
+      const a = low[k], b = low[(k + 1) % low.length];
+      if((a.depth || 0) > 1e-6 && (b.depth || 0) > 1e-6 && distXY(a, b) > 1e-5){
+        strokeSeg3(ctx, P, a, b, dim, 1.0);
+      }
     }
-    return { loops, steps };
+    /* переходы к нетронутым сторонам: короткие линии на стыке */
+    for(let i = 0; i < n; i++){
+      const v = verts[i], a = verts[(i - 1 + n) % n], c = verts[(i + 1) % n];
+      if(v.depth > 1e-6 && (!a.depth || !c.depth)){
+        const lb = ptBySrc(low, i), lt = ptBySrc(top, i);
+        if(lb && lt && distXY(lb, lt) > 1e-5) strokeSeg3(ctx, P, lb, lt, dim, 1.0);
+      }
+    }
+    /* рёбра (митры) фаски на углах: у скругления углы идут дугами без рёбер */
+    for(let i = 0; i < n; i++){
+      const v = verts[i], a = verts[(i - 1 + n) % n], c = verts[(i + 1) % n];
+      if(v.kind !== 'chamfer' || !(v.depth > 1e-6) || !(a.depth > 1e-6) || !(c.depth > 1e-6)) continue;
+      const lb = ptBySrc(low, i), lt = ptBySrc(top, i);
+      if(lb && lt && distXY(lb, lt) > 1e-5) strokeSeg3(ctx, P, lb, lt, dim, 1.0);
+    }
   }
   function strokeLoop3(ctx, P, pts, color, lw, dash){
     if(!pts || pts.length < 2) return;
@@ -164,13 +183,10 @@
   function drawStock3D(ctx, P, g, state){
     const geo = FC.stockTopGeo(state, g, g);
     if(!geo || !g || g.shape === 'revolve') return false;
-    const base = geo.base;
-    const verts = geo.verts;
-    const n = base.length;
-    const { loops, steps } = bevelLoops(base, verts, g.z1);
     const z0 = g.z0;
+    const { loops, steps } = FC.geoLoops(geo, g.z1);
     const faces = [];
-    const bot = base.map(p => ({ x: p.x, y: p.y, z: z0 }));
+    const bot = loops[0].map(q => ({ x: q.x, y: q.y, z: z0 }));
     addFace3(faces, P, bot, 'rgb(66,118,152)', null);
     addBand3(faces, P, bot, loops[0], 'rgb(86,150,188)', null);
     for(let s = 0; s < loops.length - 1; s++){
@@ -181,21 +197,7 @@
     const top = loops[loops.length - 1];
     addFace3(faces, P, top, 'rgb(125,211,252)', null);
     compositeOffscreen(ctx, oc => paintFaces(oc, faces), 0.55);
-    /* чистые контуры: верх, низ и нижняя граница фасок/скруглений */
-    strokeLoop3(ctx, P, top, STROKE, 1.3);
-    strokeLoop3(ctx, P, bot, 'rgba(147,197,253,.55)', 1.0);
-    for(let i = 0; i < n; i++){
-      const j = (i + 1) % n;
-      if(verts[i].depth > 1e-6 && verts[j].depth > 1e-6){
-        strokeSeg3(ctx, P, loops[0][i], loops[0][j], 'rgba(147,197,253,.85)', 1.0);
-      }
-    }
-    for(let i = 0; i < n; i++){
-      const a = verts[(i - 1 + n) % n], c = verts[(i + 1) % n];
-      if(verts[i].depth > 1e-6 && (!a.depth || !c.depth)){
-        strokeSeg3(ctx, P, loops[0][i], top[i], 'rgba(147,197,253,.85)', 1.0);
-      }
-    }
+    strokeBevel3(ctx, P, geo, loops, STROKE, 'rgba(147,197,253,.85)');
     return true;
   }
 
@@ -226,40 +228,37 @@
         prev = loop; prevZ = z;
       }
     }
-    let topGeom = null, loops2 = null;
+    let geoLoops = null;
     if(geo){
-      const bv = bevelLoops(geo.base, geo.verts, zHi);
-      loops2 = bv.loops;
-      topGeom = loops2[loops2.length - 1];
-      const bot = geo.base.map(p => ({ x: p.x, y: p.y, z: zLo }));
-      addBand3(faces, P, bot, loops2[0], fillA, null);
-      for(let s = 0; s < loops2.length - 1; s++){
+      const bv = FC.geoLoops(geo, zHi);
+      geoLoops = bv.loops;
+      const geomTop = geoLoops[geoLoops.length - 1];
+      const bot = geoLoops[0].map(p => ({ x: p.x, y: p.y, z: zLo }));
+      addBand3(faces, P, bot, geoLoops[0], fillA, null);
+      for(let s = 0; s < geoLoops.length - 1; s++){
         const t = (s + 0.5) / Math.max(1, bv.steps);
         const r = bad ? Math.round(160 + (251 - 160) * t) : Math.round(95 + (125 - 95) * t);
         const g2 = bad ? Math.round(70 + (113 - 70) * t) : Math.round(165 + (211 - 165) * t);
         const b = bad ? Math.round(88 + (133 - 88) * t) : Math.round(205 + (252 - 205) * t);
-        addBand3(faces, P, loops2[s], loops2[s + 1], `rgb(${r},${g2},${b})`, null);
+        addBand3(faces, P, geoLoops[s], geoLoops[s + 1], `rgb(${r},${g2},${b})`, null);
       }
-      addFace3(faces, P, topGeom, fillHi, null);
+      addFace3(faces, P, geomTop, fillHi, null);
     } else {
       addBand(faces, P, per, zLo, per, zHi, fillA, null);
       addFace(faces, P, per, zHi, fillHi, null);
     }
     compositeOffscreen(ctx, oc => paintFaces(oc, faces), 0.55);
-    if(geo && topGeom){
-      strokeLoop3(ctx, P, topGeom, stroke, 1.3);
-      const n = geo.base.length;
-      for(let k = 0; k < n; k++){
-        const j = (k + 1) % n;
-        if(geo.verts[k].depth > 1e-6 && geo.verts[j].depth > 1e-6){
-          strokeSeg3(ctx, P, loops2[0][k], loops2[0][j], stroke, 0.95);
+    if(geo && geoLoops){
+      if(bad){
+        const top = geoLoops[geoLoops.length - 1];
+        strokeLoop3(ctx, P, top, stroke, 1.3);
+        const low = geoLoops[0];
+        for(let k = 0; k < low.length; k++){
+          const a = low[k], b = low[(k + 1) % low.length];
+          if((a.depth || 0) > 1e-6 && (b.depth || 0) > 1e-6 && distXY(a, b) > 1e-5) strokeSeg3(ctx, P, a, b, stroke, 0.95);
         }
-      }
-      for(let k = 0; k < n; k++){
-        const a = geo.verts[(k - 1 + n) % n], c = geo.verts[(k + 1) % n];
-        if(geo.verts[k].depth > 1e-6 && (!a.depth || !c.depth)){
-          strokeSeg3(ctx, P, loops2[0][k], topGeom[k], stroke, 0.95);
-        }
+      } else {
+        strokeBevel3(ctx, P, geo, geoLoops, stroke, stroke);
       }
     } else {
       strokeLoop3(ctx, P, per.map(p => ({ x: p.x, y: p.y, z: zHi })), stroke, 1.3);
@@ -273,11 +272,11 @@
     const geo = FC.cutGeo(state, g, i, el);
     if(!geo) return;
     const zTop = topZ != null ? Math.min(g.z1, topZ) : g.z1;
-    const { loops, steps } = bevelLoops(geo.base, geo.verts, zTop);
+    const { loops, steps } = FC.geoLoops(geo, zTop);
     const faces = [];
     for(let s = 0; s < loops.length - 1; s++){
       const t = (s + 0.35) / Math.max(1, steps);
-      const r = Math.round(10 + 10 * t), g2 = Math.round(34 + 18 * t), b = Math.round(70 + 24 * t);
+      const r = Math.round(10 + 14 * t), g2 = Math.round(34 + 26 * t), b = Math.round(70 + 36 * t);
       addBand3(faces, P, loops[s], loops[s + 1], `rgb(${r},${g2},${b})`, null);
     }
     paintFaces(ctx, faces);
@@ -323,7 +322,7 @@
     const geo = FC.stockTopGeo(state, g, g);
     if(!geo || !g || g.shape === 'revolve') return false;
     const outer = geo.base;
-    const top = geo.base.map((p, i) => ({ x: p.x + geo.verts[i].dx, y: p.y + geo.verts[i].dy }));
+    const top = topLoopOf(geo, g.z1);
     ctx.save();
     poly(ctx, outer.map(p => T(p.x, p.y)));
     ctx.fillStyle = FILL(.16);
@@ -339,6 +338,18 @@
     ctx.strokeStyle = '#93c5fd';
     ctx.lineWidth = 2;
     ctx.stroke();
+    /* рёбра фасок на углах в плане */
+    const verts = geo.verts, n = verts.length;
+    for(let i = 0; i < n; i++){
+      const v = verts[i], a = verts[(i - 1 + n) % n], c = verts[(i + 1) % n];
+      if(v.kind !== 'chamfer' || !(v.depth > 1e-6) || !(a.depth > 1e-6) || !(c.depth > 1e-6)) continue;
+      const lt = ptBySrc(top, i);
+      if(!lt) continue;
+      const p0 = T(outer[i].x, outer[i].y), p1 = T(lt.x, lt.y);
+      ctx.strokeStyle = 'rgba(147,197,253,.85)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+    }
     ctx.restore();
     return true;
   }
@@ -351,7 +362,7 @@
     const per = FC.elementLoop(el, 0);
     ctx.save();
     if(el.kind === 'cut' && pCut){
-      const outer = pCut.base.map((p, k) => ({ x: p.x + pCut.verts[k].dx, y: p.y + pCut.verts[k].dy }));
+      const outer = topLoopOf(pCut, g.z1);
       const a = outer.map(p => T(p.x, p.y));
       const b = per.slice().reverse().map(p => T(p.x, p.y));
       ctx.beginPath();
@@ -382,7 +393,7 @@
         ctx.setLineDash([]);
       }
       if(pBoss){
-        const top = pBoss.base.map((p, k) => T(p.x + pBoss.verts[k].dx, p.y + pBoss.verts[k].dy));
+        const top = topLoopOf(pBoss, g.z1 + el.depth).map(p => T(p.x, p.y));
         poly(ctx, top);
         ctx.fillStyle = FILL(.30);
         ctx.fill();

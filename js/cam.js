@@ -491,18 +491,26 @@
       const pts = ps.pts;
       if(!pts || pts.length < 3) return;
       const c = { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length };
-      const p0 = pts[0];
+      const p0 = ps.start || pts[0];
       let vx = p0.x - c.x, vy = p0.y - c.y;
       const vl = Math.hypot(vx, vy) || 1;
-      vx /= vl; vy /= vl;
+      if(vl < 1e-6){ vx = 1; vy = 0; } else { vx /= vl; vy /= vl; }
       const lead = R + Math.max(1, MACHINE.xyMargin);
       const sgn = ps.inside ? -1 : 1;
       const lx = p0.x + vx * lead * sgn, ly = p0.y + vy * lead * sgn;
       mvRapid(res, lx, ly, fi.safeZ); mvRapid(res, lx, ly, rPlane);
       mvCut(res, lx, ly, ps.z, fPlunge, 'plunge');
       mvCut(res, p0.x, p0.y, ps.z, f, 'lead');
-      for(let i = 1; i < pts.length; i++) mvCut(res, pts[i].x, pts[i].y, ps.z, f);
-      mvCut(res, p0.x, p0.y, ps.z, f);
+      if(ps.path && ps.path.length){
+        /* скругление: на углах дуги G2/G3; фаска: только прямые ходы */
+        ps.path.forEach(it => {
+          if(it.type === 'arc') mvArc(res, it.dir, it.x, it.y, ps.z, it.r, f);
+          else mvCut(res, it.x, it.y, ps.z, f);
+        });
+      } else {
+        for(let i = 1; i < pts.length; i++) mvCut(res, pts[i].x, pts[i].y, ps.z, f);
+        mvCut(res, p0.x, p0.y, ps.z, f);
+      }
       mvRapid(res, p0.x, p0.y, fi.safeZ);
       mvRapid(res, lx, ly, fi.safeZ);
     });

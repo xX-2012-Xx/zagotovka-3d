@@ -173,6 +173,138 @@
     }
     return out;
   }
+  /* Поворот в вершине полигона: единичные направления сторон и знаковый угол. */
+  function loopTurn(pts, i){
+    const n = pts.length;
+    const pp = pts[(i - 1 + n) % n], p = pts[i], pn = pts[(i + 1) % n];
+    const ax = p.x - pp.x, ay = p.y - pp.y, bx = pn.x - p.x, by = pn.y - p.y;
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if(la < 1e-9 || lb < 1e-9) return null;
+    const u1 = { x: ax / la, y: ay / la }, u2 = { x: bx / lb, y: by / lb };
+    const cross = u1.x * u2.y - u1.y * u2.x;
+    const dot = u1.x * u2.x + u1.y * u2.y;
+    return { u1, u2, turn: Math.atan2(cross, dot), l1: la, l2: lb };
+  }
+  function inwardNormals(tm, orient){
+    return {
+      n1: orient > 0 ? { x: -tm.u1.y, y: tm.u1.x } : { x: tm.u1.y, y: -tm.u1.x },
+      n2: orient > 0 ? { x: -tm.u2.y, y: tm.u2.x } : { x: tm.u2.y, y: -tm.u2.x }
+    };
+  }
+  /* Слои фаски/скругления: base + verts (сдвиг/глубина) + дуги в плане на углах скругления. */
+  function geoLoops(geo, topZ){
+    const base = geo.base, verts = geo.verts, n = base.length;
+    const anyFil = verts.some(v => v.depth > 1e-6 && v.kind === 'fillet');
+    const steps = anyFil ? 4 : 1;
+    const orient = signedArea(base) >= 0 ? 1 : -1;
+    const plan = base.map((p, i) => {
+      const cr = verts[i] && verts[i].cr > 0 ? verts[i].cr : 0;
+      if(!(cr > 0)) return null;
+      const tm = loopTurn(base, i);
+      if(!tm) return null;
+      const absT = Math.abs(tm.turn);
+      if(tm.turn * orient <= 0 || absT > Math.PI * 0.94) return null;
+      return { cr, turn: tm.turn, segs: Math.max(2, Math.ceil(absT / (Math.PI / 8))) };
+    });
+    const loops = [];
+    for(let sIdx = 0; sIdx <= steps; sIdx++){
+      const t = sIdx / steps;
+      const raw = verts.map((v, i) => {
+        if(!(v.depth > 1e-6)) return { x: v.x, y: v.y, z: topZ, depth: 0, kind: 'chamfer', w: t, src: i };
+        if(v.kind === 'fillet'){
+          const w = 1 - Math.cos(t * Math.PI / 2), zm = Math.sin(t * Math.PI / 2);
+          return { x: v.x + v.dx * w, y: v.y + v.dy * w, z: topZ - v.depth * (1 - zm), depth: v.depth, kind: 'fillet', w, src: i };
+        }
+        return { x: v.x + v.dx * t, y: v.y + v.dy * t, z: topZ - v.depth * (1 - t), depth: v.depth, kind: 'chamfer', w: t, src: i };
+      });
+      const loop = [];
+      for(let i = 0; i < n; i++){
+        const pl = plan[i];
+        if(!pl){ loop.push(Object.assign({}, raw[i])); continue; }
+        const C = raw[i];
+        const tm = loopTurn(raw, i);
+        if(!tm){ loop.push(Object.assign({}, C)); continue; }
+        const rho = pl.cr * C.w;
+        const absT = Math.abs(tm.turn);
+        if(!(rho > 1e-5) || absT < 0.05 || absT > Math.PI * 0.94){
+          for(let k = 0; k <= pl.segs; k++) loop.push({ x: C.x, y: C.y, z: C.z, depth: C.depth, kind: C.kind, src: i, corner: k === 0 });
+          continue;
+        }
+        const nn = inwardNormals(tm, orient);
+        const den = 1 + nn.n1.x * nn.n2.x + nn.n1.y * nn.n2.y;
+        if(den < 1e-4){
+          for(let k = 0; k <= pl.segs; k++) loop.push({ x: C.x, y: C.y, z: C.z, depth: C.depth, kind: C.kind, src: i, corner: k === 0 });
+          continue;
+        }
+        const O = { x: C.x + rho * (nn.n1.x + nn.n2.x) / den, y: C.y + rho * (nn.n1.y + nn.n2.y) / den };
+        const T1 = { x: O.x - nn.n1.x * rho, y: O.y - nn.n1.y * rho };
+        const a1 = Math.atan2(T1.y - O.y, T1.x - O.x);
+        for(let k = 0; k <= pl.segs; k++){
+          const a = a1 + tm.turn * (k / pl.segs);
+          loop.push({
+            x: O.x + rho * Math.cos(a), y: O.y + rho * Math.sin(a), z: C.z,
+            depth: C.depth, kind: C.kind, src: i, corner: k === 0 || k === pl.segs
+          });
+        }
+      }
+      loops.push(loop);
+    }
+    return { loops, steps };
+  }
+  /* Контур со скруглёнными углами + траектория с дугами G2/G3 (для CAM). */
+  function roundLoopPath(pts, radius){
+    const n = pts ? pts.length : 0;
+    if(n < 3) return null;
+    const orient = signedArea(pts) >= 0 ? 1 : -1;
+    const info = pts.map((p, i) => {
+      if(!(radius > 0.02)) return null;
+      const tm = loopTurn(pts, i);
+      if(!tm) return null;
+      const turn = tm.turn, absT = Math.abs(turn);
+      if(turn * orient <= 0.30 || absT > Math.PI * 0.94) return null;
+      const nn = inwardNormals(tm, orient);
+      const den = 1 + nn.n1.x * nn.n2.x + nn.n1.y * nn.n2.y;
+      if(den < 1e-4) return null;
+      const rho = Math.min(radius, 0.45 * Math.min(tm.l1, tm.l2) * Math.tan(absT / 2));
+      if(!(rho > 0.01)) return null;
+      const C = p;
+      const O = { x: C.x + rho * (nn.n1.x + nn.n2.x) / den, y: C.y + rho * (nn.n1.y + nn.n2.y) / den };
+      const T1 = { x: O.x - nn.n1.x * rho, y: O.y - nn.n1.y * rho };
+      const T2 = { x: O.x - nn.n2.x * rho, y: O.y - nn.n2.y * rho };
+      const a1 = Math.atan2(T1.y - O.y, T1.x - O.x);
+      return { T1, T2, O, rho, turn, a1, dir: turn > 0 ? 'G3' : 'G2' };
+    });
+    let hasArc = false;
+    const path = [];
+    const sampled = [];
+    let start = null, cur = null;
+    const pushPt = p => { sampled.push({ x: p.x, y: p.y }); };
+    for(let i = 0; i < n; i++){
+      const inf = info[i];
+      const st = inf ? inf.T1 : pts[i];
+      if(i === 0){
+        start = { x: st.x, y: st.y }; cur = start; pushPt(start);
+      } else if(Math.hypot(st.x - cur.x, st.y - cur.y) > 1e-6){
+        path.push({ type: 'line', x: r3(st.x), y: r3(st.y) });
+        cur = { x: st.x, y: st.y }; pushPt(cur);
+      }
+      if(inf){
+        hasArc = true;
+        path.push({ type: 'arc', dir: inf.dir, x: r3(inf.T2.x), y: r3(inf.T2.y), r: r3(inf.rho) });
+        const segs = Math.max(2, Math.ceil(Math.abs(inf.turn) / (Math.PI / 8)));
+        for(let k = 1; k <= segs; k++){
+          const a = inf.a1 + inf.turn * (k / segs);
+          pushPt({ x: inf.O.x + inf.rho * Math.cos(a), y: inf.O.y + inf.rho * Math.sin(a) });
+        }
+        cur = { x: inf.T2.x, y: inf.T2.y };
+      }
+    }
+    if(!start) return null;
+    if(Math.hypot(cur.x - start.x, cur.y - start.y) > 1e-6){
+      path.push({ type: 'line', x: r3(start.x), y: r3(start.y) });
+    }
+    return { start: { x: r3(start.x), y: r3(start.y) }, path, pts: sampled, hasArc };
+  }
   function stockLoop(g, inset){
     if(!g) return [];
     if(g.shape === 'cyl') return M.circlePoints(g.cx, g.cy, Math.max(0.05, g.R - (inset || 0)), 48);
@@ -337,11 +469,18 @@
     if(fc.circle) return M.circlePoints(fc.circle.cx, fc.circle.cy, Math.max(0.05, fc.circle.r - inset), 36);
     return offsetLoop(fc.pts, inset);
   }
-  function passFromLoop(fc, inset, z, fromInside){
+  function passFromLoop(fc, inset, z, fromInside, cornerR){
     if(fc.circle){
       return { hole: { cx: fc.circle.cx, cy: fc.circle.cy, r: Math.max(0.05, fc.circle.r - inset) }, z };
     }
-    return { pts: offsetLoop(fc.pts, inset), z, inside: !!fromInside };
+    const pts = offsetLoop(fc.pts, inset);
+    if(cornerR > 0.02){
+      const rp = roundLoopPath(pts, cornerR);
+      if(rp && rp.hasArc){
+        return { pts: rp.pts, path: rp.path, start: rp.start, z, inside: !!fromInside, rounded: true };
+      }
+    }
+    return { pts, z, inside: !!fromInside };
   }
   /* Проходы CAM по выбранным граням: несколько уровней по образующей фаски/скругления. */
   function camPasses(state, g, op){
@@ -361,11 +500,11 @@
           if(innerKind){
             const expand = R * Math.cos(t);
             const z = r3(fc.zTop - R * Math.sin(t));
-            passes.push(passFromLoop(fc, -expand, z, true));
+            passes.push(passFromLoop(fc, -expand, z, true, expand));
           } else {
             const inset = R * (1 - Math.cos(t));
             const z = r3(fc.zTop - R * (1 - Math.sin(t)));
-            passes.push(passFromLoop(fc, inset, z, false));
+            passes.push(passFromLoop(fc, inset, z, false, inset));
           }
         }
       } else {
@@ -575,7 +714,7 @@
             verts[i].dx += v.x * prof.width * w;
             verts[i].dy += v.y * prof.width * w;
             verts[i].depth = Math.max(verts[i].depth, prof.depth * w);
-            if(prof.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
+            if(prof.kind === 'fillet'){ verts[i].hasFil = true; verts[i].filR = Math.max(verts[i].filR || 0, prof.width * w); } else verts[i].hasCh = true;
           });
         } else {
           if(pk.owner !== 'el' || pk.index !== opts.index) return;
@@ -592,7 +731,7 @@
               verts[i].dx += v.x * prof.width * w;
               verts[i].dy += v.y * prof.width * w;
               verts[i].depth = Math.max(verts[i].depth, prof.depth * w);
-              if(prof.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
+              if(prof.kind === 'fillet'){ verts[i].hasFil = true; verts[i].filR = Math.max(verts[i].filR || 0, prof.width * w); } else verts[i].hasCh = true;
             });
             return;
           } else if(el.shape === 'prism' && Array.isArray(el.points)){
@@ -611,7 +750,7 @@
           idxs.forEach(i => {
             verts[i].dx += v.x * prof.width; verts[i].dy += v.y * prof.width;
             verts[i].depth = Math.max(verts[i].depth, prof.depth);
-            if(prof.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
+            if(prof.kind === 'fillet'){ verts[i].hasFil = true; verts[i].filR = Math.max(verts[i].filR || 0, prof.width); } else verts[i].hasCh = true;
           });
         }
       });
@@ -628,8 +767,28 @@
       }
       v.kind = (v.hasFil && !v.hasCh) ? 'fillet' : 'chamfer';
       delete v.hasFil; delete v.hasCh;
+      v.cr = 0;
       if(v.depth > 1e-6) any = true;
     });
+    const n = base.length;
+    const orient = signedArea(base) >= 0 ? 1 : -1;
+    for(let i = 0; i < n; i++){
+      const v = verts[i];
+      if(v.kind !== 'fillet' || !(v.depth > 1e-6)) continue;
+      const vp = verts[(i - 1 + n) % n], vn = verts[(i + 1) % n];
+      if(!(vp.depth > 1e-6 && vn.depth > 1e-6)) continue;
+      const tm = loopTurn(base, i);
+      if(!tm) continue;
+      const absT = Math.abs(tm.turn);
+      if(tm.turn * orient <= 0.30 || absT > Math.PI * 0.94) continue;
+      const nn = inwardNormals(tm, orient);
+      const s1 = v.dx * nn.n1.x + v.dy * nn.n1.y;
+      const s2 = v.dx * nn.n2.x + v.dy * nn.n2.y;
+      if(!(s1 * s2 > 0) || Math.abs(s1) < 1e-4 || Math.abs(s2) < 1e-4) continue;
+      let rho = Math.min(v.filR || v.depth, Math.abs(s1), Math.abs(s2));
+      rho = Math.min(rho, 0.45 * Math.min(tm.l1, tm.l2) * Math.tan(absT / 2));
+      if(rho > 0.05) v.cr = rho;
+    }
     return any ? { base, verts } : null;
   }
   /* Верх заготовки: равномерная фаска/скругление по грани + отдельные рёбра stock:edge:* */
@@ -645,7 +804,7 @@
         verts[i].dx += inset[i].x - base[i].x;
         verts[i].dy += inset[i].y - base[i].y;
         verts[i].depth = Math.max(verts[i].depth, uni.depth);
-        if(uni.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
+        if(uni.kind === 'fillet'){ verts[i].hasFil = true; verts[i].filR = Math.max(verts[i].filR || 0, uni.radius || uni.width); } else verts[i].hasCh = true;
       }
     }
     pushEdgeMods(mods, verts, state, g, { owner: 'stock', base, dir: 'in' });
@@ -664,7 +823,7 @@
         verts[i].dx += inset[i].x - base[i].x;
         verts[i].dy += inset[i].y - base[i].y;
         verts[i].depth = Math.max(verts[i].depth, uni.depth);
-        if(uni.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
+        if(uni.kind === 'fillet'){ verts[i].hasFil = true; verts[i].filR = Math.max(verts[i].filR || 0, uni.radius || uni.width); } else verts[i].hasCh = true;
       }
     }
     pushEdgeMods(modsOf(state && state.stock), verts, state, g, { owner: 'el', index, el, base, dir: 'in' });
@@ -683,7 +842,7 @@
         verts[i].dx += outer[i].x - base[i].x;
         verts[i].dy += outer[i].y - base[i].y;
         verts[i].depth = Math.max(verts[i].depth, uni.depth);
-        if(uni.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
+        if(uni.kind === 'fillet'){ verts[i].hasFil = true; verts[i].filR = Math.max(verts[i].filR || 0, uni.radius || uni.width); } else verts[i].hasCh = true;
       }
     }
     pushEdgeMods(modsOf(state && state.stock), verts, state, g, { owner: 'el', index, el, base, dir: 'out' });
@@ -695,7 +854,7 @@
   window.ZagFaceCore = {
     parseKey, normalizeFaceKeys, faceKeyForHit, faceLabel, facesLabel, availableFaces,
     normalizeMod, normalizeMods, modsOf, ensureMods,
-    chamferDims, signedArea, offsetLoop, stockLoop, elementLoop,
+    chamferDims, signedArea, offsetLoop, stockLoop, elementLoop, loopTurn, geoLoops, roundLoopPath,
     stockCut, stockAddRadius, bossAddRadius, elementMod, elementAddRadius, holeMod,
     faceContour, loopAt, camPasses, normalizeOp, validateOp, opSummary,
     edgeSegment, pickEdges, isValidKey, stockTopGeo, elementTopGeo, cutGeo, modProfile

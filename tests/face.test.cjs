@@ -259,4 +259,80 @@ t('рёбра выступа и выреза: фаска на одно ребр�
   assert(picked.includes('el:0:edge:front') && picked.includes('el:1:edge:left'), picked.join(', '));
 });
 
+t('стыки: фаска — прямые рёбра на углах, скругление — дуги в плане (XY)', () => {
+  const sc = boxState(100, 60, 12);
+  sc.stock.faceOps = [{ type: 'chamfer', faces: ['stock:top'], size: 4, angle: 45 }];
+  const gc = M.geom(sc);
+  const ch = FC.stockTopGeo(sc, gc, gc);
+  const chTop = FC.geoLoops(ch, gc.z1).loops.pop();
+  assert.strictEqual(chTop.length, 4, 'у фаски углы острые, без дуг');
+  assert(chTop.some(p => Math.abs(p.x - (gc.x1 - 4)) < 1e-6 && Math.abs(p.y - (gc.y0 + 4)) < 1e-6), 'угол фаски на месте: ' + JSON.stringify(chTop));
+  const sf = boxState(100, 60, 12);
+  sf.stock.faceOps = [{ type: 'fillet', faces: ['stock:top'], radius: 4, mode: 'cut' }];
+  const gf = M.geom(sf);
+  const fl = FC.stockTopGeo(sf, gf, gf);
+  assert(fl.verts.every(v => Math.abs(v.cr - 4) < 1e-6), 'радиус угла равен скруглению: ' + JSON.stringify(fl.verts.map(v => v.cr)));
+  const flTop = FC.geoLoops(fl, gf.z1).loops.pop();
+  assert(flTop.length >= 20, 'на каждом углу дуга из точек: ' + flTop.length);
+  assert(!flTop.some(p => Math.abs(p.x - (gf.x1 - 4)) < 1e-6 && Math.abs(p.y - (gf.y0 + 4)) < 1e-6), 'острого угла нет');
+  const acx = gf.x1 - 8, acy = gf.y0 + 8;
+  assert(flTop.some(p => Math.abs(p.x - (acx + 4 * Math.SQRT1_2)) < 0.05 && Math.abs(p.y - (acy - 4 * Math.SQRT1_2)) < 0.05), 'середина дуги на месте: ' + JSON.stringify(flTop.slice(0, 6)));
+});
+
+t('стыки: скругление соседних рёбер — дуга только на общем углу; у выступа тоже', () => {
+  const s = boxState(100, 60, 12);
+  s.stock.faceOps = [
+    { type: 'fillet', faces: ['stock:edge:front', 'stock:edge:right'], radius: 3, mode: 'cut' }
+  ];
+  const g = M.geom(s);
+  const geo = FC.stockTopGeo(s, g, g);
+  const arcs = geo.verts.filter(v => v.cr > 0);
+  assert.strictEqual(arcs.length, 1, 'дуга только на общем углу: ' + JSON.stringify(geo.verts.map(v => v.cr)));
+  assert(Math.abs(arcs[0].x - g.x1) < 1e-6 && Math.abs(arcs[0].y - g.y0) < 1e-6);
+  const top = FC.geoLoops(geo, g.z1).loops.pop();
+  assert.strictEqual(top.length, 8, '4 угла + 4 лишних точки дуги: ' + top.length);
+  assert(!top.some(p => Math.abs(p.x - (g.x1 - 3)) < 1e-6 && Math.abs(p.y - (g.y0 + 3)) < 1e-6), 'общий угол не острый');
+  assert(top.some(p => Math.abs(p.x - g.x0) < 1e-6 && Math.abs(p.y - (g.y0 + 3)) < 1e-6), 'свободный угол остался острым: ' + JSON.stringify(top));
+  /* одно ребро без соседнего — углы не скругляются */
+  const s1 = boxState(100, 60, 12);
+  s1.stock.faceOps = [{ type: 'fillet', faces: ['stock:edge:front'], radius: 3, mode: 'cut' }];
+  const g1 = M.geom(s1);
+  const geo1 = FC.stockTopGeo(s1, g1, g1);
+  assert(geo1.verts.every(v => v.cr === 0), 'одиночное ребро без дуг на углах');
+  /* выступ: скругление верхней грани даёт дуги в плане */
+  const s2 = boxState(100, 60, 12);
+  s2.stock.elements = [{ kind: 'boss', shape: 'box', x: 0, y: 0, w: 30, h: 20, r: 0, depth: 6 }];
+  s2.stock.faceOps = [{ type: 'fillet', faces: ['el:0:top'], radius: 2, mode: 'cut' }];
+  const g2 = M.geom(s2);
+  const boss = FC.elementTopGeo(s2, g2, 0, s2.stock.elements[0]);
+  assert(boss && boss.verts.every(v => Math.abs(v.cr - 2) < 1e-6), 'у выступа углы скруглены: ' + JSON.stringify(boss && boss.verts.map(v => v.cr)));
+  assert(FC.geoLoops(boss, g2.z1).loops.pop().length >= 20, 'дуги на верхнем контуре выступа');
+});
+
+t('CAM: скругление по верхней грани — дуги G3 на углах, фаска — только прямые ходы', () => {
+  const sf = boxState(100, 60, 12);
+  sf.ops = [M.normalizeOp({ type: 'edge_finish', kind: 'fillet', faces: ['stock:top'], radius: 4, toolId: 'mill-10' })];
+  const built = FC.camPasses(sf, M.geom(sf), sf.ops[0]);
+  assert(built.passes && built.passes.length === 3);
+  built.passes.forEach(ps => {
+    assert(ps.path && ps.path.length, 'у скругления путь с дугами');
+    const arcs = ps.path.filter(it => it.type === 'arc');
+    assert.strictEqual(arcs.length, 4, 'четыре дуги на контуре');
+    assert(arcs.every(a => a.dir === 'G3' && a.r > 0), 'дуги CCW G3: ' + JSON.stringify(arcs));
+  });
+  assert(Math.abs(built.passes[2].path.find(it => it.type === 'arc').r - 4) < 1e-6, 'на верхнем уровне радиус 4');
+  const rf = C.generate(sf, 'fanuc-0i-mf');
+  assert.strictEqual(rf.ok, true, JSON.stringify(rf.errors));
+  assert.strictEqual((rf.code.match(/G3 /g) || []).length, 12, '12 дуг G3 в УП');
+  assert.strictEqual(rf.results[0].status, 'ok', JSON.stringify(rf.results[0].checkErrors));
+  const sc = boxState(100, 60, 12);
+  sc.ops = [M.normalizeOp({ type: 'edge_finish', kind: 'chamfer', faces: ['stock:top'], size: 4, angle: 45, toolId: 'mill-10' })];
+  const bc = FC.camPasses(sc, M.geom(sc), sc.ops[0]);
+  assert(bc.passes.every(ps => !ps.path), 'у фаски только прямые ходы');
+  const rc = C.generate(sc, 'fanuc-0i-mf');
+  assert.strictEqual(rc.ok, true, JSON.stringify(rc.errors));
+  assert(!/G[23] /.test(rc.code), 'в УП фаски нет дуг');
+  assert.strictEqual(rc.results[0].status, 'ok', JSON.stringify(rc.results[0].checkErrors));
+});
+
 console.log(ok + ' face tests passed');
