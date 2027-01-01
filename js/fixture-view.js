@@ -125,8 +125,19 @@
       { top: 'rgba(196,181,253,.55)', side: 'rgba(124,58,237,.45)', stroke: '#ddd6fe', line: 1.5, alpha: 0.85 }));
 
     /* заготовка: повёрнутая призма/цилиндр */
-    prismFaces(faces, stockBasePoints(g), g.z0, g.z1, (type === 'vise' || type === 'chuck') ? rotPt : null,
+    const stockXf = (type === 'vise' || type === 'chuck') ? rotPt : null;
+    prismFaces(faces, stockBasePoints(g), g.z0, g.z1, stockXf,
       { top: 'rgba(56,189,248,.80)', side: 'rgba(2,132,199,.68)', stroke: '#bae6fd', line: 1.8, alpha: 1 });
+
+    /* выступы заготовки — часть модели, цветом заготовки (как в 3D-виде) */
+    const elements = Array.isArray(state.stock.elements) ? state.stock.elements : [];
+    elements.forEach(el => {
+      if(!el || el.disabled || el.kind !== 'boss') return;
+      const per = M.elementFootprint(el, 24).map(p => ({ x: p.x, y: p.y }));
+      const depth = Math.max(0.1, Number(el.depth) || 0);
+      prismFaces(faces, per, g.z1, g.z1 + depth, stockXf,
+        { top: 'rgba(56,189,248,.80)', side: 'rgba(2,132,199,.68)', stroke: '#bae6fd', line: 1.5, alpha: 1 });
+    });
 
     /* камера как в основном 3D-виде */
     const az = view.az * Math.PI / 180;
