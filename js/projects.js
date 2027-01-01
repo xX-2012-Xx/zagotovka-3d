@@ -11,6 +11,20 @@
     machining: ['Шаг 4 · Обработка', 'Назначьте инструменты и добавьте операции. Справа — заготовка, траектории и вид сверху.'],
     program: ['Шаг 5 · Программа', 'Проверьте лимиты станка и оснастку, сгенерируйте УП Fanuc, прогоните траекторию и скачайте .nc.']
   };
+  /* Три отдельных окна: Заготовка / Зажимы / Установы.
+     Внутри «Установов» собраны координаты и нули, инструменты, обработка и программа. */
+  const WINDOW_OF = { stock: 'stock', fixture: 'fixture', coords: 'setups', machining: 'setups', program: 'setups' };
+  const WINDOW_CARDS = {
+    stock: ['stock'],
+    fixture: ['fixture'],
+    setups: ['coords', 'machining', 'program']
+  };
+  const WINDOW_INFO = {
+    stock: ['Заготовка', 'Форма, размеры, скругления и фаски, эскиз, готовые отверстия, выступы/вырезы и боковые грани заготовки.'],
+    fixture: ['Зажимы', 'Тиски, патрон или прижимы: размеры и положение, поворот заготовки, подкладки и зоны столкновений.'],
+    setups: ['Установы', 'Выбор установа: координаты и нули, инструменты, обработка (операции) и программа (CAM и УП) внизу окна.']
+  };
+  function windowOf(step){ return WINDOW_OF[step] || 'stock'; }
   const $ = id => document.getElementById(id);
   const clone = o => JSON.parse(JSON.stringify(o));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
@@ -102,27 +116,34 @@
       if(el.name) el.name.value = p ? p.name : '';
     }
     function applyStep(){
+      const win = windowOf(activeStep);
       document.querySelectorAll('#projectSteps button').forEach(b => {
         const on = b.dataset.step === activeStep;
         b.classList.toggle('active', on);
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
+      const visibleCards = WINDOW_CARDS[win] || WINDOW_CARDS.stock;
       document.querySelectorAll('.app-shell .card[data-step]').forEach(card => {
-        card.classList.toggle('step-off', card.dataset.step !== activeStep);
+        card.classList.toggle('step-off', !visibleCards.includes(card.dataset.step));
       });
       const hint = $('startHint');
-      if(hint) hint.classList.toggle('step-off', activeStep !== 'stock');
+      if(hint) hint.classList.toggle('step-off', win !== 'stock');
       const idx = STEPS.indexOf(activeStep);
       const info = STEP_INFO[activeStep] || STEP_INFO.stock;
       if(el.stepIntro) el.stepIntro.innerHTML = '<b>' + info[0] + '</b><span>' + info[1] + '</span>';
       if(el.stepBack) el.stepBack.disabled = idx <= 0;
       if(el.stepNext) el.stepNext.disabled = idx >= STEPS.length - 1;
       if(el.stepCount) el.stepCount.textContent = 'Шаг ' + (idx + 1) + ' из ' + STEPS.length;
+      const wi = WINDOW_INFO[win] || WINDOW_INFO.stock;
+      const wt = $('windowTitle'), wn = $('windowNote');
+      if(wt) wt.textContent = wi[0];
+      if(wn) wn.textContent = wi[1];
       const vh = document.querySelector('#view3d .vhint');
-      if(vh) vh.textContent = activeStep === 'fixture'
+      if(vh) vh.textContent = win === 'fixture'
         ? 'ЛКМ — вращать вид диметрии · колесо — масштаб · X/Y/Z — поворот заготовки в тисках'
         : 'ЛКМ или касание — вращать · колесо — масштаб · двойной клик по грани — меню, по пустому — сброс';
       document.body.dataset.step = activeStep;
+      document.body.dataset.window = win;
     }
     function setStep(step){
       activeStep = STEPS.includes(step) ? step : 'stock';
@@ -320,7 +341,7 @@
     function getName(){ const p = current(); return p ? p.name : ''; }
     return {
       bind, boot, sync, setStep, payload, importObject, rename, getName,
-      showStart, renderList, hasContent, getStep: () => activeStep
+      showStart, renderList, hasContent, getStep: () => activeStep, getWindow: () => windowOf(activeStep)
     };
   }
 

@@ -372,11 +372,6 @@ canvas{display:block;width:100%;height:100%}
 .po-badge{font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(253,230,138,.16);color:#fde68a;border:1px solid rgba(253,230,138,.4)}
 .po-setup-actions{display:flex;flex-wrap:wrap;gap:6px}
 .po-notice{margin-top:8px;padding:8px 10px;border-radius:10px;border:1px solid rgba(253,230,138,.35);background:rgba(120,53,15,.25);color:#fde68a;font-size:11.5px;line-height:1.45}
-.po-program-msg{margin-top:10px;white-space:pre-wrap;line-height:1.45;font-size:11.5px;color:#bbf7d0;background:rgba(6,78,59,.22);border:1px solid rgba(74,222,128,.25);border-radius:10px;padding:8px 10px}
-.po-program-msg.bad{color:#fecaca;background:rgba(127,29,29,.25);border-color:rgba(248,113,113,.35)}
-.po-details{margin-top:10px;border:1px solid rgba(139,120,246,.22);border-radius:10px;padding:8px 10px;background:rgba(4,7,20,.4)}
-.po-details summary{cursor:pointer;font-size:12px;color:#c4b5fd}
-.po-details pre{margin:8px 0 0;max-height:260px;overflow:auto}
 @media (max-width:760px){.po-crumb{margin-left:0;width:100%}.po-view-wrap{height:210px}}
 #c3d{cursor:grab;touch-action:none}
 #ctop{touch-action:pan-y}
@@ -746,9 +741,9 @@ canvas{display:block;width:100%;height:100%}
 }
 
 /* ---------- проекты, шаги проекта, зажим (тиски) ---------- */
-.project-start{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-start;justify-content:center;padding:48px 16px 32px;overflow:auto;background:radial-gradient(ellipse at 50% 25%,rgba(49,46,129,.55),rgba(5,7,20,.96) 62%,rgba(3,4,12,.99) 100%)}
+.project-start{position:relative;z-index:1;flex:1 1 auto;min-height:0;width:100%;overflow-y:auto;box-sizing:border-box;display:flex;align-items:flex-start;justify-content:center;padding:26px 16px 44px}
 .project-start.hidden{display:none}
-.project-start-card{width:min(100%,760px);border:1px solid rgba(167,139,250,.35);border-radius:20px;padding:22px 24px 22px;background:rgba(7,10,26,.82);box-shadow:0 24px 70px rgba(0,0,0,.55)}
+.project-start-card{width:min(100%,980px);border:1px solid rgba(167,139,250,.35);border-radius:20px;padding:22px 24px 22px;background:rgba(7,10,26,.82);box-shadow:0 18px 54px rgba(0,0,0,.42)}
 .project-start-card h1{margin:6px 0 6px;font-size:clamp(26px,4vw,36px);font-weight:800;letter-spacing:-.03em;color:#f8faff}
 .project-start-actions{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 16px}
 .project-start-actions .btn{padding:9px 16px;border-radius:11px;font-weight:700;font-size:13px;border:1px solid rgba(167,139,250,.45);background:rgba(124,58,237,.24);color:#f8faff;cursor:pointer}
@@ -764,6 +759,12 @@ canvas{display:block;width:100%;height:100%}
 .project-empty{font-size:12px;color:var(--dim);padding:8px 2px}
 .project-bar{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .project-bar .mini{flex:0 0 auto}
+.window-head{padding:10px 12px;margin-bottom:10px;border:1px solid rgba(167,139,250,.32);border-radius:12px;background:linear-gradient(135deg,rgba(49,46,129,.38),rgba(7,10,26,.5))}
+.window-kicker{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#a5b4dc}
+.window-head h2{margin:2px 0 3px;font-size:17px;color:#fde68a}
+.window-note{margin:0;font-size:11px;line-height:1.4;color:#a5b4dc}
+body:not([data-window="setups"]) #setupBar,
+body:not([data-window="setups"]) #setupNotice{display:none!important}
 .project-name{flex:1 1 auto;min-width:0;font-size:12px;font-weight:700;color:#fde68a;background:rgba(5,8,22,.5);border:1px solid var(--line-2);border-radius:8px;padding:5px 8px}
 .project-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-bottom:10px}
 .project-steps button{padding:6px 2px;border-radius:8px;border:1px solid var(--line-2);background:rgba(7,10,26,.55);color:#a5b4dc;font-size:9px;font-weight:700;line-height:1.2;cursor:pointer;white-space:normal}

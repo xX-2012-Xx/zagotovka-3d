@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20261231q">
+<link rel="stylesheet" href="css/site.css?v=20261231r">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -122,25 +122,13 @@
   </section>
 
   <section class="po-section" id="poMachiningSection">
-    <div class="po-sec-head"><h2>Обработка</h2><span class="tool-meta" id="poSetupsMeta"></span></div>
+    <div class="po-sec-head"><h2>Установы</h2><span class="tool-meta" id="poSetupsMeta"></span></div>
     <div id="poSetups" class="po-setups"></div>
-    <div class="po-actions"><button class="mini primary" type="button" id="poAddSetup" title="Создать установ">Создать установ</button></div>
-    <div class="po-notice hidden" id="poNotice" role="status"></div>
-  </section>
-
-  <section class="po-section" id="poProgramSection">
-    <div class="po-sec-head"><h2>Программа</h2><span class="tool-meta">Fanuc 0i-MF Plus</span></div>
-    <div class="grid2">
-      <div class="fld"><label>№ программы (O, первые строки файла)</label><input id="poProgNo" type="number" min="1" max="9999" step="1" value="1" aria-label="Номер программы O"></div>
-      <div class="fld"><label>Название программы (в первых строках файла)</label><input id="poProgName" type="text" maxlength="40" value="ZAGOTOVKA 3D" aria-label="Название программы"></div>
-    </div>
-    <div class="tune-hint">Станок читает имя программы из первых строк файла: <code>%</code> → <code>O0001 (НАЗВАНИЕ)</code>. Имя файла на диске на это не влияет.</div>
     <div class="po-actions">
-      <button class="mini primary" type="button" id="poCreateProgram">Создать программу</button>
-      <button class="mini" type="button" id="poDownload" disabled title="Сначала создайте программу">Скачать рабочий файл .nc</button>
+      <button class="mini primary" type="button" id="poAddSetup" title="Создать установ">Создать установ</button>
+      <button class="mini" type="button" id="poOpenSetups" title="Открыть окно установов" disabled>Открыть установы →</button>
     </div>
-    <div class="po-program-msg note hidden" id="poProgMsg" role="status" aria-live="polite"></div>
-    <details class="po-details hidden" id="poProgDetails"><summary>G-код программы</summary><pre id="poProgPreview" class="gcode-preview"></pre></details>
+    <div class="po-notice hidden" id="poNotice" role="status"></div>
   </section>
 </section>
 
@@ -151,20 +139,25 @@
       <button class="mini" type="button" id="toProjectOverview" title="Вернуться в окно проекта">← Проект</button>
       <input id="projectName" class="project-name" type="text" maxlength="60" value="Проект" aria-label="Название проекта">
     </div>
+    <div class="window-head" id="windowHead">
+      <div class="window-kicker" id="windowKicker">Окно проекта</div>
+      <h2 id="windowTitle">Заготовка</h2>
+      <p class="window-note note" id="windowNote"></p>
+    </div>
     <div class="setup-bar hidden" id="setupBar" aria-label="Установы проекта">
       <span class="setup-title">Установы</span>
       <div class="setup-tabs" id="setupTabs" role="tablist"></div>
       <button class="mini" id="addSetup" type="button" title="Новый установ">+ Установ 2</button>
     </div>
     <div class="setup-notice hidden" id="setupNotice" role="status"></div>
-    <nav class="project-steps" id="projectSteps" aria-label="Шаги проекта">
+    <nav class="project-steps hidden" id="projectSteps" aria-label="Окна проекта (служебная навигация)">
       <button type="button" data-step="stock">1 Заготовка</button>
       <button type="button" data-step="fixture">2 Зажим</button>
       <button type="button" data-step="coords">3 Координаты</button>
       <button type="button" data-step="machining">4 Обработка</button>
       <button type="button" data-step="program">5 Программа</button>
     </nav>
-    <div class="step-intro" id="stepIntro"></div>
+    <div class="step-intro hidden" id="stepIntro"></div>
 
     <section class="card start-hint" id="startHint">
       <h2>С чего начать</h2>
@@ -174,7 +167,7 @@
 
     <section class="card acc open" id="cardStock" data-step="stock">
       <button class="acc-head" type="button" aria-expanded="true" aria-controls="stockBody">
-        <span class="acc-title"><span class="step-no">1</span>Заготовка</span>
+        <span class="acc-title">Заготовка</span>
         <span class="acc-sum" id="stockSum">не создана</span>
         <span class="acc-chev" aria-hidden="true">▾</span>
       </button>
@@ -363,7 +356,7 @@
     </section>
 
     <section class="card hidden" id="cardFixture" data-step="fixture">
-      <h2><span class="step-no">2</span>Зажим заготовки</h2>
+      <h2>Зажимы</h2>
       <div class="fixture-types" role="group" aria-label="Способ зажима заготовки">
         <button class="mini" type="button" data-fixture="vise">Тиски</button>
         <button class="mini" type="button" data-fixture="chuck" title="3-кулачковый патрон на столе">Патрон</button>
@@ -430,7 +423,7 @@
     </section>
 
     <section class="card hidden" id="cardCoords" data-step="coords">
-      <h2><span class="step-no">3</span>Система координат и ноль</h2>
+      <h2>Координаты и нули</h2>
       <div class="fields-row" style="margin-top:9px">
         <div class="fld">
           <label>Система координат</label>
@@ -457,7 +450,7 @@
 
     <section class="card acc open hidden" id="cardTools" data-step="machining">
       <button class="acc-head" type="button" aria-expanded="true" aria-controls="toolsBody">
-        <span class="acc-title"><span class="step-no">4</span>Инструменты</span>
+        <span class="acc-title">Инструменты</span>
         <span class="acc-sum" id="toolsSum">—</span>
         <span class="acc-chev" aria-hidden="true">▾</span>
       </button>
@@ -472,7 +465,7 @@
 
     <section class="card acc open hidden" id="cardOps" data-step="machining">
       <button class="acc-head" type="button" aria-expanded="true" aria-controls="opsBody">
-        <span class="acc-title"><span class="step-no">4</span>Обработка</span>
+        <span class="acc-title">Обработка</span>
         <span class="acc-sum" id="opsSum">операций: 0</span>
         <span class="acc-chev" aria-hidden="true">▾</span>
       </button>
@@ -502,7 +495,7 @@
 
     <section class="card acc open hidden" id="cardCam" data-step="program">
       <button class="acc-head" type="button" aria-expanded="true" aria-controls="camBody">
-        <span class="acc-title"><span class="step-no">5</span>CAM и УП</span>
+        <span class="acc-title">Программа</span>
         <span class="acc-sum" id="camSum">Fanuc 0i-MF Plus</span>
         <span class="acc-chev" aria-hidden="true">▾</span>
       </button>
@@ -511,6 +504,7 @@
           <div class="fld"><label>№ программы (O)</label><input id="progNo" type="number" min="1" max="9999" step="1" value="1" aria-label="Номер программы O"></div>
           <div class="fld"><label>Название УП (в шапке)</label><input id="progName" type="text" maxlength="40" value="ZAGOTOVKA 3D" aria-label="Название программы в шапке УП"></div>
         </div>
+        <div class="tune-hint">Станок читает имя программы из первых строк файла: <code>%</code> → <code>O0001 (НАЗВАНИЕ)</code>. Имя файла на диске на это не влияет.</div>
         <div class="fields-row">
           <div class="fld"><label>Материал заготовки</label><select id="material" aria-label="Материал заготовки"></select></div>
           <div class="fld"><label>Постпроцессор</label><select id="post" aria-label="Постпроцессор"></select></div>
@@ -533,8 +527,8 @@
           <div class="tune-hint">M29 S… — жёсткое нарезание резьбы: стойка сама синхронизирует шпиндель и подачу по шагу резьбы; нужны опция на станке и жёсткий патрон. По умолчанию выключено: в комплекте VMC1160 компенсационный патрон BT40-M3-M14, метчик «плавает» по оси сам, и пост-спека с валидатором задают G84 без M29. Включайте только для станка с жёстким нарезанием — с компенсационным патроном возможен срыв резьбы.</div>
         </details>
         <div class="cam-actions">
-          <button class="mini primary" id="camGenerate" type="button">Сгенерировать УП</button>
-          <button class="mini" id="camDownload" type="button" disabled>Скачать .nc</button>
+          <button class="mini primary" id="camGenerate" type="button">Создать программу</button>
+          <button class="mini" id="camDownload" type="button" disabled title="Сначала создайте программу">Скачать рабочий файл .nc</button>
         </div>
         <div id="camMsg" class="warnbox hidden" role="status" aria-live="polite"></div>
         <div id="camStats" class="cam-stats hidden" aria-live="polite"></div>
@@ -584,7 +578,7 @@
       <div class="note">STEP — объёмная модель: заготовка, готовые отверстия и операции (пересекающиеся элементы пропускаются; для тел вращения — только заготовка). Открывается в КОМПАС-3D и других КАД/КАМ (Файл → Открыть).</div>
     </section>
 
-    <div class="step-footer" id="stepFooter">
+    <div class="step-footer hidden" id="stepFooter">
       <button class="mini" type="button" id="stepBack">← Назад</button>
       <span class="step-count" id="stepCount">Шаг 1 из 5</span>
       <button class="mini primary" type="button" id="stepNext">Далее →</button>
@@ -620,26 +614,26 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20261231q"></script>
-<script src="js/tools.js?v=20261231q"></script>
-<script src="js/model.js?v=20261231q"></script>
-<script src="js/fixture.js?v=20261231q"></script>
-<script src="js/fixture-draw.js?v=20261231q"></script>
-<script src="js/fixture-view.js?v=20261231q"></script>
-<script src="js/fixture-ui.js?v=20261231q"></script>
-<script src="js/fixture-config.js?v=20261231q"></script>
-<script src="js/setup-view.js?v=20261231q"></script>
-<script src="js/views.js?v=20261231q"></script>
-<script src="js/face-path.js?v=20261231q"></script>
-<script src="js/cam.js?v=20261231q"></script>
-<script src="js/tool-library.js?v=20261231q"></script>
-<script src="js/replay.js?v=20261231q"></script>
-<script src="js/exporters.js?v=20261231q"></script>
-<script src="js/projects.js?v=20261231q"></script>
-<script src="js/sketch-dims.js?v=20261231q"></script>
-<script src="js/side-features.js?v=20261231q"></script>
-<script src="js/setups.js?v=20261231q"></script>
-<script src="js/project-view.js?v=20261231q"></script>
-<script src="js/app.js?v=20261231q"></script>
+<script src="js/bg.js?v=20261231r"></script>
+<script src="js/tools.js?v=20261231r"></script>
+<script src="js/model.js?v=20261231r"></script>
+<script src="js/fixture.js?v=20261231r"></script>
+<script src="js/fixture-draw.js?v=20261231r"></script>
+<script src="js/fixture-view.js?v=20261231r"></script>
+<script src="js/fixture-ui.js?v=20261231r"></script>
+<script src="js/fixture-config.js?v=20261231r"></script>
+<script src="js/setup-view.js?v=20261231r"></script>
+<script src="js/views.js?v=20261231r"></script>
+<script src="js/face-path.js?v=20261231r"></script>
+<script src="js/cam.js?v=20261231r"></script>
+<script src="js/tool-library.js?v=20261231r"></script>
+<script src="js/replay.js?v=20261231r"></script>
+<script src="js/exporters.js?v=20261231r"></script>
+<script src="js/projects.js?v=20261231r"></script>
+<script src="js/sketch-dims.js?v=20261231r"></script>
+<script src="js/side-features.js?v=20261231r"></script>
+<script src="js/setups.js?v=20261231r"></script>
+<script src="js/project-view.js?v=20261231r"></script>
+<script src="js/app.js?v=20261231r"></script>
 </body>
 </html>

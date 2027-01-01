@@ -1217,7 +1217,7 @@
     }
   }
   function drawMain3D(rm){
-    if(projects.getStep() === 'fixture' && window.ZagFixtureView) return window.ZagFixtureView.draw3D(els.c3d, state, view);
+    if(projects.getWindow() === 'fixture' && window.ZagFixtureView) return window.ZagFixtureView.draw3D(els.c3d, state, view);
     return V.draw3D(els.c3d, state, view, validation, replayCtl.camView(), rm);
   }
   function drawAll(){
@@ -1411,7 +1411,7 @@
       if(hover.kind === 'el' && hover.index >= (state.stock.elements || []).length) hover = null;
     }
     els.tip.style.display = 'none';
-    if(projects.getStep() === 'machining' && state.ops.length){
+    if(projects.getWindow() === 'setups' && state.ops.length){
       computeCamPreview();
       updateOpStatuses();
     }
@@ -3016,8 +3016,9 @@
     const blob = new Blob([camResult.code], { type: 'text/plain;charset=utf-8' });
     const a = document.createElement('a');
     const url = URL.createObjectURL(blob);
+    const no = String(Math.max(1, Math.min(9999, Math.round(Number(state.programNo) || 1)))).padStart(4, '0');
     a.href = url;
-    a.download = 'program.nc';
+    a.download = 'O' + no + '.nc';
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -3038,10 +3039,9 @@
   const toOverview = document.getElementById('toProjectOverview');
   if(toOverview) toOverview.addEventListener('click', () => { saveLocal(); showProjectOverview(); });
   window.ZagSideFeatures.bind({ refresh: () => refresh() });
-  function reloadSetups(added){
+  function reloadSetups(){
     closeFaceMenu();
     hover = null;
-    if(added) projects.setStep('fixture');
     syncUI();
     renderStockHoles();
     renderStockElements();

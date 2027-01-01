@@ -1,9 +1,8 @@
-/* Окно проекта: витрина заготовки, зажимов, установов и создание/скачивание программы. */
+/* Окно проекта: витрины заготовки и зажимов, список установов и переходы в окна. */
 (() => {
   'use strict';
   const M = window.ZagModel;
   const Z = window.ZagSetups;
-  const C = window.ZagCam;
   const V = window.ZagViews;
   const $ = id => document.getElementById(id);
   const clone = o => JSON.parse(JSON.stringify(o));
@@ -12,8 +11,6 @@
   let hooks = null;
   const stockView = { az: -55, el: 28, zoom: 1 };
   const fixtureView = { az: -55, el: 28, zoom: 1 };
-  let progResult = null;
-  let progSig = '';
 
   function state(){
     return hooks && hooks.getState ? hooks.getState() : null;
@@ -104,8 +101,8 @@
       <div class="po-setup-main"><b>Установ ${i + 1}</b>${i === active ? '<span class="po-badge">активный</span>' : ''}
         <span class="tool-meta">${esc(wcs)} · ноль: ${esc(originText(snap))} · операций: ${ops}</span></div>
       <div class="po-setup-actions">
-        <button type="button" class="mini" data-po-setup-coords="${i}">Координаты и нули</button>
-        <button type="button" class="mini primary" data-po-setup-machining="${i}">Обработка</button>
+        <button type="button" class="mini" data-po-setup-coords="${i}" title="Открыть окно установов на координатах и нулях">Координаты и нули</button>
+        <button type="button" class="mini primary" data-po-setup-machining="${i}" title="Открыть окно установов на обработке">Обработка</button>
       </div>
     </div>`;
   }
@@ -115,39 +112,6 @@
     if(!el) return;
     if(text){ el.textContent = text; el.classList.remove('hidden'); }
     else { el.textContent = ''; el.classList.add('hidden'); }
-  }
-  function programSignature(s){
-    return JSON.stringify(s);
-  }
-  function setProgMessage(text, bad){
-    const el = $('poProgMsg');
-    if(!el) return;
-    if(text){
-      el.textContent = text;
-      el.classList.remove('hidden');
-      el.classList.toggle('bad', !!bad);
-    } else {
-      el.textContent = '';
-      el.classList.add('hidden');
-    }
-  }
-  function updateProgramUI(s){
-    const dl = $('poDownload');
-    const prev = $('poProgPreview');
-    const det = $('poProgDetails');
-    const count = s ? Z.count(s) : 0;
-    if(progResult && progSig === programSignature(s)){
-      if(dl) dl.disabled = !progResult.ok;
-      if(prev) prev.textContent = progResult.code || '';
-      if(det) det.classList.toggle('hidden', !progResult.code);
-      setProgMessage(progResult.message || '', !progResult.ok);
-      return;
-    }
-    progResult = null;
-    if(dl) dl.disabled = true;
-    if(prev) prev.textContent = '';
-    if(det) det.classList.add('hidden');
-    setProgMessage(count ? 'Программа ещё не создана.' : 'Сначала создайте установ.', false);
   }
 
   function render(){
@@ -205,66 +169,12 @@
       addBtn.title = !hasStock(s) ? 'Сначала задайте заготовку' :
         (setups.length ? 'Новый установ: обработка текущего станет реальными поверхностями заготовки' : 'Создать первый установ');
     }
-
-    const pno = $('poProgNo'), pnameInput = $('poProgName');
-    if(pno && document.activeElement !== pno) pno.value = String(s.programNo != null ? s.programNo : 1);
-    if(pnameInput && document.activeElement !== pnameInput) pnameInput.value = s.programName != null ? s.programName : 'ZAGOTOVKA 3D';
-    updateProgramUI(s);
-  }
-
-  function createProgram(){
-    const s = state();
-    if(!s) return;
-    const count = Z.count(s);
-    if(!count){ setProgMessage('Сначала создайте установ в разделе «Обработка».', true); return; }
-    if(Z.sync) Z.sync(s);
-    const postId = s.post || 'fanuc-0i-mf';
-    let res = null;
-    try{
-      res = count >= 2 ? Z.generateProgram(s, postId) : null;
-      if(!res) res = C.generate(s, postId);
-    }catch(err){
-      res = { ok: false, errors: [String(err && err.message || err)], warnings: [], code: '', stats: {} };
+    const openBtn = $('poOpenSetups');
+    if(openBtn){
+      const canOpen = hasStock(s) && setups.length > 0;
+      openBtn.disabled = !canOpen;
+      openBtn.title = canOpen ? 'Открыть окно «Установы»' : 'Сначала создайте заготовку и установ';
     }
-    if(!res){ setProgMessage('Не удалось создать программу.', true); return; }
-    const errs = res.errors || [], warns = res.warnings || [];
-    const stats = res.stats || {};
-    let msg = res.ok
-      ? `✓ Программа создана. Операций: ${stats.ops || 0}, инструментов: ${stats.tools || 0}.`
-      : '✖ Программа с ошибками — исправьте замечания и создайте заново.';
-    if(res.code){
-      const lines = res.code.split('\n');
-      const oLine = lines.find(l => /^O\d{4}/.test(l)) || lines[1] || '';
-      if(oLine) msg += `\nСтанок прочитает шапку файла: ${oLine}`;
-    }
-    if(errs.length) msg += '\n' + errs.map(e => '✖ ' + e).join('\n');
-    if(warns.length) msg += '\n' + warns.map(w => '⚠ ' + w).join('\n');
-    progResult = { ok: !!res.ok, code: res.code || '', message: msg, stats };
-    progSig = programSignature(s);
-    save();
-    renderProgramResult();
-  }
-  function renderProgramResult(){
-    if(!progResult) return;
-    const dl = $('poDownload'), prev = $('poProgPreview'), det = $('poProgDetails');
-    if(dl) dl.disabled = !progResult.ok;
-    if(prev) prev.textContent = progResult.code;
-    if(det) det.classList.toggle('hidden', !progResult.code);
-    setProgMessage(progResult.message, !progResult.ok);
-  }
-  function downloadProgram(){
-    const s = state();
-    if(!progResult || !progResult.ok || !s) return;
-    const no = String(Math.max(1, Math.min(9999, Math.round(Number(s.programNo) || 1)))).padStart(4, '0');
-    const blob = new Blob([progResult.code], { type: 'text/plain;charset=utf-8' });
-    const a = document.createElement('a');
-    const url = URL.createObjectURL(blob);
-    a.href = url;
-    a.download = `O${no}.nc`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function onAddSetup(){
@@ -273,7 +183,7 @@
     if(Z.count(s) === 0){
       if(Z.createFirst(s)){
         save();
-        setNotice('Установ 1 создан. Задайте рабочие координаты и нули, затем обработку.');
+        setNotice('Установ 1 создан. Откройте его и задайте координаты, нули и обработку.');
         render();
       }
       return;
@@ -282,7 +192,7 @@
     save();
     const n = Z.count(s);
     const notes = res && res.notes && res.notes.length ? ' ' + res.notes.join(' ') : '';
-    setNotice(`Создан установ ${n}. Обработка предыдущего устава стала реальными поверхностями заготовки.${notes}`);
+    setNotice(`Создан установ ${n}. Обработка предыдущего установа стала реальными поверхностями заготовки.${notes}`);
     render();
   }
 
@@ -317,6 +227,12 @@
     if(fxEdit) fxEdit.addEventListener('click', () => { if(hooks.openEditor) hooks.openEditor('fixture'); });
     const addBtn = $('poAddSetup');
     if(addBtn) addBtn.addEventListener('click', onAddSetup);
+    const openBtn = $('poOpenSetups');
+    if(openBtn) openBtn.addEventListener('click', () => {
+      const s = state();
+      if(!s || !hasStock(s) || Z.count(s) === 0) return;
+      if(hooks.openEditor) hooks.openEditor('machining');
+    });
     const setupsEl = $('poSetups');
     if(setupsEl) setupsEl.addEventListener('click', e => {
       const coords = e.target.closest('[data-po-setup-coords]');
@@ -325,30 +241,6 @@
       const i = +(coords ? coords.dataset.poSetupCoords : mach.dataset.poSetupMachining);
       if(hooks.openSetup) hooks.openSetup(i, coords ? 'coords' : 'machining');
     });
-    const pno = $('poProgNo');
-    if(pno) pno.addEventListener('input', () => {
-      const s = state();
-      if(!s) return;
-      const v = parseInt(pno.value, 10);
-      if(!(v >= 1 && v <= 9999)) return;
-      s.programNo = v;
-      save();
-      progResult = null;
-      updateProgramUI(s);
-    });
-    const pname = $('poProgName');
-    if(pname) pname.addEventListener('input', () => {
-      const s = state();
-      if(!s) return;
-      s.programName = pname.value.slice(0, 40);
-      save();
-      progResult = null;
-      updateProgramUI(s);
-    });
-    const createBtn = $('poCreateProgram');
-    if(createBtn) createBtn.addEventListener('click', createProgram);
-    const dl = $('poDownload');
-    if(dl) dl.addEventListener('click', downloadProgram);
     bindPreview('poStockCanvas', stockView, s => drawStockPreview(s));
     bindPreview('poFixtureCanvas', fixtureView, s => drawFixturePreview(s));
     window.addEventListener('resize', () => {
@@ -357,5 +249,5 @@
     });
   }
 
-  window.ZagProjectView = { bind, render, refresh: render, createProgram };
+  window.ZagProjectView = { bind, render, refresh: render };
 })();

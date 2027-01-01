@@ -812,7 +812,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       try { document.getElementById('camDownload').click(); } finally { HTMLAnchorElement.prototype.click = origClick; }
       return name;
     })()`);
-    assert.strictEqual(dl, 'program.nc');
+    assert.strictEqual(dl, 'O0001.nc');
     await setVal('material', 'steel3', 'change');
   });
 
@@ -2461,7 +2461,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(st.stock.holes[0].x, 0);
     assert.strictEqual(st.stock.holes[0].y, 0);
     await click('#preset'); await sleep(120);
-    /* + Установ 2: обработка устава 1 становится реальными поверхностями заготовки */
+    /* + Установ 2: обработка установа 1 становится реальными поверхностями заготовки */
     await click('#addSetup'); await sleep(200);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
     assert.strictEqual(st.setups.length, 2);
@@ -2470,7 +2470,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(st.stock.holes.length, 5);
     assert.strictEqual(st.stock.elements.length, 1);
     assert.strictEqual(await evaluate('document.querySelectorAll("#setupTabs .setup-tab").length'), 2);
-    assert((await text('#stepIntro')).includes('Шаг 2'), await text('#stepIntro'));
+    assert.strictEqual(await evaluate('document.body.dataset.window'), 'setups', 'после добавления установа окно не меняется');
+    assert((await text('#windowTitle')).includes('Установы'));
     /* переключение установов туда-обратно */
     await click('#setupTabs [data-setup="0"]'); await sleep(150);
     st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
@@ -2544,6 +2545,54 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
+  await test('окна: проекты — отдельный экран, заготовка / зажимы / установы разделены', async () => {
+    await click('#toProjects'); await sleep(120);
+    assert.strictEqual(await hidden('#projectStart'), false, 'экран проектов виден');
+    assert.strictEqual(await hidden('#appShell'), true);
+    assert.strictEqual(await hidden('#projectOverview'), true);
+    assert.notStrictEqual(await evaluate('getComputedStyle(document.getElementById("projectStart")).position'), 'fixed', 'экран проектов не всплывающая рамка');
+    await click('#newProject'); await sleep(220);
+    assert.strictEqual(await hidden('#projectOverview'), false);
+    /* окно «Заготовка»: только параметры заготовки */
+    await click('#poStockEmpty [data-po="stock-edit"]'); await sleep(180);
+    assert.strictEqual(await evaluate('document.body.dataset.window'), 'stock');
+    assert((await text('#windowTitle')).includes('Заготовка'));
+    assert((await text('#windowNote')).toLowerCase().includes('заготовк'));
+    assert.strictEqual(await evaluate('document.getElementById("cardStock").classList.contains("step-off")'), false);
+    assert.strictEqual(await evaluate('document.getElementById("cardFixture").classList.contains("step-off")'), true);
+    assert.strictEqual(await evaluate('document.getElementById("cardCoords").classList.contains("step-off")'), true);
+    assert.strictEqual(await evaluate('document.getElementById("cardOps").classList.contains("step-off")'), true);
+    await click('.shape-tiles .tile[data-shape="box"]'); await sleep(140);
+    await click('#toProjectOverview'); await sleep(160);
+    /* окно «Зажимы»: только зажимы */
+    await click('#poFixtureEmptyBtn'); await sleep(180);
+    assert.strictEqual(await evaluate('document.body.dataset.window'), 'fixture');
+    assert((await text('#windowTitle')).includes('Зажимы'));
+    assert.strictEqual(await evaluate('document.getElementById("cardFixture").classList.contains("step-off")'), false);
+    assert.strictEqual(await evaluate('document.getElementById("cardStock").classList.contains("step-off")'), true);
+    assert.strictEqual(await evaluate('document.getElementById("cardOps").classList.contains("step-off")'), true);
+    await click('#cardFixture [data-fixture="vise"]'); await sleep(120);
+    await click('#toProjectOverview'); await sleep(160);
+    /* окно «Установы»: координаты, обработка и программа вместе, без заготовки/зажимов */
+    await click('#poAddSetup'); await sleep(180);
+    assert.strictEqual(await evaluate('document.getElementById("poOpenSetups").disabled'), false);
+    await click('#poOpenSetups'); await sleep(200);
+    assert.strictEqual(await evaluate('document.body.dataset.window'), 'setups');
+    assert((await text('#windowTitle')).includes('Установы'));
+    assert.strictEqual(await hidden('#setupBar'), false, 'панель установов в окне установов');
+    assert.strictEqual(await evaluate('document.getElementById("cardCoords").classList.contains("step-off")'), false);
+    assert.strictEqual(await evaluate('document.getElementById("cardTools").classList.contains("step-off")'), false);
+    assert.strictEqual(await evaluate('document.getElementById("cardOps").classList.contains("step-off")'), false);
+    assert.strictEqual(await evaluate('document.getElementById("cardCam").classList.contains("step-off")'), false);
+    assert.strictEqual(await evaluate('document.getElementById("cardSummary").classList.contains("step-off")'), false);
+    assert.strictEqual(await evaluate('document.getElementById("cardStock").classList.contains("step-off")'), true);
+    assert.strictEqual(await evaluate('document.getElementById("cardFixture").classList.contains("step-off")'), true);
+    assert((await text('#cardCam')).includes('Создать программу'));
+    assert((await text('#cardCam')).includes('из первых строк файла'));
+    await click('#toProjectOverview'); await sleep(160);
+    assert.strictEqual(await hidden('#projectOverview'), false);
+  });
+
   await test('окно проекта: заготовка, зажимы, установы и создание программы', async () => {
     await click('#toProjects'); await sleep(100);
     await click('#newProject'); await sleep(220);
@@ -2559,19 +2608,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert((await text('#poSetups')).includes('Установов пока нет'));
     assert.strictEqual(await evaluate('document.getElementById("poAddSetup").disabled'), true);
     assert.strictEqual(await evaluate('document.getElementById("poAddSetup").textContent'), 'Создать установ');
-    /* задать заготовку → редактор → назад в проект */
+    /* задать заготовку → окно «Заготовка» → назад в проект */
     await click('#poStockEmpty [data-po="stock-edit"]'); await sleep(160);
     assert.strictEqual(await hidden('#appShell'), false);
     assert.strictEqual(await hidden('#projectOverview'), true);
+    assert.strictEqual(await evaluate('document.body.dataset.window'), 'stock');
     await click('.shape-tiles .tile[data-shape="box"]'); await sleep(140);
     await click('#toProjectOverview'); await sleep(160);
     assert.strictEqual(await hidden('#projectOverview'), false);
     assert.strictEqual(await hidden('#poStockPresent'), false);
     assert((await text('#poStockName')).includes('Брусок'), await text('#poStockName'));
     assert((await canvasInk('poStockCanvas')) > 0, '3D-модель заготовки должна рисоваться');
-    /* задать зажимы */
+    /* задать зажимы → окно «Зажимы» → назад в проект */
     assert.strictEqual(await evaluate('document.getElementById("poFixtureEmptyBtn").disabled'), false);
     await click('#poFixtureEmptyBtn'); await sleep(160);
+    assert.strictEqual(await evaluate('document.body.dataset.window'), 'fixture');
     await click('#cardFixture [data-fixture="vise"]'); await sleep(120);
     await click('#toProjectOverview'); await sleep(160);
     assert.strictEqual(await hidden('#poFixturePresent'), false);
@@ -2584,37 +2635,37 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert((await text('#poSetups')).includes('Установ 1'));
     assert.strictEqual(await evaluate('document.getElementById("poAddSetup").textContent'), '+ Создать установ 2');
     const orderOk = await evaluate(`(() => { const s = document.getElementById('poSetups'); const b = document.getElementById('poAddSetup'); return !!(s.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); })()`);
-    assert.strictEqual(orderOk, true, 'кнопка следующего устава ниже списка');
+    assert.strictEqual(orderOk, true, 'кнопка следующего установа ниже списка');
     await click('#poAddSetup'); await sleep(200);
     assert.strictEqual(await evaluate('document.querySelectorAll("#poSetups .po-setup").length'), 2);
     assert.strictEqual(await evaluate('document.getElementById("poAddSetup").textContent'), '+ Создать установ 3');
     let st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
     assert.strictEqual(st.setups.length, 2); assert.strictEqual(st.activeSetup, 1);
-    /* открыть установ 1 в редакторе и вернуться */
-    await click('#poSetups [data-po-setup-machining="0"]'); await sleep(160);
+    /* открыть установ 1 в окне «Установы» и вернуться */
+    await click('#poSetups [data-po-setup-machining="0"]'); await sleep(180);
     assert.strictEqual(await hidden('#appShell'), false);
+    assert.strictEqual(await evaluate('document.body.dataset.window'), 'setups');
     assert.strictEqual(await evaluate('document.getElementById("projectSteps").querySelector("button.active").dataset.step'), 'machining');
-    await click('#toProjectOverview'); await sleep(150);
-    /* программа: имя и номер читаются из первых строк файла */
-    await setVal('poProgNo', '7'); await setVal('poProgName', 'DETAIL TEST'); await sleep(100);
-    await click('#poCreateProgram'); await sleep(220);
-    assert.strictEqual(await evaluate('document.getElementById("poDownload").disabled'), false, await text('#poProgMsg'));
-    const msg = await text('#poProgMsg');
-    assert(msg.includes('O0007 (DETAIL TEST)'), msg);
-    const code = await text('#poProgPreview');
+    /* программа внизу окна установов: имя и номер читаются из первых строк файла */
+    await setVal('progNo', '7'); await setVal('progName', 'DETAIL TEST'); await sleep(120);
+    await click('#camGenerate'); await sleep(250);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), false, await text('#camMsg'));
+    const code = await text('#gcodePreview');
     const lines = code.split('\n');
     assert.strictEqual(lines[0], '%');
     assert(lines[1].startsWith('O0007 (DETAIL TEST)'), lines.slice(0, 4).join(' | '));
-    const clicks = await evaluate(`(() => {
-      const orig = HTMLAnchorElement.prototype.click; let n = 0;
-      HTMLAnchorElement.prototype.click = function(){ n++; };
-      try { document.getElementById('poDownload').click(); } finally { HTMLAnchorElement.prototype.click = orig; }
-      return n;
+    const dname = await evaluate(`(() => {
+      const orig = HTMLAnchorElement.prototype.click; let name = null;
+      HTMLAnchorElement.prototype.click = function(){ name = this.download; };
+      try { document.getElementById('camDownload').click(); } finally { HTMLAnchorElement.prototype.click = orig; }
+      return name;
     })()`);
-    assert.strictEqual(clicks, 1, 'скачивание программы инициирует файл .nc');
-    /* смена номера программы сбрасывает старую программу */
-    await setVal('poProgNo', '8'); await sleep(100);
-    assert.strictEqual(await evaluate('document.getElementById("poDownload").disabled'), true);
+    assert.strictEqual(dname, 'O0007.nc', 'скачивание программы инициирует файл O0007.nc');
+    /* смена номера программы сбрасывает готовую программу */
+    await setVal('progNo', '8'); await sleep(120);
+    assert.strictEqual(await evaluate('document.getElementById("camDownload").disabled'), true);
+    await click('#toProjectOverview'); await sleep(160);
+    assert.strictEqual(await hidden('#projectOverview'), false, 'возврат в окно проекта');
     await click('#poBackProjects'); await sleep(120);
     assert.strictEqual(await hidden('#projectStart'), false);
     await click('#newProject'); await sleep(180);
