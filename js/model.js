@@ -152,7 +152,7 @@
     return { type: s.type === 'vise' || s.type === 'chuck' ? s.type : 'clamps',
       onParallels: s.onParallels !== false, parallelH: lim(s.parallelH, 10, 0, MAX_COORD),
       parallels: Array.isArray(s.parallels) ? s.parallels.map(normalizeParallel).filter(Boolean) : [],
-      clamps: Array.isArray(s.clamps) ? s.clamps.map(normalizeClamp).filter(Boolean) : [], vise: normalizeVise(s.vise), chuck: normalizeChuck(s.chuck) };
+      clamps: Array.isArray(s.clamps) ? s.clamps.map(normalizeClamp).filter(Boolean) : [], vise: normalizeVise(s.vise), chuck: normalizeChuck(s.chuck), ...(s.configured ? { configured: true } : {}) };
   }
   const MACHINE_LIMIT_KEYS = ['xMin', 'xMax', 'yMin', 'yMax', 'zMin', 'zMax', 'sMax', 'fMax', 'powerKw'];
   function normalizeMachine(m){

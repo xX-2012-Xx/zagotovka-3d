@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20261231o">
+<link rel="stylesheet" href="css/site.css?v=20261231p">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -32,9 +32,10 @@
 
 <section class="project-start" id="projectStart" aria-labelledby="projectStartTitle">
   <div class="project-start-card">
+    <div class="path-crumb">Обработка на фрезерном станке → Проекты</div>
     <div class="tools-kicker">Заготовка 3D · VMC1160 · Fanuc 0i-MF Plus</div>
     <h1 id="projectStartTitle">Проекты</h1>
-    <p class="note">Новый проект: заготовка → зажим → координаты → обработка → программа. Проекты хранятся в браузере; можно сохранить проект файлом и загрузить обратно.</p>
+    <p class="note">Проект: заготовка → зажимы → обработка (установы) → программа. Проекты хранятся в браузере; можно сохранить проект файлом и загрузить обратно.</p>
     <div class="project-start-actions">
       <button class="btn primary" type="button" id="newProject">+ Новый проект</button>
       <button class="btn ghost" type="button" id="loadProjectBtn">Загрузить проект из файла</button>
@@ -89,10 +90,65 @@
   </div>
 </div>
 
-<main class="app-shell">
+<section class="project-overview hidden" id="projectOverview" aria-label="Окно проекта">
+  <div class="po-head">
+    <button class="mini" type="button" id="poBackProjects" title="К списку проектов">← Проекты</button>
+    <input id="poProjectName" class="project-name po-project-name" type="text" maxlength="60" value="Проект" aria-label="Название проекта">
+    <span class="path-crumb po-crumb">Обработка на фрезерном станке → Проекты → <b id="poCrumbName">Проект 1</b></span>
+  </div>
+
+  <section class="po-section" id="poStockSection">
+    <div class="po-sec-head"><h2>Заготовка</h2><span class="tool-meta" id="poStockName"></span></div>
+    <div id="poStockEmpty" class="po-empty">
+      <p>Заготовка не задана.</p>
+      <button class="mini primary po-stock-action" type="button" data-po="stock-edit">Задать заготовку</button>
+    </div>
+    <div id="poStockPresent" class="po-present hidden">
+      <div class="po-view-wrap"><canvas id="poStockCanvas" aria-label="3D-модель заготовки (вращать мышью)"></canvas><span class="po-hint">ЛКМ/касание — вращать · колесо — масштаб · двойной клик — сброс</span></div>
+      <div class="po-actions"><button class="mini primary po-stock-action" type="button" data-po="stock-edit">Изменить</button></div>
+    </div>
+  </section>
+
+  <section class="po-section" id="poFixtureSection">
+    <div class="po-sec-head"><h2>Зажимы</h2><span class="tool-meta" id="poFixtureName"></span></div>
+    <div id="poFixtureEmpty" class="po-empty">
+      <p>Зажимы не заданы.</p>
+      <button class="mini primary" type="button" id="poFixtureEmptyBtn" title="Задать тиски, патрон или прижимы">Задать зажимы</button>
+    </div>
+    <div id="poFixturePresent" class="po-present hidden">
+      <div class="po-view-wrap"><canvas id="poFixtureCanvas" aria-label="3D-модель зажимов (вращать мышью)"></canvas><span class="po-hint">ЛКМ/касание — вращать · колесо — масштаб · двойной клик — сброс</span></div>
+      <div class="po-actions"><button class="mini primary" type="button" id="poFixtureEdit">Изменить</button></div>
+    </div>
+  </section>
+
+  <section class="po-section" id="poMachiningSection">
+    <div class="po-sec-head"><h2>Обработка</h2><span class="tool-meta" id="poSetupsMeta"></span></div>
+    <div id="poSetups" class="po-setups"></div>
+    <div class="po-actions"><button class="mini primary" type="button" id="poAddSetup" title="Создать установ">Создать установ</button></div>
+    <div class="po-notice hidden" id="poNotice" role="status"></div>
+  </section>
+
+  <section class="po-section" id="poProgramSection">
+    <div class="po-sec-head"><h2>Программа</h2><span class="tool-meta">Fanuc 0i-MF Plus</span></div>
+    <div class="grid2">
+      <div class="fld"><label>№ программы (O, первые строки файла)</label><input id="poProgNo" type="number" min="1" max="9999" step="1" value="1" aria-label="Номер программы O"></div>
+      <div class="fld"><label>Название программы (в первых строках файла)</label><input id="poProgName" type="text" maxlength="40" value="ZAGOTOVKA 3D" aria-label="Название программы"></div>
+    </div>
+    <div class="tune-hint">Станок читает имя программы из первых строк файла: <code>%</code> → <code>O0001 (НАЗВАНИЕ)</code>. Имя файла на диске на это не влияет.</div>
+    <div class="po-actions">
+      <button class="mini primary" type="button" id="poCreateProgram">Создать программу</button>
+      <button class="mini" type="button" id="poDownload" disabled title="Сначала создайте программу">Скачать рабочий файл .nc</button>
+    </div>
+    <div class="po-program-msg note hidden" id="poProgMsg" role="status" aria-live="polite"></div>
+    <details class="po-details hidden" id="poProgDetails"><summary>G-код программы</summary><pre id="poProgPreview" class="gcode-preview"></pre></details>
+  </section>
+</section>
+
+<main class="app-shell hidden" id="appShell">
   <aside class="sidebar">
     <div class="project-bar" id="projectBar">
       <button class="mini" type="button" id="toProjects" title="К списку проектов">← Проекты</button>
+      <button class="mini" type="button" id="toProjectOverview" title="Вернуться в окно проекта">← Проект</button>
       <input id="projectName" class="project-name" type="text" maxlength="60" value="Проект" aria-label="Название проекта">
     </div>
     <div class="setup-bar hidden" id="setupBar" aria-label="Установы проекта">
@@ -564,25 +620,26 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20261231o"></script>
-<script src="js/tools.js?v=20261231o"></script>
-<script src="js/model.js?v=20261231o"></script>
-<script src="js/fixture.js?v=20261231o"></script>
-<script src="js/fixture-draw.js?v=20261231o"></script>
-<script src="js/fixture-view.js?v=20261231o"></script>
-<script src="js/fixture-ui.js?v=20261231o"></script>
-<script src="js/fixture-config.js?v=20261231o"></script>
-<script src="js/setup-view.js?v=20261231o"></script>
-<script src="js/views.js?v=20261231o"></script>
-<script src="js/face-path.js?v=20261231o"></script>
-<script src="js/cam.js?v=20261231o"></script>
-<script src="js/tool-library.js?v=20261231o"></script>
-<script src="js/replay.js?v=20261231o"></script>
-<script src="js/exporters.js?v=20261231o"></script>
-<script src="js/projects.js?v=20261231o"></script>
-<script src="js/sketch-dims.js?v=20261231o"></script>
-<script src="js/side-features.js?v=20261231o"></script>
-<script src="js/setups.js?v=20261231o"></script>
-<script src="js/app.js?v=20261231o"></script>
+<script src="js/bg.js?v=20261231p"></script>
+<script src="js/tools.js?v=20261231p"></script>
+<script src="js/model.js?v=20261231p"></script>
+<script src="js/fixture.js?v=20261231p"></script>
+<script src="js/fixture-draw.js?v=20261231p"></script>
+<script src="js/fixture-view.js?v=20261231p"></script>
+<script src="js/fixture-ui.js?v=20261231p"></script>
+<script src="js/fixture-config.js?v=20261231p"></script>
+<script src="js/setup-view.js?v=20261231p"></script>
+<script src="js/views.js?v=20261231p"></script>
+<script src="js/face-path.js?v=20261231p"></script>
+<script src="js/cam.js?v=20261231p"></script>
+<script src="js/tool-library.js?v=20261231p"></script>
+<script src="js/replay.js?v=20261231p"></script>
+<script src="js/exporters.js?v=20261231p"></script>
+<script src="js/projects.js?v=20261231p"></script>
+<script src="js/sketch-dims.js?v=20261231p"></script>
+<script src="js/side-features.js?v=20261231p"></script>
+<script src="js/setups.js?v=20261231p"></script>
+<script src="js/project-view.js?v=20261231p"></script>
+<script src="js/app.js?v=20261231p"></script>
 </body>
 </html>

@@ -8,7 +8,7 @@
   const KEY = 'zagotovka3d-v4';
   const $ = id => document.getElementById(id);
   const els = {
-    cardFixture: $('cardFixture'), viseRotate: $('viseRotate'), viseGap: $('viseGap'),
+    cardFixture: $('cardFixture'), projectOverview: $('projectOverview'), appShell: $('appShell'), viseRotate: $('viseRotate'), viseGap: $('viseGap'),
     startHint: $('startHint'),
     cardCoords: $('cardCoords'), cardOps: $('cardOps'), cardSummary: $('cardSummary'), cardStock: $('cardStock'),
     stockNormal: $('stockNormal'), stockHolesBlock: $('stockHolesBlock'), removeStockWrap: $('removeStockWrap'), removeStock: $('removeStock'),
@@ -110,7 +110,9 @@
   const projects = window.ZagProjects.create({
     getState: () => state,
     applyState: next => applyState(next),
-    onStepChange: step => { if(state){ if(step === 'machining') refresh(); else drawAll(); } }
+    onStepChange: step => { if(!state) return; if(els.projectOverview && !els.projectOverview.classList.contains('hidden')) showEditorScreen(); if(step === 'machining') refresh(); else drawAll(); },
+    onProjectOpen: () => showProjectOverview(),
+    onProjectsOpen: () => showProjectsScreen()
   });
   const fixtureUi = window.ZagFixtureUI.create({
     getState: () => state,
@@ -1323,6 +1325,7 @@
       renderFixture();
       drawAll();
       saveLocal();
+      if(window.ZagProjectView && els.projectOverview && !els.projectOverview.classList.contains('hidden')) window.ZagProjectView.refresh();
       return;
     }
     const linkedSnap = () => state.ops.map(o =>
@@ -1416,7 +1419,13 @@
     renderFixture();
     drawAll();
     saveLocal();
+    if(window.ZagProjectView && els.projectOverview && !els.projectOverview.classList.contains('hidden')) window.ZagProjectView.refresh();
   }
+  function showProjectsScreen(){ if(els.appShell) els.appShell.classList.add('hidden'); if(els.projectOverview) els.projectOverview.classList.add('hidden'); }
+  function showProjectOverview(){ if(els.projectStart) els.projectStart.classList.add('hidden'); if(els.appShell) els.appShell.classList.add('hidden'); if(els.projectOverview) els.projectOverview.classList.remove('hidden'); if(window.ZagProjectView) window.ZagProjectView.refresh(); }
+  function showEditorScreen(){ if(els.projectStart) els.projectStart.classList.add('hidden'); if(els.projectOverview) els.projectOverview.classList.add('hidden'); if(els.appShell) els.appShell.classList.remove('hidden'); }
+  function enterEditor(step){ showEditorScreen(); syncUI(); renderStockHoles(); renderStockElements(); renderOps(); if(step) projects.setStep(step); refresh(); }
+  function openSetupEditor(i, step){ if(state && state.stock && window.ZagSetups && window.ZagSetups.switchTo(state, i)){ /* active switched */ } enterEditor(step); }
   function applyState(next){
     closeFaceMenu();
     state = next;
@@ -1432,6 +1441,7 @@
     renderStockElements();
     renderOps();
     refresh();
+    if(window.ZagProjectView && els.projectOverview && !els.projectOverview.classList.contains('hidden')) window.ZagProjectView.refresh();
   }
   /* ---------- заготовка: создание, форма, размеры ---------- */
   els.wcs.innerHTML = M.WCS_LIST.map(k => `<option value="${k}">${k}</option>`).join('');
@@ -1457,6 +1467,7 @@
     if(!state.stock){
       const st = M.newStock(shapeName);
       state = M.emptyState();
+      state.setups = []; state.activeSetup = 0;
       state.stock = st;
       state.origin = { xy: shapeName === 'box' ? 'bl' : 'center', z: 'top' };
       state.wcs = 'G54';
@@ -1879,7 +1890,7 @@
       ? prevStock.elements.map(el => Object.assign({}, el))
       : [];
     const wasEmpty = !prevStock;
-    if(wasEmpty) state = M.emptyState();
+    if(wasEmpty){ state = M.emptyState(); state.setups = []; state.activeSetup = 0; }
     state.stock = stock;
     if(prevHoles.length) state.stock.holes = prevHoles;
     if(prevElements.length) state.stock.elements = prevElements;
@@ -2282,7 +2293,6 @@
       pushOp({ type: 'chamfer_hole', x: c.x, y: c.y, edgeD: 20, depth: 1, holeRef: null, toolId: 'mill-10', toolD: 10 });
     }
   });
-
   els.addStep.addEventListener('click', () => {
     if(!state.stock) return;
     const sources = availableHoleSources('step', null);
@@ -2307,9 +2317,7 @@
       pushOp({ type: 'step', x: c.x, y: c.y, pilotD, stepD, depth: 3, holeRef: null, toolId: tool.toolId, toolD: tool.toolD });
     }
   });
-
   /* ---------- элементы заготовки: добавление, размещение ---------- */
-
   function elementSpec(kind, shape, g){
     const W = Math.max(1, g.x1 - g.x0), H = Math.max(1, g.y1 - g.y0);
     const stockH = Math.max(0.1, g.z1 - g.z0);
@@ -2325,12 +2333,10 @@
     const h = Math.round(Math.max(4, Math.min(16, H * 0.3)) * 10) / 10;
     return Object.assign(base, { w, h, r: Math.min(2, w / 2, h / 2) });
   }
-
   function elementFits(g, el){
     if(g.shape === 'revolve') return false;
     return M.elementFootprint(el, 24).every(p => M.stockInsideDist(g, p.x, p.y) >= 0.2);
   }
-
   /* Если контур не влезает в заготовку в точке клика — сдвигаем точку по отрезку
      к центру заготовки до первого вписывания (с округлением до 0.1 мм). */
   function fitPointInside(g, x, y, fits){
@@ -2347,7 +2353,6 @@
     }
     return { x: r1(best.x), y: r1(best.y) };
   }
-
   function pickEndmillFor(minSide){
     const fits = T.listFor('pocket').filter(t => t.d <= minSide + 1e-9);
     if(fits.length){
@@ -2356,7 +2361,6 @@
     }
     return { toolId: 'custom', toolD: Math.max(0.5, Math.round(Math.min(minSide, 10) * 2) / 2) };
   }
-
   function addElementAt(kind, shape, wx, wy){
     if(!state.stock) return;
     const g = M.geom(state);
@@ -2375,12 +2379,10 @@
     const last = els.stockElements.lastElementChild;
     if(last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
   }
-
   if(els.addContourBoss) els.addContourBoss.addEventListener('click', () => startSketch('boss', { h: 3 }));
   if(els.addContourCut) els.addContourCut.addEventListener('click', () => startSketch('cut', { h: 3 }));
   if(els.addSideCut) els.addSideCut.addEventListener('click', () => startSketch('side-cut', { h: 4 }));
   if(els.addSideBoss) els.addSideBoss.addEventListener('click', () => startSketch('side-boss', { h: 4 }));
-
   els.addBoss.addEventListener('click', () => {
     if(!state.stock) return;
     const g = M.geom(state);
@@ -2391,9 +2393,7 @@
     const g = M.geom(state);
     addElementAt('cut', 'box', g.cx, g.cy);
   });
-
   /* ---------- фаска/ступень по выбранному источнику ---------- */
-
   function addChamferForSource(ref){
     const info = M.holeSourceInfo(state, ref, M.geom(state));
     if(!info) return;
@@ -2404,7 +2404,6 @@
       holeRef: ref, toolId: tool.toolId, toolD: tool.toolD
     });
   }
-
   function addStepForSource(ref){
     const g = M.geom(state);
     const info = M.holeSourceInfo(state, ref, g);
@@ -2419,16 +2418,13 @@
       holeRef: ref, toolId: tool.toolId, toolD: tool.toolD
     });
   }
-
   /* ---------- меню по двойному клику на грань ---------- */
-
   function closeFaceMenu(){
     if(!els.faceMenu) return;
     els.faceMenu.classList.add('hidden');
     els.faceMenu.innerHTML = '';
     menuHit = null;
   }
-
   function openFaceMenu(hit, clientX, clientY){
     if(!hit || !state.stock) return;
     closeFaceMenu();
@@ -2465,7 +2461,6 @@
       return b;
     };
     const elements = Array.isArray(state.stock.elements) ? state.stock.elements : [];
-
     if(hit.kind === 'hole' || hit.kind === 'holeop'){
       const ref = hit.kind === 'hole' ? { kind: 'stock', index: hit.index } : { kind: 'op', index: hit.index };
       const info = M.holeSourceInfo(state, ref, g);
@@ -2550,7 +2545,6 @@
       closeFaceMenu();
       return;
     }
-
     menu.classList.remove('hidden');
     const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
     const mw = menu.offsetWidth, mh = menu.offsetHeight;
@@ -2564,9 +2558,7 @@
     menu.style.top = top + 'px';
     els.tip.style.display = 'none';
   }
-
   /* ---------- кнопки ---------- */
-
   els.preset.addEventListener('click', () => applyState(M.defaultState()));
   els.clear.addEventListener('click', () => {
     if(!state.stock) return;
@@ -3037,6 +3029,14 @@
   projects.bind();
   fixtureUi.bind();
   if(window.ZagFixtureConfig) window.ZagFixtureConfig.bind({ getState: () => state, onChange: () => { renderFixtureLists(); refresh(); } });
+  if(window.ZagProjectView) window.ZagProjectView.bind({
+    getState: () => state, saveState: () => saveLocal(), stockLabel: () => stockLabel(),
+    openEditor: step => enterEditor(step), openSetup: (i, step) => openSetupEditor(i, step),
+    projectName: () => projects.getName(), renameProject: name => projects.rename(name),
+    showProjects: () => { saveLocal(); projects.showStart(); }
+  });
+  const toOverview = document.getElementById('toProjectOverview');
+  if(toOverview) toOverview.addEventListener('click', () => { saveLocal(); showProjectOverview(); });
   window.ZagSideFeatures.bind({ refresh: () => refresh() });
   function reloadSetups(added){
     closeFaceMenu();

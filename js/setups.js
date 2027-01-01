@@ -18,11 +18,30 @@
     };
   }
   function count(s){
-    if(s && Array.isArray(s.setups) && s.setups.length) return s.setups.length;
-    return s && s.stock ? 1 : 0;
+    if(!s) return 0;
+    if(Array.isArray(s.setups)) return s.setups.length;
+    return s.stock ? 1 : 0;
   }
   function activeIndex(s){
     return s && Array.isArray(s.setups) && s.setups.length ? Math.max(0, Math.min(s.setups.length - 1, Number(s.activeSetup) || 0)) : 0;
+  }
+  function list(s){
+    const n = count(s);
+    if(!n) return [];
+    const hasList = Array.isArray(s.setups) && s.setups.length > 0;
+    const active = activeIndex(s);
+    const out = [];
+    for(let i = 0; i < n; i++){
+      out.push(hasList ? (i === active ? snapshot(s) : clone(s.setups[i])) : snapshot(s));
+    }
+    return out;
+  }
+  function createFirst(s){
+    if(!s || !s.stock) return false;
+    if(Array.isArray(s.setups) && s.setups.length) return false;
+    s.setups = [snapshot(s)];
+    s.activeSetup = 0;
+    return true;
   }
   function ensure(s){
     if(!s) return;
@@ -56,12 +75,18 @@
      inactive-снимки нормализуются отдельно через M.normalize. */
   function normalize(raw){
     if(!raw || typeof raw !== 'object') return M.normalize(raw);
-    const rawSetups = Array.isArray(raw.setups) ? raw.setups.filter(x => x && typeof x === 'object') : [];
-    if(!rawSetups.length) return M.normalize(raw);
-    const activeRaw = Math.max(0, Math.min(rawSetups.length - 1, Math.round(Number(raw.activeSetup) || 0)));
+    const hasSetupsProp = Array.isArray(raw.setups);
+    const rawSetups = hasSetupsProp ? raw.setups.filter(x => x && typeof x === 'object') : [];
+    if(!rawSetups.length && !hasSetupsProp) return M.normalize(raw);
+    const activeRaw = rawSetups.length ? Math.max(0, Math.min(rawSetups.length - 1, Math.round(Number(raw.activeSetup) || 0))) : 0;
     const rootRaw = Object.assign({}, raw);
     delete rootRaw.setups; delete rootRaw.activeSetup;
     const root = M.normalize(rootRaw);
+    if(!rawSetups.length){
+      root.setups = [];
+      root.activeSetup = 0;
+      return root;
+    }
     if(!root.stock) return root;
     const setups = [];
     for(let i = 0; i < rawSetups.length; i++){
@@ -378,7 +403,7 @@
   }
 
   window.ZagSetups = {
-    snapshot, sync, count, activeIndex, switchTo, normalize, shiftGeometry,
+    snapshot, sync, count, activeIndex, list, createFirst, switchTo, normalize, shiftGeometry,
     convertOpsToStock, add, setupStates, generateProgram, renderUI, bind
   };
 })();

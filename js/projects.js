@@ -95,6 +95,7 @@
     function showStart(){
       renderList();
       if(el.start) el.start.classList.remove('hidden');
+      if(opts.onProjectsOpen) opts.onProjectsOpen();
     }
     function updateBar(){
       const p = current();
@@ -147,14 +148,16 @@
       const cur = current();
       const st = opts.getState();
       if(cur && st){ cur.state = clone(st); cur.updated = Date.now(); }
-      const p = { id: makeId(), name: nextName(), updated: Date.now(), state: M.emptyState() };
+      const fresh = M.emptyState(); fresh.setups = []; fresh.activeSetup = 0;
+      const p = { id: makeId(), name: nextName(), updated: Date.now(), state: fresh };
       db.items.push(p);
       db.activeId = p.id;
       saveDb();
       hideStart();
       updateBar();
-      setStep('stock');
       opts.applyState(norm(p.state));
+      setStep('stock');
+      if(opts.onProjectOpen) opts.onProjectOpen();
       renderList();
     }
     function openProject(id){
@@ -164,8 +167,9 @@
       saveDb();
       hideStart();
       updateBar();
-      setStep('stock');
       opts.applyState(norm(p.state || M.emptyState()));
+      setStep('stock');
+      if(opts.onProjectOpen) opts.onProjectOpen();
     }
     function deleteProject(id){
       const p = db.items.find(x => x.id === id);
@@ -203,8 +207,9 @@
       saveDb();
       hideStart();
       updateBar();
-      setStep('stock');
       opts.applyState(norm(st));
+      setStep('stock');
+      if(opts.onProjectOpen) opts.onProjectOpen();
       renderList();
     }
     function readJsonFile(file, onObject){
@@ -304,8 +309,17 @@
       setStep('stock');
     }
 
+    function rename(name){
+      const p = current();
+      if(!p) return;
+      p.name = String(name == null ? '' : name).trim().slice(0, 60) || 'Проект';
+      p.updated = Date.now();
+      saveDb();
+      if(el.name && document.activeElement !== el.name) el.name.value = p.name;
+    }
+    function getName(){ const p = current(); return p ? p.name : ''; }
     return {
-      bind, boot, sync, setStep, payload, importObject,
+      bind, boot, sync, setStep, payload, importObject, rename, getName,
       showStart, renderList, hasContent, getStep: () => activeStep
     };
   }
