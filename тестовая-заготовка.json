@@ -1,0 +1,113 @@
+{
+  "tool": "zagotovka-3d-project",
+  "version": 5,
+  "name": "Тест: брусок 100×60×30 — фаска 5×45° и скругление R5",
+  "state": {
+    "version": 4,
+    "stock": {
+      "shape": "box",
+      "x": 100,
+      "y": 60,
+      "z": 30,
+      "r": 0,
+      "c": 0,
+      "dia": 60,
+      "s": 50,
+      "axis": "x",
+      "points": [],
+      "holes": [],
+      "elements": [],
+      "faceOps": [
+        {
+          "type": "chamfer",
+          "faces": [
+            "stock:edge:front"
+          ],
+          "size": 5,
+          "angle": 45
+        },
+        {
+          "type": "fillet",
+          "faces": [
+            "stock:edge:right"
+          ],
+          "radius": 5,
+          "mode": "cut"
+        }
+      ]
+    },
+    "origin": {
+      "xy": "bl",
+      "z": "top"
+    },
+    "wcs": "G54",
+    "ops": [],
+    "material": "steel3",
+    "post": "fanuc-0i-mf",
+    "programNo": 1,
+    "programName": "ZAGOTOVKA 3D",
+    "fixture": {
+      "type": "clamps",
+      "onParallels": true,
+      "parallelH": 10,
+      "parallels": [],
+      "clamps": [],
+      "vise": {
+        "orientation": "x",
+        "gap": 0,
+        "jawW": 50,
+        "jawL": 155,
+        "jawH": 55,
+        "platformH": 10,
+        "tableX": 700,
+        "tableY": 400,
+        "offsetX": 50,
+        "offsetY": 50,
+        "rot": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      },
+      "chuck": {
+        "dia": 160,
+        "height": 65,
+        "jawH": 35,
+        "jawW": 22,
+        "posX": 350,
+        "posY": 200
+      }
+    },
+    "machine": {},
+    "tools": [],
+    "toolTno": {},
+    "magazine": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "setups": [],
+    "activeSetup": 0
+  }
+}

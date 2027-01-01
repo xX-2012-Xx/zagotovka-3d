@@ -12,12 +12,14 @@ function load(file){
 load('tools.js');
 load('model.js');
 load('face-core.js');
+load('face-solid.js');
 load('fixture.js');
 load('face-path.js');
 load('cam.js');
 const M = window.ZagModel;
 const FC = window.ZagFaceCore;
 const C = window.ZagCam;
+const FS = window.ZagFaceSolid;
 
 let ok = 0;
 function t(name, fn){
@@ -370,6 +372,56 @@ t('стык фаски и скругления: фаска идёт прямо, 
   const top2 = loops2[loops2.length - 1];
   assert.strictEqual(top2.length, geo2.base.length, 'на скруглённом углу без лишних точек: ' + top2.length + '/' + geo2.base.length);
   assert(top2.every(q => Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z)));
+});
+
+t('точные сечения: одиночное скругление R5 по переднему ребру бруска 100×60×30', () => {
+  const s = boxState(100, 60, 30);
+  s.stock.faceOps = [{ type: 'fillet', faces: ['stock:edge:front'], radius: 5, mode: 'cut' }];
+  const g = M.geom(s);
+  const sol = FS.stockSolid(s, g, g);
+  assert(sol && sol.topLoop.length === 4, 'верхний контур — прямоугольник');
+  const has = (x, y) => sol.topLoop.some(p => Math.abs(p.x - x) < 1e-9 && Math.abs(p.y - y) < 1e-9);
+  assert(has(100, 5) && has(0, 5) && has(100, 60) && has(0, 60), 'верх: спереди отступ 5: ' + JSON.stringify(sol.topLoop));
+  sol.levels.forEach(l => {
+    if(l.pts.length !== 4) return;
+    const yFront = Math.min(...l.pts.map(p => p.y));
+    const dz = l.z + 5;
+    const exp = l.z <= -5 + 1e-9 ? 0 : 5 - Math.sqrt(Math.max(0, 25 - dz * dz));
+    assert(Math.abs(yFront - exp) < 1e-6, 'сечение z=' + l.z + ': ' + yFront + ' ожидалось ' + exp);
+  });
+  const lowLine = sol.lines.find(l => l.length === 2 && Math.abs(l[0].z + 5) < 1e-6 && Math.abs(l[1].z + 5) < 1e-6 &&
+    Math.abs(l[0].y) < 1e-6 && Math.abs(l[1].y) < 1e-6);
+  assert(lowLine, 'нижняя граница скругления на z=-5');
+  assert(Math.abs(Math.min(lowLine[0].x, lowLine[1].x)) < 1e-9 && Math.abs(Math.max(lowLine[0].x, lowLine[1].x) - 100) < 1e-9);
+  const ends = sol.lines.filter(l => l.length > 5 && l.every(p => Math.abs(p.x - 100) < 1e-6 || Math.abs(p.x) < 1e-6));
+  assert.strictEqual(ends.length, 2, 'торцевые дуги на обоих концах: ' + sol.lines.length);
+  ends.forEach(curve => curve.forEach(p => {
+    assert(Math.abs(Math.hypot(p.y - 5, p.z + 5) - 5) < 1e-6, 'торец лежит на окружности R5');
+  }));
+});
+
+t('точные сечения: фаска 5×45° на переднем ребре и скругление R5 на правом — пересечение без приоритета', () => {
+  const s = boxState(100, 60, 30);
+  s.stock.faceOps = [
+    { type: 'chamfer', faces: ['stock:edge:front'], size: 5, angle: 45 },
+    { type: 'fillet', faces: ['stock:edge:right'], radius: 5, mode: 'cut' }
+  ];
+  const g = M.geom(s);
+  const sol = FS.stockSolid(s, g, g);
+  assert(sol && sol.topLoop.length === 4, 'в плане угол острый (без скругления митрой)');
+  const has = (x, y) => sol.topLoop.some(p => Math.abs(p.x - x) < 1e-9 && Math.abs(p.y - y) < 1e-9);
+  assert(has(95, 5) && has(0, 5) && has(95, 60) && has(0, 60), 'верхняя точка стыка (95,5): ' + JSON.stringify(sol.topLoop));
+  assert(!has(94, 6) && !has(95, 0), 'лишних точек на углу нет');
+  const seam = sol.lines.find(l => l.length > 5 && Math.abs(l[0].x - 100) < 1e-6 &&
+    Math.abs(l[0].y) < 1e-6 && Math.abs(l[0].z + 5) < 1e-6);
+  assert(seam, 'линия стыка фаски и скругления от основания к верху');
+  seam.forEach(p => {
+    assert(Math.abs(p.y - (p.z + 5)) < 1e-6, 'точка на плоскости фаски: ' + JSON.stringify(p));
+    const x = 95 + Math.sqrt(Math.max(0, 25 - (p.z + 5) * (p.z + 5)));
+    assert(Math.abs(p.x - x) < 1e-6, 'точка на цилиндре скругления: ' + JSON.stringify(p));
+  });
+  const low = sol.lines.filter(l => l.length === 2 && Math.abs(l[0].z + 5) < 1e-6 && Math.abs(l[1].z + 5) < 1e-6);
+  assert(low.length >= 2, 'нижние границы фаски и скругления');
 });
 
 console.log(ok + ' face tests passed');
