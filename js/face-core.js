@@ -14,7 +14,11 @@
     if(key === 'stock:top' || key === 'stock:side' || key === 'stock:bottom'){
       return { kind: 'stock', part: key.slice(6) };
     }
-    let m = /^el:(\d+):(top|side)$/.exec(key);
+    let m = /^stock:edge:(front|back|left|right)$/.exec(key);
+    if(m) return { kind: 'edge', owner: 'stock', side: m[1] };
+    m = /^el:(\d+):edge:([a-z]+|\d+)$/.exec(key);
+    if(m) return { kind: 'edge', owner: 'el', index: +m[1], part: m[2] };
+    m = /^el:(\d+):(top|side)$/.exec(key);
     if(m) return { kind: 'el', index: +m[1], part: m[2] };
     m = /^hole:(\d+)$/.exec(key);
     if(m) return { kind: 'hole', index: +m[1] };
@@ -59,6 +63,16 @@
       return p.part === 'side' ? 'Боковая грань: ' + what : 'Верх: ' + what;
     }
     if(p.kind === 'hole') return 'Отверстие Г' + (p.index + 1);
+    if(p.kind === 'edge'){
+      const names = { front: 'переднее', back: 'заднее', right: 'правое', left: 'левое' };
+      if(p.owner === 'stock') return 'Ребро: верх заготовки · ' + (names[p.side] || p.side);
+      const els = elementsOf(state);
+      const el = els[p.index];
+      const lbl = el ? M.elementLabel(els, p.index) : ('#' + (p.index + 1));
+      const what = el && el.kind === 'boss' ? 'выступ ' : (el ? 'вырез ' : 'элемент ');
+      const part = /^\d+$/.test(p.part) ? ('участок ' + (+p.part + 1)) : (names[p.part] || p.part);
+      return 'Ребро: ' + what + lbl + ' · ' + part;
+    }
     return 'Отверстие оп. ' + (p.index + 1);
   }
   function facesLabel(state, keys){
@@ -417,11 +431,243 @@
     return `${kind}: ${prm} · ${facesLabel(state, op.faces)}`;
   }
 
+  /* ---------- рёбра граней: отдельная фаска/скругление на одно ребро ---------- */
+  const SIDES = ['front', 'right', 'back', 'left'];
+  const SIDE_LABEL = { front: 'переднее', back: 'заднее', right: 'правое', left: 'левое' };
+  const EDGE_TOL = 1e-4;
+  function modProfile(m){
+    if(!m) return null;
+    if(m.type === 'chamfer'){
+      const dm = chamferDims(m.size, m.angle);
+      return (dm.width > 1e-6 && dm.depth > 1e-6) ? { kind: 'chamfer', width: dm.width, depth: dm.depth } : null;
+    }
+    const R = Math.max(0, num(m.radius, 0));
+    return R > 1e-6 ? { kind: 'fillet', width: R, depth: R, radius: R } : null;
+  }
+  function sideIn(side){
+    if(side === 'front') return { x: 0, y: 1 };
+    if(side === 'back') return { x: 0, y: -1 };
+    if(side === 'right') return { x: -1, y: 0 };
+    if(side === 'left') return { x: 1, y: 0 };
+    return { x: 0, y: 0 };
+  }
+  function sideOut(side){ const v = sideIn(side); return { x: -v.x, y: -v.y }; }
+  function sideIndices(loop, b, side){
+    const out = [];
+    loop.forEach((p, i) => {
+      if(side === 'front' && Math.abs(p.y - b.y0) < EDGE_TOL) out.push(i);
+      else if(side === 'back' && Math.abs(p.y - b.y1) < EDGE_TOL) out.push(i);
+      else if(side === 'left' && Math.abs(p.x - b.x0) < EDGE_TOL) out.push(i);
+      else if(side === 'right' && Math.abs(p.x - b.x1) < EDGE_TOL) out.push(i);
+    });
+    return out;
+  }
+  function sideSegment(loop, b, side){
+    const idxs = sideIndices(loop, b, side);
+    if(idxs.length < 2) return null;
+    const pts = idxs.map(i => loop[i]);
+    const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+    if(side === 'front' || side === 'back'){
+      const y = side === 'front' ? Math.min(...ys) : Math.max(...ys);
+      return { a: { x: Math.min(...xs), y }, b: { x: Math.max(...xs), y } };
+    }
+    const x = side === 'right' ? Math.max(...xs) : Math.min(...xs);
+    return { a: { x, y: Math.min(...ys) }, b: { x, y: Math.max(...ys) } };
+  }
+  function edgeSegment(state, g, key){
+    const p = parseKey(key);
+    if(!p || p.kind !== 'edge') return null;
+    if(p.owner === 'stock'){
+      if(!g || g.shape !== 'box') return null;
+      const loop = stockLoop(g, 0);
+      const seg = sideSegment(loop, g, p.side);
+      if(!seg) return null;
+      return { key, a: seg.a, b: seg.b, z: g.z1, owner: 'stock', side: p.side };
+    }
+    const el = elementsOf(state)[p.index];
+    if(!el || el.disabled) return null;
+    const z = g.z1 + (el.kind === 'boss' ? el.depth : 0);
+    if(el.shape === 'box'){
+      const loop = elementLoop(el, 0);
+      const b = M.elementBounds(el);
+      const seg = sideSegment(loop, b, p.part);
+      if(!seg) return null;
+      return { key, a: seg.a, b: seg.b, z, owner: 'el', index: p.index, part: p.part, el };
+    }
+    if(el.shape === 'prism' && Array.isArray(el.points)){
+      const k = +p.part;
+      const pts = el.points;
+      if(!Number.isInteger(k) || k < 0 || k >= pts.length) return null;
+      const a = pts[k], b = pts[(k + 1) % pts.length];
+      if(Math.hypot(b.x - a.x, b.y - a.y) < 0.05) return null;
+      return { key, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, z, owner: 'el', index: p.index, part: String(k), el };
+    }
+    return null;
+  }
+  function pickEdges(state, g){
+    const out = [];
+    if(!state || !state.stock || !g) return out;
+    if(g.shape === 'box'){
+      const loop = stockLoop(g, 0);
+      SIDES.forEach(side => {
+        const seg = sideSegment(loop, g, side);
+        if(seg) out.push({ key: 'stock:edge:' + side, a: seg.a, b: seg.b, z: g.z1 });
+      });
+    }
+    elementsOf(state).forEach((el, i) => {
+      if(!el || el.disabled) return;
+      const z = g.z1 + (el.kind === 'boss' ? el.depth : 0);
+      if(el.shape === 'box'){
+        const loop = elementLoop(el, 0);
+        const b = M.elementBounds(el);
+        SIDES.forEach(side => {
+          const seg = sideSegment(loop, b, side);
+          if(seg) out.push({ key: 'el:' + i + ':edge:' + side, a: seg.a, b: seg.b, z });
+        });
+      } else if(el.shape === 'prism' && Array.isArray(el.points)){
+        const pts = el.points;
+        for(let k = 0; k < pts.length; k++){
+          const a = pts[k], b = pts[(k + 1) % pts.length];
+          if(Math.hypot(b.x - a.x, b.y - a.y) < 0.05) continue;
+          out.push({ key: 'el:' + i + ':edge:' + k, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, z });
+        }
+      }
+    });
+    return out;
+  }
+  function isValidKey(state, g, key){
+    return !!(faceContour(state, g, key) || edgeSegment(state, g, key));
+  }
+  function pushEdgeMods(mods, verts, state, g, opts){
+    /* opts: {owner:'stock'|'el', index, el, base, dir:'in'|'out'} */
+    mods.forEach(m => {
+      if(m.disabled || m.mode === 'add') return;
+      const prof = modProfile(m);
+      if(!prof) return;
+      m.faces.forEach(key => {
+        const pk = parseKey(key);
+        if(!pk || pk.kind !== 'edge') return;
+        if(opts.owner === 'stock'){
+          if(pk.owner !== 'stock' || g.shape !== 'box') return;
+          const v = opts.dir === 'out' ? sideOut(pk.side) : sideIn(pk.side);
+          const idxs = sideIndices(opts.base, g, pk.side);
+          idxs.forEach(i => {
+            verts[i].dx += v.x * prof.width; verts[i].dy += v.y * prof.width;
+            verts[i].depth += prof.depth;
+            if(prof.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
+          });
+        } else {
+          if(pk.owner !== 'el' || pk.index !== opts.index) return;
+          const el = opts.el;
+          let idxs = [];
+          let v = null;
+          if(el.shape === 'box'){
+            const b = M.elementBounds(el);
+            idxs = sideIndices(opts.base, b, pk.part);
+            v = opts.dir === 'out' ? sideOut(pk.part) : sideIn(pk.part);
+          } else if(el.shape === 'prism' && Array.isArray(el.points)){
+            const n = opts.base.length;
+            const k = +pk.part;
+            if(!Number.isInteger(k) || k < 0 || k >= n) return;
+            const a = opts.base[k], b2 = opts.base[(k + 1) % n];
+            const dx = b2.x - a.x, dy = b2.y - a.y, l = Math.hypot(dx, dy) || 1;
+            const ccw = signedArea(opts.base) >= 0;
+            let nx = ccw ? -dy / l : dy / l, ny = ccw ? dx / l : -dx / l;
+            if(opts.dir === 'out'){ nx = -nx; ny = -ny; }
+            v = { x: nx, y: ny };
+            idxs = [k, (k + 1) % n];
+          }
+          if(!v || !idxs.length) return;
+          idxs.forEach(i => {
+            verts[i].dx += v.x * prof.width; verts[i].dy += v.y * prof.width;
+            verts[i].depth += prof.depth;
+            if(prof.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
+          });
+        }
+      });
+    });
+  }
+  function finalizeGeo(base, verts, maxX, maxY, maxD){
+    let any = false;
+    verts.forEach(v => {
+      v.dx = clamp(v.dx, -maxX, maxX);
+      v.dy = clamp(v.dy, -maxY, maxY);
+      v.depth = clamp(v.depth, 0, maxD);
+      if(v.depth <= 1e-6 || Math.abs(v.dx) + Math.abs(v.dy) <= 1e-7){
+        v.dx = 0; v.dy = 0; v.depth = 0;
+      }
+      v.kind = (v.hasFil && !v.hasCh) ? 'fillet' : 'chamfer';
+      delete v.hasFil; delete v.hasCh;
+      if(v.depth > 1e-6) any = true;
+    });
+    return any ? { base, verts } : null;
+  }
+  /* Верх заготовки: равномерная фаска/скругление по грани + отдельные рёбра stock:edge:* */
+  function stockTopGeo(state, g, gd){
+    if(!g || g.shape === 'revolve') return null;
+    const base = stockLoop(g, 0);
+    const verts = base.map(p => ({ x: p.x, y: p.y, dx: 0, dy: 0, depth: 0, hasCh: false, hasFil: false }));
+    const mods = modsOf(state && state.stock);
+    const uni = stockCut(state, g, gd || g);
+    if(uni){
+      const inset = stockLoop(g, uni.width);
+      for(let i = 0; i < base.length; i++){
+        verts[i].dx += inset[i].x - base[i].x;
+        verts[i].dy += inset[i].y - base[i].y;
+        verts[i].depth += uni.depth;
+        if(uni.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
+      }
+    }
+    pushEdgeMods(mods, verts, state, g, { owner: 'stock', base, dir: 'in' });
+    const b = bboxDims(g);
+    return finalizeGeo(base, verts, b.w * 0.45, b.h * 0.45, b.z * 0.85);
+  }
+  /* Верх выступа (снятие материала по кромке) */
+  function elementTopGeo(state, g, index, el){
+    if(!el || el.disabled || el.kind !== 'boss') return null;
+    const base = elementLoop(el, 0);
+    const verts = base.map(p => ({ x: p.x, y: p.y, dx: 0, dy: 0, depth: 0, hasCh: false, hasFil: false }));
+    const uni = elementMod(state, g, index, el);
+    if(uni){
+      const inset = elementLoop(el, uni.width);
+      for(let i = 0; i < base.length; i++){
+        verts[i].dx += inset[i].x - base[i].x;
+        verts[i].dy += inset[i].y - base[i].y;
+        verts[i].depth += uni.depth;
+        if(uni.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
+      }
+    }
+    pushEdgeMods(modsOf(state && state.stock), verts, state, g, { owner: 'el', index, el, base, dir: 'in' });
+    const b = M.elementBounds(el);
+    return finalizeGeo(base, verts, (b.x1 - b.x0) * 0.45, (b.y1 - b.y0) * 0.45, Math.max(0.1, el.depth) * 0.85);
+  }
+  /* Устье выреза: расширение кромки наружу */
+  function cutGeo(state, g, index, el){
+    if(!el || el.disabled || el.kind !== 'cut') return null;
+    const base = elementLoop(el, 0);
+    const verts = base.map(p => ({ x: p.x, y: p.y, dx: 0, dy: 0, depth: 0, hasCh: false, hasFil: false }));
+    const uni = elementMod(state, g, index, el);
+    if(uni){
+      const outer = elementLoop(el, -uni.width);
+      for(let i = 0; i < base.length; i++){
+        verts[i].dx += outer[i].x - base[i].x;
+        verts[i].dy += outer[i].y - base[i].y;
+        verts[i].depth += uni.depth;
+        if(uni.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
+      }
+    }
+    pushEdgeMods(modsOf(state && state.stock), verts, state, g, { owner: 'el', index, el, base, dir: 'out' });
+    const b = M.elementBounds(el);
+    const maxD = el.through ? (g.z1 - g.z0) * 0.85 : Math.max(0.1, el.depth) * 0.85;
+    return finalizeGeo(base, verts, (b.x1 - b.x0) * 0.45, (b.y1 - b.y0) * 0.45, maxD);
+  }
+
   window.ZagFaceCore = {
     parseKey, normalizeFaceKeys, faceKeyForHit, faceLabel, facesLabel, availableFaces,
     normalizeMod, normalizeMods, modsOf, ensureMods,
     chamferDims, signedArea, offsetLoop, stockLoop, elementLoop,
     stockCut, stockAddRadius, bossAddRadius, elementMod, elementAddRadius, holeMod,
-    faceContour, loopAt, camPasses, normalizeOp, validateOp, opSummary
+    faceContour, loopAt, camPasses, normalizeOp, validateOp, opSummary,
+    edgeSegment, pickEdges, isValidKey, stockTopGeo, elementTopGeo, cutGeo, modProfile
   };
 })();

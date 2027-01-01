@@ -3031,6 +3031,7 @@
   if(window.ZagFaceTools) window.ZagFaceTools.bind({
     getState: () => state, getWindow: () => projects.getWindow(),
     pick: (mx, my) => view3dInfo && view3dInfo.pick ? view3dInfo.pick(mx, my) : null,
+    pickEdge: (mx, my) => view3dInfo && view3dInfo.pickEdge ? view3dInfo.pickEdge(mx, my) : null,
     isSketch: () => sketch.active,
     save: () => saveLocal(), refresh: () => refresh(), renderOps: () => renderOps()
   });

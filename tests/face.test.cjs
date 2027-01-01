@@ -204,4 +204,59 @@ t('CAM: edge_finish по верхней грани и по отверстию д
   assert.strictEqual(r.results[0].status, 'ok', JSON.stringify(r.results[0].checkErrors));
 });
 
+t('рёбра: отдельная фаска на одно ребро верхней грани (остальные не тронуты)', () => {
+  const s = boxState(100, 60, 12);
+  s.stock.faceOps = [
+    { type: 'chamfer', faces: ['stock:edge:front'], size: 4, angle: 45 },
+    { type: 'chamfer', faces: ['stock:edge:right'], size: 2, angle: 45 }
+  ];
+  const g = M.geom(s);
+  const geo = FC.stockTopGeo(s, g, g);
+  assert(geo && geo.base.length === 4, 'контур бруска');
+  const changed = geo.verts.filter(v => v.depth > 1e-6);
+  const unchanged = geo.verts.filter(v => v.depth <= 1e-6);
+  assert(changed.length >= 3 && unchanged.length >= 1, 'не все рёбра затронуты: ' + JSON.stringify(geo.verts));
+  const front = geo.verts.filter(v => Math.abs(v.y - 0) < 1e-6);
+  assert(front.every(v => v.depth > 0 && Math.abs(v.dy - 4) < 1e-6), 'переднее ребро сдвинуто на 4: ' + JSON.stringify(front));
+  const back = geo.verts.filter(v => Math.abs(v.y - 60) < 1e-6 && Math.abs(v.x - 0) < 1e-6);
+  assert(back.every(v => v.depth === 0 && v.dy === 0), 'заднее ребро не тронуто: ' + JSON.stringify(back));
+  const left = geo.verts.filter(v => Math.abs(v.x - 0) < 1e-6);
+  assert(left.every(v => v.dx === 0), 'левое ребро не тронуто');
+  const seg = FC.edgeSegment(s, g, 'stock:edge:front');
+  assert(seg && Math.abs(seg.a.y) < 1e-6 && Math.abs(seg.b.y) < 1e-6 && Math.abs(seg.z - 0) < 1e-6, JSON.stringify(seg));
+  assert.strictEqual(FC.faceLabel(s, 'stock:edge:front'), 'Ребро: верх заготовки · переднее');
+  assert.strictEqual(FC.isValidKey(s, g, 'stock:edge:front'), true);
+  assert.strictEqual(FC.isValidKey(s, g, 'stock:edge:top'), false);
+  const picked = FC.pickEdges(s, g).map(e => e.key);
+  ['stock:edge:front', 'stock:edge:right', 'stock:edge:back', 'stock:edge:left'].forEach(k => assert(picked.includes(k), k));
+});
+
+t('рёбра выступа и выреза: фаска на одно ребро контура', () => {
+  const s = boxState(100, 60, 12);
+  s.stock.elements = [
+    { kind: 'boss', shape: 'box', x: 30, y: 30, w: 20, h: 16, r: 0, depth: 8 },
+    { kind: 'cut', shape: 'box', x: 70, y: 30, w: 20, h: 16, r: 0, depth: 6, through: false }
+  ];
+  s.stock.faceOps = [
+    { type: 'chamfer', faces: ['el:0:edge:front'], size: 2, angle: 45 },
+    { type: 'fillet', faces: ['el:1:edge:left'], radius: 1.5, mode: 'cut' }
+  ];
+  const g = M.geom(s);
+  const boss = FC.elementTopGeo(s, g, 0, s.stock.elements[0]);
+  assert(boss, 'геометрия выступа');
+  const bossFront = boss.verts.filter(v => Math.abs(v.y - 22) < 1e-6);
+  const bossBack = boss.verts.filter(v => Math.abs(v.y - 38) < 1e-6);
+  assert(bossFront.every(v => v.depth > 0) && bossBack.every(v => v.depth === 0), 'у выступа обработано только переднее ребро');
+  const cut = FC.cutGeo(s, g, 1, s.stock.elements[1]);
+  assert(cut, 'геометрия выреза');
+  const cutLeft = cut.verts.filter(v => Math.abs(v.x - 60) < 1e-6);
+  const cutRight = cut.verts.filter(v => Math.abs(v.x - 80) < 1e-6);
+  assert(cutLeft.every(v => v.kind === 'fillet' && v.depth > 0 && v.dx < 0), 'левое ребро выреза расширено наружу: ' + JSON.stringify(cutLeft));
+  assert(cutRight.every(v => v.depth === 0), 'правое ребро выреза не тронуто');
+  const seg = FC.edgeSegment(s, g, 'el:0:edge:front');
+  assert(seg && Math.abs(seg.z - 8) < 1e-6, 'ребро выступа на высоте выступа');
+  const picked = FC.pickEdges(s, g).map(e => e.key);
+  assert(picked.includes('el:0:edge:front') && picked.includes('el:1:edge:left'), picked.join(', '));
+});
+
 console.log(ok + ' face tests passed');

@@ -1,4 +1,4 @@
-/* Отрисовка фасок и скруглений по граням, подсветки выбранных граней
+/* Отрисовка фасок и скруглений по граням и рёбрам, подсветки выбранных граней/рёбер
    и добавленных поверхностей цветом заготовки. */
 (() => {
   'use strict';
@@ -35,13 +35,52 @@
       list.push({ pts, fill, stroke, depth: pts.reduce((a, p) => a + p.d, 0) / 4 });
     }
   }
+  /* Грань по 3D-точкам {x,y,z}. */
+  function addFace3(list, P, pts3, fill, stroke){
+    if(!pts3 || pts3.length < 3) return;
+    const pts = pts3.map(q => P({ x: q.x, y: q.y, z: q.z }));
+    list.push({ pts, fill, stroke, depth: pts.reduce((a, p) => a + p.d, 0) / pts.length });
+  }
+  function addBand3(list, P, A, B, fill, stroke){
+    if(!A || !B || A.length !== B.length) return;
+    for(let i = 0; i < A.length; i++){
+      const j = (i + 1) % A.length;
+      const a1 = A[i], a2 = A[j], b1 = B[i], b2 = B[j];
+      if(Math.abs(a1.x - b1.x) + Math.abs(a1.y - b1.y) + Math.abs(a1.z - b1.z) < 1e-7 &&
+         Math.abs(a2.x - b2.x) + Math.abs(a2.y - b2.y) + Math.abs(a2.z - b2.z) < 1e-7) continue;
+      const pts = [
+        P({ x: a1.x, y: a1.y, z: a1.z }), P({ x: a2.x, y: a2.y, z: a2.z }),
+        P({ x: b2.x, y: b2.y, z: b2.z }), P({ x: b1.x, y: b1.y, z: b1.z })
+      ];
+      list.push({ pts, fill, stroke, depth: pts.reduce((a, p) => a + p.d, 0) / 4 });
+    }
+  }
+  /* Слои перехода от наружного контура (z = topZ - depth) к верхнему (topZ, со сдвигом dx/dy). */
+  function bevelLoops(base, verts, topZ){
+    const anyFil = verts.some(v => v.depth > 1e-6 && v.kind === 'fillet');
+    const steps = anyFil ? 4 : 1;
+    const loops = [];
+    for(let s = 0; s <= steps; s++){
+      const t = s / steps;
+      loops.push(verts.map(v => {
+        if(!(v.depth > 1e-6)) return { x: v.x, y: v.y, z: topZ };
+        if(v.kind === 'fillet'){
+          const w = 1 - Math.cos(t * Math.PI / 2);
+          const zm = Math.sin(t * Math.PI / 2);
+          return { x: v.x + v.dx * w, y: v.y + v.dy * w, z: topZ - v.depth * (1 - zm) };
+        }
+        return { x: v.x + v.dx * t, y: v.y + v.dy * t, z: topZ - v.depth * (1 - t) };
+      }));
+    }
+    return { loops, steps };
+  }
   function paintFaces(ctx, faces){
     faces.sort((a, b) => a.depth - b.depth);
     faces.forEach(f => {
       if(!f || !f.pts || f.pts.length < 3) return;
       poly(ctx, f.pts);
       if(f.fill){ ctx.fillStyle = f.fill; ctx.fill(); }
-      if(f.stroke){ ctx.strokeStyle = f.stroke; ctx.lineWidth = 1.2; ctx.stroke(); }
+      if(f.stroke){ ctx.strokeStyle = f.stroke; ctx.lineWidth = 1.1; ctx.stroke(); }
     });
   }
   function halo(ctx, text, x, y, color, align){
@@ -58,50 +97,32 @@
     ctx.restore();
   }
 
-  /* ---------- заготовка: верхняя наружная кромка ---------- */
+  /* ---------- заготовка: верхняя наружная кромка (грань целиком или отдельные рёбра) ---------- */
   function drawStock3D(ctx, P, g, state){
-    const prof = FC.stockCut(state, g, g);
-    if(!prof || !g || g.shape === 'revolve') return false;
-    const outer = FC.stockLoop(g, 0);
+    const geo = FC.stockTopGeo(state, g, g);
+    if(!geo || !g || g.shape === 'revolve') return false;
+    const base = geo.base;
+    const { loops } = bevelLoops(base, geo.verts, g.z1);
     const faces = [];
-    const z0 = g.z0, z1 = g.z1;
-    if(prof.kind === 'chamfer'){
-      const zLow = z1 - prof.depth;
-      const inset = FC.stockLoop(g, prof.width);
-      addFace(faces, P, outer, z0, FILL(.37), STROKE);
-      addBand(faces, P, outer, z0, outer, zLow, FILL(.42), STROKE);
-      addBand(faces, P, outer, zLow, inset, z1, FILL(.42), STROKE);
-      addFace(faces, P, inset, z1, FILL(.50), STROKE);
-      paintFaces(ctx, faces);
-      return true;
+    const z0 = g.z0;
+    addFace3(faces, P, base.map(p => ({ x: p.x, y: p.y, z: z0 })), FILL(.37), STROKE);
+    const bot = base.map(p => ({ x: p.x, y: p.y, z: z0 }));
+    addBand3(faces, P, bot, loops[0], FILL(.42), STROKE);
+    for(let s = 0; s < loops.length - 1; s++){
+      addBand3(faces, P, loops[s], loops[s + 1], FILL(.42), STROKE);
     }
-    const R = prof.radius;
-    const zLow = z1 - R;
-    addFace(faces, P, outer, z0, FILL(.37), STROKE);
-    addBand(faces, P, outer, z0, outer, zLow, FILL(.42), STROKE);
-    let prev = outer;
-    let prevZ = zLow;
-    const steps = 4;
-    for(let k = 1; k <= steps; k++){
-      const t = (k / steps) * Math.PI / 2;
-      const insetD = R * (1 - Math.cos(t));
-      const z = z1 - R + R * Math.sin(t);
-      const loop = k === steps ? FC.stockLoop(g, R) : FC.stockLoop(g, insetD);
-      addBand(faces, P, prev, prevZ, loop, z, FILL(.42), STROKE);
-      prev = loop; prevZ = z;
-    }
-    addFace(faces, P, FC.stockLoop(g, R), z1, FILL(.50), STROKE);
+    addFace3(faces, P, loops[loops.length - 1], FILL(.50), STROKE);
     paintFaces(ctx, faces);
     return true;
   }
 
   function hasBossMods(state, i, g, el){
     if(!el || el.kind !== 'boss') return false;
-    return !!(FC.elementMod(state, g, i, el) || FC.bossAddRadius(state, i) > 0);
+    return !!(FC.elementTopGeo(state, g, i, el) || FC.bossAddRadius(state, i) > 0);
   }
 
   function drawBoss3D(ctx, P, g, el, label, bad, topZ, state, i){
-    const prof = FC.elementMod(state, g, i, el);
+    const geo = FC.elementTopGeo(state, g, i, el);
     const addR = FC.bossAddRadius(state, i);
     const fillA = bad ? 'rgba(251,113,133,.20)' : FILL(.26);
     const stroke = bad ? '#fb7185' : STROKE;
@@ -110,40 +131,25 @@
     const zHi = zLo + el.depth;
     const faces = [];
     if(addR > 0){
-      let prev = FC.elementLoop(el, -addR);
-      let prevZ = zLo;
-      addFace(faces, P, prev, prevZ, FILL(.22), STROKE_SOFT);
       const steps = 4;
+      let prev = FC.elementLoop(el, -addR), prevZ = zLo;
       for(let k = 1; k <= steps; k++){
         const t = (k / steps) * Math.PI / 2;
-        const expansion = addR * (1 - Math.cos(t));
+        const expansion = addR * Math.cos(t);
         const z = zLo + addR * Math.sin(t);
         const loop = expansion <= 1e-9 ? per : FC.elementLoop(el, -expansion);
         addBand(faces, P, prev, prevZ, loop, z, FILL(.30), STROKE);
         prev = loop; prevZ = z;
       }
     }
-    if(prof && prof.kind === 'chamfer'){
-      const zLow = zHi - prof.depth;
-      const top = FC.elementLoop(el, prof.width);
-      addBand(faces, P, per, zLo, per, zLow, fillA, stroke);
-      addBand(faces, P, per, zLow, top, zHi, fillA, stroke);
-      addFace(faces, P, top, zHi, fillA, stroke);
-    } else if(prof && prof.kind === 'fillet'){
-      const R = prof.radius;
-      const zLow = zHi - R;
-      addBand(faces, P, per, zLo, per, zLow, fillA, stroke);
-      let prev = per, prevZ = zLow;
-      const steps = 4;
-      for(let k = 1; k <= steps; k++){
-        const t = (k / steps) * Math.PI / 2;
-        const insetD = R * (1 - Math.cos(t));
-        const z = zHi - R + R * Math.sin(t);
-        const loop = k === steps ? FC.elementLoop(el, R) : FC.elementLoop(el, insetD);
-        addBand(faces, P, prev, prevZ, loop, z, fillA, stroke);
-        prev = loop; prevZ = z;
+    if(geo){
+      const { loops } = bevelLoops(geo.base, geo.verts, zHi);
+      const bot = geo.base.map(p => ({ x: p.x, y: p.y, z: zLo }));
+      addBand3(faces, P, bot, loops[0], fillA, stroke);
+      for(let s = 0; s < loops.length - 1; s++){
+        addBand3(faces, P, loops[s], loops[s + 1], fillA, stroke);
       }
-      addFace(faces, P, FC.elementLoop(el, R), zHi, fillA, stroke);
+      addFace3(faces, P, loops[loops.length - 1], fillA, stroke);
     } else {
       addBand(faces, P, per, zLo, per, zHi, fillA, stroke);
       addFace(faces, P, per, zHi, fillA, stroke);
@@ -153,29 +159,15 @@
     halo(ctx, label, c.x, c.y + 3.5, bad ? '#fb7185' : '#bae6fd');
   }
 
-  /* Вырез: накладка-фаска/скругление по верхней кромке (расширение устья). */
+  /* Вырез: накладка-фаска/скругление по верхней кромке (расширение устья; грань или ребро). */
   function drawCutOverlay3D(ctx, P, state, g, el, i, topZ){
-    const prof = FC.elementMod(state, g, i, el);
-    if(!prof) return;
+    const geo = FC.cutGeo(state, g, i, el);
+    if(!geo) return;
     const zTop = topZ != null ? Math.min(g.z1, topZ) : g.z1;
-    const per = FC.elementLoop(el, 0);
+    const { loops } = bevelLoops(geo.base, geo.verts, zTop);
     const faces = [];
-    if(prof.kind === 'chamfer'){
-      const outer = FC.elementLoop(el, -prof.width);
-      addBand(faces, P, outer, zTop, per, zTop - prof.depth, CAV, STROKE_SOFT);
-    } else {
-      const R = prof.radius;
-      let prev = FC.elementLoop(el, -R);
-      let prevZ = zTop;
-      const steps = 4;
-      for(let k = 1; k <= steps; k++){
-        const t = (k / steps) * Math.PI / 2;
-        const expansion = R * Math.cos(t);
-        const z = zTop - R * Math.sin(t);
-        const loop = expansion <= 1e-9 ? per : FC.elementLoop(el, -expansion);
-        addBand(faces, P, prev, prevZ, loop, z, CAV, STROKE_SOFT);
-        prev = loop; prevZ = z;
-      }
+    for(let s = 0; s < loops.length - 1; s++){
+      addBand3(faces, P, loops[s], loops[s + 1], CAV, STROKE_SOFT);
     }
     paintFaces(ctx, faces);
   }
@@ -186,10 +178,10 @@
     if(!prof) return;
     const r = Math.max(0.05, M.stockHoleTopD(hole) / 2);
     const zTop = topZ != null ? Math.min(g.z1, topZ) : g.z1;
-    const ring = (rad, z) => ({ pts: P3(P, M.circlePoints(hole.x, hole.y, Math.max(0.05, rad), 36), z), z });
+    const ring = (rad, z) => P3(P, M.circlePoints(hole.x, hole.y, Math.max(0.05, rad), 36), z);
     const faces = [];
     const addRing = (rA, zA, rB, zB) => {
-      const A = ring(rA, zA).pts, B = ring(rB, zB).pts;
+      const A = ring(rA, zA), B = ring(rB, zB);
       for(let i = 0; i < A.length; i++){
         const j2 = (i + 1) % A.length;
         const pts = [A[i], A[j2], B[j2], B[i]];
@@ -215,10 +207,10 @@
 
   /* ---------- вид сверху: накладки ---------- */
   function drawStockTop(ctx, T, state, g){
-    const prof = FC.stockCut(state, g, g);
-    if(!prof || !g || g.shape === 'revolve') return false;
-    const outer = FC.stockLoop(g, 0);
-    const inset = FC.stockLoop(g, prof.width);
+    const geo = FC.stockTopGeo(state, g, g);
+    if(!geo || !g || g.shape === 'revolve') return false;
+    const outer = geo.base;
+    const top = geo.base.map((p, i) => ({ x: p.x + geo.verts[i].dx, y: p.y + geo.verts[i].dy }));
     ctx.save();
     poly(ctx, outer.map(p => T(p.x, p.y)));
     ctx.fillStyle = FILL(.16);
@@ -228,7 +220,7 @@
     ctx.lineWidth = 1.1;
     ctx.stroke();
     ctx.setLineDash([]);
-    poly(ctx, inset.map(p => T(p.x, p.y)));
+    poly(ctx, top.map(p => T(p.x, p.y)));
     ctx.fillStyle = FILL(.42);
     ctx.fill();
     ctx.strokeStyle = '#93c5fd';
@@ -239,13 +231,14 @@
   }
 
   function drawElementTop(ctx, T, state, g, el, i){
-    const prof = FC.elementMod(state, g, i, el);
+    const pBoss = el.kind === 'boss' ? FC.elementTopGeo(state, g, i, el) : null;
+    const pCut = el.kind === 'cut' ? FC.cutGeo(state, g, i, el) : null;
     const addR = el.kind === 'boss' ? FC.bossAddRadius(state, i) : 0;
-    if(!prof && !(addR > 0)) return;
+    if(!pBoss && !pCut && !(addR > 0)) return;
     const per = FC.elementLoop(el, 0);
     ctx.save();
-    if(el.kind === 'cut' && prof){
-      const outer = FC.elementLoop(el, -prof.width);
+    if(el.kind === 'cut' && pCut){
+      const outer = pCut.base.map((p, k) => ({ x: p.x + pCut.verts[k].dx, y: p.y + pCut.verts[k].dy }));
       const a = outer.map(p => T(p.x, p.y));
       const b = per.slice().reverse().map(p => T(p.x, p.y));
       ctx.beginPath();
@@ -275,8 +268,9 @@
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      if(prof){
-        poly(ctx, FC.elementLoop(el, prof.width).map(p => T(p.x, p.y)));
+      if(pBoss){
+        const top = pBoss.base.map((p, k) => T(p.x + pBoss.verts[k].dx, p.y + pBoss.verts[k].dy));
+        poly(ctx, top);
         ctx.fillStyle = FILL(.30);
         ctx.fill();
         ctx.strokeStyle = STROKE;
@@ -293,10 +287,11 @@
     const r = Math.max(0.05, M.stockHoleTopD(hole) / 2);
     const expand = prof.kind === 'chamfer' ? prof.width : prof.radius;
     const c = T(hole.x, hole.y);
+    const sc = Math.hypot(T(1, 0).x - T(0, 0).x, T(1, 0).y - T(0, 0).y) || 1;
     ctx.save();
     ctx.beginPath();
-    ctx.arc(c.x, c.y, Math.max(1, (r + expand) * (T(1, 0).x - T(0, 0).x)), 0, Math.PI * 2);
-    ctx.arc(c.x, c.y, Math.max(0.5, r * (T(1, 0).x - T(0, 0).x)), 0, Math.PI * 2, true);
+    ctx.arc(c.x, c.y, Math.max(1, (r + expand) * sc), 0, Math.PI * 2);
+    ctx.arc(c.x, c.y, Math.max(0.5, r * sc), 0, Math.PI * 2, true);
     ctx.fillStyle = CAV2;
     ctx.fill('evenodd');
     ctx.strokeStyle = STROKE;
@@ -305,15 +300,45 @@
     ctx.restore();
   }
 
-  /* ---------- подсветка выбранных граней ---------- */
+  /* ---------- подсветка выбранных граней и рёбер ---------- */
   function getSelection(){
     try{ return window.ZagFaceTools && window.ZagFaceTools.getSelection ? window.ZagFaceTools.getSelection() : []; }
     catch(_){ return []; }
+  }
+  function drawEdgeSel3D(ctx, P, seg){
+    const a = P({ x: seg.a.x, y: seg.a.y, z: seg.z });
+    const b = P({ x: seg.b.x, y: seg.b.y, z: seg.z });
+    ctx.save();
+    ctx.strokeStyle = SEL_COL;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.strokeStyle = 'rgba(4,6,18,.9)';
+    ctx.lineWidth = 1.2;
+    [a, b].forEach(p => { ctx.beginPath(); ctx.arc(p.x, p.y, 4.6, 0, Math.PI * 2); ctx.stroke(); });
+    ctx.restore();
+  }
+  function drawEdgeSelTop(ctx, T, seg){
+    const a = T(seg.a.x, seg.a.y), b = T(seg.b.x, seg.b.y);
+    ctx.save();
+    ctx.strokeStyle = SEL_COL;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.fillStyle = SEL_COL;
+    [a, b].forEach(p => { ctx.beginPath(); ctx.arc(p.x, p.y, 3.4, 0, Math.PI * 2); ctx.fill(); });
+    ctx.restore();
   }
   function drawSelection3D(ctx, P, state, g){
     const keys = getSelection();
     if(!keys.length || !state || !state.stock || !g) return;
     keys.forEach(key => {
+      const pk = FC.parseKey(key);
+      if(pk && pk.kind === 'edge'){
+        const seg = FC.edgeSegment(state, g, key);
+        if(seg) drawEdgeSel3D(ctx, P, seg);
+        return;
+      }
       const fc = FC.faceContour(state, g, key);
       if(!fc) return;
       const pts = (fc.pts || []).map(p => P({ x: p.x, y: p.y, z: fc.zTop }));
@@ -332,6 +357,12 @@
     const keys = getSelection();
     if(!keys.length || !state || !state.stock || !g) return;
     keys.forEach(key => {
+      const pk = FC.parseKey(key);
+      if(pk && pk.kind === 'edge'){
+        const seg = FC.edgeSegment(state, g, key);
+        if(seg) drawEdgeSelTop(ctx, T, seg);
+        return;
+      }
       const p = FC.parseKey(key);
       if(p && p.kind === 'stock' && p.part === 'side') return;
       const fc = FC.faceContour(state, g, key);
@@ -350,11 +381,8 @@
   }
 
   /* ---------- операция CAM «обработка грани» ---------- */
-  function edgeOpFaceKey(state, g, op){
-    return op.faces && op.faces.length ? op.faces : [];
-  }
   function drawEdgeOp3D(ctx, P, state, g, op, i, col, fill){
-    const keys = edgeOpFaceKey(state, g, op);
+    const keys = op.faces && op.faces.length ? op.faces : [];
     keys.forEach(key => {
       const fc = FC.faceContour(state, g, key);
       if(!fc) return;
@@ -372,7 +400,7 @@
     });
   }
   function drawEdgeOpTop(ctx, T, state, g, op, i, col, hovered){
-    const keys = edgeOpFaceKey(state, g, op);
+    const keys = op.faces && op.faces.length ? op.faces : [];
     let cx = 0, cy = 0, cn = 0;
     keys.forEach(key => {
       const fc = FC.faceContour(state, g, key);

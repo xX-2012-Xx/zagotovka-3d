@@ -898,7 +898,23 @@
       if(out <= maxOut) return { kind: 'side', x: p1.x, y: p1.y };
       return null;
     };
-    return { W, H, pick };
+    const edgePts = window.ZagFaceCore && window.ZagFaceCore.pickEdges ? window.ZagFaceCore.pickEdges(state, g) : [];
+    const edgeSegs = edgePts.map(e => {
+      const a = P({ x: e.a.x, y: e.a.y, z: e.z }), b = P({ x: e.b.x, y: e.b.y, z: e.z });
+      return { key: e.key, x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+    });
+    const pickEdge = (mx, my) => {
+      let best = null, bd = 8.5;
+      edgeSegs.forEach(sg => {
+        const dx = sg.x2 - sg.x1, dy = sg.y2 - sg.y1;
+        const l2 = dx * dx + dy * dy;
+        const t = l2 > 1e-9 ? Math.max(0, Math.min(1, ((mx - sg.x1) * dx + (my - sg.y1) * dy) / l2)) : 0;
+        const d = Math.hypot(mx - (sg.x1 + dx * t), my - (sg.y1 + dy * t));
+        if(d < bd){ bd = d; best = sg.key; }
+      });
+      return best;
+    };
+    return { W, H, pick, pickEdge };
   }
 
   /* ---------- вид сверху ---------- */

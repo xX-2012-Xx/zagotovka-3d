@@ -2959,6 +2959,54 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
+  await test('фаска на отдельное ребро: клик по ребру в 3D, Ctrl — несколько рёбер, остальные не тронуты', async () => {
+    await click('#toProjects'); await sleep(100);
+    await click('#newProject'); await sleep(200);
+    await click('#projectOverview [data-po="stock-edit"]'); await sleep(180);
+    await click('.shape-tiles .tile[data-shape="box"]'); await sleep(180);
+    const pts = await evaluate(`(() => {
+      const cv = document.getElementById('c3d');
+      const s = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
+      const out = ZagViews.draw3D(cv, s, { az: -55, el: 28, zoom: 1 }, null, null, false);
+      const found = {};
+      for(let y = 0; y < out.H; y += 3){
+        for(let x = 0; x < out.W; x += 3){
+          const k = out.pickEdge(x, y);
+          if(k && !found[k]) found[k] = { x, y };
+        }
+      }
+      return found;
+    })()`);
+    assert(pts['stock:edge:front'] && pts['stock:edge:right'], 'рёбра должны находиться пиком: ' + JSON.stringify(pts));
+    const rect = await evaluate('(() => { const r = document.getElementById("c3d").getBoundingClientRect(); return { x: r.left, y: r.top }; })()');
+    await click('#ftChamfer'); await sleep(100);
+    await setVal('ftSize', '4'); await setVal('ftAngle', '45');
+    const clickAt = async (p, mod) => {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rect.x + p.x, y: rect.y + p.y, button: 'left', clickCount: 1, modifiers: mod || 0 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rect.x + p.x, y: rect.y + p.y, button: 'left', clickCount: 1, modifiers: mod || 0 });
+      await sleep(160);
+    };
+    await clickAt(pts['stock:edge:front']);
+    assert.deepStrictEqual(await evaluate('ZagFaceTools.getSelection()'), ['stock:edge:front'], 'клик по ребру выбирает ребро');
+    assert((await text('#ftSel')).includes('Ребро: верх заготовки'), await text('#ftSel'));
+    await clickAt(pts['stock:edge:right'], 2);
+    assert.deepStrictEqual(await evaluate('ZagFaceTools.getSelection()'), ['stock:edge:front', 'stock:edge:right'], 'Ctrl — несколько рёбер');
+    await click('#ftApply'); await sleep(220);
+    const st = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.deepStrictEqual(st.stock.faceOps[0].faces, ['stock:edge:front', 'stock:edge:right']);
+    const geo = await evaluate(`(() => {
+      const s = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
+      const g = ZagModel.geom(s);
+      const geo = ZagFaceCore.stockTopGeo(s, g, g);
+      return geo.verts.map(v => ({ x: v.x, y: v.y, depth: v.depth, dx: v.dx, dy: v.dy }));
+    })()`);
+    assert(geo.some(v => v.depth === 0), 'остальные рёбра/углы не тронуты: ' + JSON.stringify(geo));
+    assert(geo.some(v => v.depth > 0 && Math.abs(v.dy) > 1), 'переднее ребро скошено');
+    assert(geo.some(v => v.depth > 0 && Math.abs(v.dx) > 1), 'правое ребро скошено');
+    assert((await canvasInk('c3d')) > 20);
+    await click('#preset');
+  });
+
   await test('нет JS-исключений за весь прогон', async () => {
     assert.deepStrictEqual(exceptions, []);
   });

@@ -104,10 +104,10 @@
     const hint = $('ftHint');
     if(hint){
       hint.textContent = !tool
-        ? 'Выберите «Фаска» или «Скругление», затем кликните грань на 3D-виде. Ctrl — несколько граней.'
+        ? 'Кликните ребро (только это ребро) или грань (все её кромки) на 3D-виде. Ctrl — несколько.'
         : (isCh
-          ? 'Кликните грань (Ctrl — несколько). Фаска: размер и угол 0–180°; обрабатываются кромки выбранной грани.'
-          : 'Кликните грань (Ctrl — несколько). Скругление: только радиус; «Наращивать» — галтель в вогнутом стыке (основание выступа).');
+          ? 'Кликните ребро или грань (Ctrl — несколько). Фаска: размер и угол 0–180°.'
+          : 'Кликните ребро или грань (Ctrl — несколько). Скругление: только радиус; «Наращивать» — галтель в вогнутом стыке.');
     }
     const selEl = $('ftSel');
     if(selEl){
@@ -152,7 +152,7 @@
           <label class="chk face-mod-use"><input type="checkbox" data-fi-use${m.disabled ? '' : ' checked'}> вкл</label>
           <button class="icon-btn" type="button" data-fi-del title="Удалить" aria-label="Удалить ${isCh ? 'фаску' : 'скругление'} ${i + 1}">✕</button>
         </div>
-        <div class="tool-meta face-mod-faces">Грани: ${esc(FC.facesLabel(s, m.faces))}</div>
+        <div class="tool-meta face-mod-faces">Грани/рёбра: ${esc(FC.facesLabel(s, m.faces))}</div>
         <div class="grid2">${prm}</div>
       </div>`;
     }).join('');
@@ -170,7 +170,7 @@
     if(!tool){ setMsg('Сначала выберите «Фаска» или «Скругление».'); refresh(); return; }
     if(!selection.length){ setMsg('Сначала кликните нужную грань (Ctrl — несколько).'); refresh(); return; }
     const gNow = M.geom(s);
-    let faces = selection.filter(k => !!(FC.faceContour(s, gNow, k)));
+    let faces = selection.filter(k => FC.isValidKey ? FC.isValidKey(s, gNow, k) : !!(FC.faceContour(s, gNow, k)));
     if(!faces.length){ setMsg('Выбранные грани не найдены в текущей заготовке.'); refresh(); return; }
     if(tool === 'chamfer'){
       const size = paramNum('ftSize', 2), angle = paramNum('ftAngle', 45);
@@ -297,10 +297,21 @@
         if(!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
         if(!hooks.pick) return;
         const r = c.getBoundingClientRect();
-        const hit = hooks.pick(e.clientX - r.left, e.clientY - r.top);
-        const key = FC.faceKeyForHit(hit);
-        if(!key) return;
+        const mx = e.clientX - r.left, my = e.clientY - r.top;
         const tgt = target();
+        const ek = hooks.pickEdge ? hooks.pickEdge(mx, my) : null;
+        let key = null;
+        if(ek && tgt === 'stock') key = ek;
+        else {
+          const hit = hooks.pick(mx, my);
+          key = FC.faceKeyForHit(hit);
+          if(!key && ek){
+            setMsg('Отдельные рёбра пока поддерживаются для формы заготовки (окно «Заготовка»).');
+            renderToolbar();
+            return;
+          }
+        }
+        if(!key) return;
         if(tgt === 'stock' && key.startsWith('holeop:')){
           setMsg('Отверстия-операции обрабатываются в окне «Установы».');
           renderToolbar();
