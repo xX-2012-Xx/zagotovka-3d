@@ -85,10 +85,13 @@
         if(lb && lt && distXY(lb, lt) > 1e-5) strokeSeg3(ctx, P, lb, lt, dim, 1.0);
       }
     }
-    /* рёбра (митры) фаски на углах: у скругления углы идут дугами без рёбер */
+    /* рёбра (митры) фаски только на острых углах: на скруглённых углах бруска
+       и на дугах профиля рёбер нет */
     for(let i = 0; i < n; i++){
       const v = verts[i], a = verts[(i - 1 + n) % n], c = verts[(i + 1) % n];
       if(v.kind !== 'chamfer' || !(v.depth > 1e-6) || !(a.depth > 1e-6) || !(c.depth > 1e-6)) continue;
+      const tm = FC.loopTurn(base, i);
+      if(!tm || Math.abs(tm.turn) < 0.3) continue;
       const lb = ptBySrc(low, i), lt = ptBySrc(top, i);
       if(lb && lt && distXY(lb, lt) > 1e-5) strokeSeg3(ctx, P, lb, lt, dim, 1.0);
     }
@@ -343,6 +346,8 @@
     for(let i = 0; i < n; i++){
       const v = verts[i], a = verts[(i - 1 + n) % n], c = verts[(i + 1) % n];
       if(v.kind !== 'chamfer' || !(v.depth > 1e-6) || !(a.depth > 1e-6) || !(c.depth > 1e-6)) continue;
+      const tmc = FC.loopTurn(outer, i);
+      if(!tmc || Math.abs(tmc.turn) < 0.3) continue;
       const lt = ptBySrc(top, i);
       if(!lt) continue;
       const p0 = T(outer[i].x, outer[i].y), p1 = T(lt.x, lt.y);

@@ -335,4 +335,41 @@ t('CAM: скругление по верхней грани — дуги G3 на
   assert.strictEqual(rc.results[0].status, 'ok', JSON.stringify(rc.results[0].checkErrors));
 });
 
+t('стык фаски и скругления: фаска идёт прямо, скругление не затягивает её в бок', () => {
+  /* острый угол бруска: у фаски линейный профиль, у скругления дуговой, между ними узкое ребро */
+  const s = boxState(100, 60, 12);
+  s.stock.faceOps = [
+    { type: 'chamfer', faces: ['stock:edge:front'], size: 4, angle: 45 },
+    { type: 'fillet', faces: ['stock:edge:right'], radius: 4, mode: 'cut' }
+  ];
+  const g = M.geom(s);
+  const geo = FC.stockTopGeo(s, g, g);
+  const loops = FC.geoLoops(geo, g.z1).loops;
+  assert(loops.every(l => l.length === 5), 'в смешанном углу две точки профиля: ' + loops.map(l => l.length));
+  const mid = loops[2]; /* средний слой: линейный и дуговой профили расходятся */
+  const frontLeft = mid.find(q => q.src === 3), frontCorner = mid.find(q => q.src === 0 && q.split === 'in');
+  const rightCorner = mid.find(q => q.src === 0 && q.split === 'out'), rightBack = mid.find(q => q.src === 1);
+  assert(Math.abs(frontLeft.z - frontCorner.z) < 1e-6 && Math.abs(frontCorner.z - (g.z1 - 2)) < 1e-6,
+    'фаска — прямые слои по z: ' + JSON.stringify([frontLeft, frontCorner]));
+  assert(Math.abs(rightCorner.z - rightBack.z) < 1e-6 && rightCorner.z > frontCorner.z + 0.5,
+    'скругление — дуговой профиль, не тянет фаску: ' + JSON.stringify([rightCorner, rightBack]));
+  assert(Math.abs(frontCorner.x - (g.x1 - 2)) < 1e-6 && Math.abs(rightCorner.x - (g.x1 - 4 * (1 - Math.cos(Math.PI / 4)))) < 0.01,
+    'фаска идёт по прямой до угла, скругление по своей дуге: ' + JSON.stringify([frontCorner, rightCorner]));
+  const top = loops[loops.length - 1];
+  const ti = top.filter(q => q.src === 0);
+  assert(ti.length === 2 && Math.abs(ti[0].x - ti[1].x) < 1e-6 && Math.abs(ti[0].y - ti[1].y) < 1e-6,
+    'наверху оба профиля сходятся в одной точке');
+  /* скруглённый брусок (r=6): без лишних разрезов на дуге, верхний контур цельный */
+  const s2 = M.emptyState();
+  s2.stock = M.newStock('box');
+  s2.stock.r = 6; s2.stock.c = 0;
+  s2.stock.faceOps = s.stock.faceOps;
+  const g2 = M.geom(s2);
+  const geo2 = FC.stockTopGeo(s2, g2, g2);
+  const loops2 = FC.geoLoops(geo2, g2.z1).loops;
+  const top2 = loops2[loops2.length - 1];
+  assert.strictEqual(top2.length, geo2.base.length, 'на скруглённом углу без лишних точек: ' + top2.length + '/' + geo2.base.length);
+  assert(top2.every(q => Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z)));
+});
+
 console.log(ok + ' face tests passed');

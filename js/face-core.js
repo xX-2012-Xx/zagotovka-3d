@@ -191,6 +191,25 @@
       n2: orient > 0 ? { x: -tm.u2.y, y: tm.u2.x } : { x: tm.u2.y, y: -tm.u2.x }
     };
   }
+  /* Тип профиля сегмента контура: у смешанного угла (фаска + скругление) соседние рёбра
+     интерполируются каждое по своему закону, а между ними остаётся узкая переходная грань. */
+  function edgeProfileType(verts, i, j){
+    const a = verts[i], b = verts[j];
+    if(!a || !b || !(a.depth > 1e-6) || !(b.depth > 1e-6)) return null;
+    const bothFil = !!(a.fil && b.fil), bothCh = !!(a.ch && b.ch);
+    if(bothFil && !bothCh) return 'fillet';
+    if(bothCh && !bothFil) return 'chamfer';
+    if(bothFil && bothCh) return 'chamfer';
+    if(a.kind === 'fillet' && b.kind === 'fillet') return 'fillet';
+    return 'chamfer';
+  }
+  function profilePointAt(v, topZ, t, type){
+    if(type === 'fillet'){
+      const w = 1 - Math.cos(t * Math.PI / 2), zm = Math.sin(t * Math.PI / 2);
+      return { x: v.x + v.dx * w, y: v.y + v.dy * w, z: topZ - v.depth * (1 - zm), w };
+    }
+    return { x: v.x + v.dx * t, y: v.y + v.dy * t, z: topZ - v.depth * (1 - t), w: t };
+  }
   /* Слои фаски/скругления: base + verts (сдвиг/глубина) + дуги в плане на углах скругления. */
   function geoLoops(geo, topZ){
     const base = geo.base, verts = geo.verts, n = base.length;
@@ -219,32 +238,59 @@
       });
       const loop = [];
       for(let i = 0; i < n; i++){
+        const v = verts[i];
         const pl = plan[i];
-        if(!pl){ loop.push(Object.assign({}, raw[i])); continue; }
-        const C = raw[i];
-        const tm = loopTurn(raw, i);
-        if(!tm){ loop.push(Object.assign({}, C)); continue; }
-        const rho = pl.cr * C.w;
-        const absT = Math.abs(tm.turn);
-        if(!(rho > 1e-5) || absT < 0.05 || absT > Math.PI * 0.94){
-          for(let k = 0; k <= pl.segs; k++) loop.push({ x: C.x, y: C.y, z: C.z, depth: C.depth, kind: C.kind, src: i, corner: k === 0 });
+        if(!pl && !(v.depth > 1e-6)){
+          loop.push(Object.assign({}, raw[i]));
           continue;
         }
-        const nn = inwardNormals(tm, orient);
-        const den = 1 + nn.n1.x * nn.n2.x + nn.n1.y * nn.n2.y;
-        if(den < 1e-4){
-          for(let k = 0; k <= pl.segs; k++) loop.push({ x: C.x, y: C.y, z: C.z, depth: C.depth, kind: C.kind, src: i, corner: k === 0 });
+        if(pl){
+          const C = raw[i];
+          const tm = loopTurn(raw, i);
+          if(!tm){
+            loop.push(Object.assign({}, C));
+            continue;
+          }
+          const rho = pl.cr * C.w;
+          const absT = Math.abs(tm.turn);
+          if(!(rho > 1e-5) || absT < 0.05 || absT > Math.PI * 0.94){
+            for(let k = 0; k <= pl.segs; k++) loop.push({ x: C.x, y: C.y, z: C.z, depth: C.depth, kind: C.kind, src: i, corner: k === 0 });
+            continue;
+          }
+          const nn = inwardNormals(tm, orient);
+          const den = 1 + nn.n1.x * nn.n2.x + nn.n1.y * nn.n2.y;
+          if(den < 1e-4){
+            for(let k = 0; k <= pl.segs; k++) loop.push({ x: C.x, y: C.y, z: C.z, depth: C.depth, kind: C.kind, src: i, corner: k === 0 });
+            continue;
+          }
+          const O = { x: C.x + rho * (nn.n1.x + nn.n2.x) / den, y: C.y + rho * (nn.n1.y + nn.n2.y) / den };
+          const T1 = { x: O.x - nn.n1.x * rho, y: O.y - nn.n1.y * rho };
+          const a1 = Math.atan2(T1.y - O.y, T1.x - O.x);
+          for(let k = 0; k <= pl.segs; k++){
+            const a = a1 + tm.turn * (k / pl.segs);
+            loop.push({
+              x: O.x + rho * Math.cos(a), y: O.y + rho * Math.sin(a), z: C.z,
+              depth: C.depth, kind: C.kind, src: i, corner: k === 0 || k === pl.segs
+            });
+          }
           continue;
         }
-        const O = { x: C.x + rho * (nn.n1.x + nn.n2.x) / den, y: C.y + rho * (nn.n1.y + nn.n2.y) / den };
-        const T1 = { x: O.x - nn.n1.x * rho, y: O.y - nn.n1.y * rho };
-        const a1 = Math.atan2(T1.y - O.y, T1.x - O.x);
-        for(let k = 0; k <= pl.segs; k++){
-          const a = a1 + tm.turn * (k / pl.segs);
-          loop.push({
-            x: O.x + rho * Math.cos(a), y: O.y + rho * Math.sin(a), z: C.z,
-            depth: C.depth, kind: C.kind, src: i, corner: k === 0 || k === pl.segs
-          });
+        const prevI = (i - 1 + n) % n, nextI = (i + 1) % n;
+        const vp = verts[prevI], vn = verts[nextI];
+        const tin = (vp.depth > 1e-6 && v.depth > 1e-6) ? edgeProfileType(verts, prevI, i) : null;
+        const tout = (vn.depth > 1e-6 && v.depth > 1e-6) ? edgeProfileType(verts, i, nextI) : null;
+        const tmix = loopTurn(base, i);
+        const sharpMix = !!(tmix && Math.abs(tmix.turn) > 0.3 && tmix.turn * orient > 0);
+        if(tin && tout && tin !== tout && sharpMix){
+          /* смешанный острый угол: у ребра фаски свой линейный профиль, у ребра скругления — дуговой */
+          const pin = profilePointAt(v, topZ, t, tin);
+          const pout = profilePointAt(v, topZ, t, tout);
+          loop.push({ x: pin.x, y: pin.y, z: pin.z, depth: v.depth, kind: tin, src: i, split: 'in' });
+          loop.push({ x: pout.x, y: pout.y, z: pout.z, depth: v.depth, kind: tout, src: i, split: 'out' });
+        } else {
+          const tp = v.kind === 'fillet' ? 'fillet' : 'chamfer';
+          const pp = profilePointAt(v, topZ, t, tp);
+          loop.push({ x: pp.x, y: pp.y, z: pp.z, depth: v.depth, kind: tp, src: i });
         }
       }
       loops.push(loop);
@@ -766,6 +812,7 @@
         v.dx = 0; v.dy = 0; v.depth = 0;
       }
       v.kind = (v.hasFil && !v.hasCh) ? 'fillet' : 'chamfer';
+      v.fil = !!v.hasFil; v.ch = !!v.hasCh;
       delete v.hasFil; delete v.hasCh;
       v.cr = 0;
       if(v.depth > 1e-6) any = true;
