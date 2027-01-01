@@ -169,6 +169,41 @@
     const pts3 = loop.map(p => ({ x: p.x, y: p.y, z }));
     addFace3(faces, P, pts3, fill, null);
   }
+  /* Видимые рёбра боковой поверхности: нижние рёбра видимых сторон и вертикальные рёбра/силуэт. */
+  function strokeBodyOutline(ctx, P, sol, color, lw){
+    const base = sol.base, z0 = sol.bottomZ;
+    if(!base || base.length < 3 || !sol.baseHeights) return;
+    const o = P({ x: 0, y: 0, z: 0 });
+    const ex = P({ x: 1, y: 0, z: 0 }), ey = P({ x: 0, y: 1, z: 0 });
+    const vx = ex.d - o.d, vy = ey.d - o.d;
+    const orient = FC.signedArea(base) >= 0 ? 1 : -1;
+    const n = base.length;
+    const normals = [];
+    for(let i = 0; i < n; i++){
+      const a = base[i], b = base[(i + 1) % n];
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+      const nx = orient > 0 ? dy / l : -dy / l;
+      const ny = orient > 0 ? -dx / l : dx / l;
+      normals.push({ x: nx, y: ny });
+    }
+    const vis = normals.map(nm => nm.x * vx + nm.y * vy > 1e-6);
+    for(let i = 0; i < n; i++){
+      if(!vis[i]) continue;
+      const a = base[i], b = base[(i + 1) % n];
+      strokePoly3(ctx, P, [{ x: a.x, y: a.y, z: z0 }, { x: b.x, y: b.y, z: z0 }], color, lw);
+    }
+    for(let i = 0; i < n; i++){
+      const prev = (i - 1 + n) % n;
+      if(!vis[i] && !vis[prev]) continue;
+      const n1 = normals[prev], n2 = normals[i];
+      const dot = n1.x * n2.x + n1.y * n2.y;
+      const silhouette = vis[i] !== vis[prev];
+      if(!silhouette && dot > Math.cos(0.35)) continue;
+      const p = base[i];
+      const h = sol.baseHeights[i] != null ? sol.baseHeights[i] : sol.topZ;
+      strokePoly3(ctx, P, [{ x: p.x, y: p.y, z: z0 }, { x: p.x, y: p.y, z: h }], color, lw);
+    }
+  }
   function drawStock3D(ctx, P, g, state){
     if(!g || g.shape === 'revolve' || !window.ZagFaceSolid) return false;
     const sol = window.ZagFaceSolid.stockSolid(state, g, g);
@@ -182,6 +217,7 @@
     else addCap3(faces, P, bot.pts, bot.z, 'rgb(66,118,152)');
     compositeOffscreen(ctx, oc => paintFaces(oc, faces), 0.55);
     strokeLoop3(ctx, P, top.pts.map(p => ({ x: p.x, y: p.y, z: top.z })), STROKE, 1.3);
+    strokeBodyOutline(ctx, P, sol, 'rgba(147,197,253,.88)', 1.15);
     strokeSolidLines(ctx, P, sol, 'rgba(147,197,253,.78)', 1.0);
     return true;
   }

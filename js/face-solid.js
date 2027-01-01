@@ -251,6 +251,27 @@
     return faces;
   }
 
+  function boundaryHeight(p, topZ, bottomZ, constraints){
+    let z = topZ;
+    constraints.forEach(con => {
+      if(!con.profiles.length) return;
+      const s0 = Math.max(0, con.nx * p.x + con.ny * p.y - con.c0);
+      con.profiles.forEach(pr => {
+        let zmax;
+        if(pr.kind === 'fillet'){
+          const R = pr.radius;
+          if(s0 >= R - 1e-9) zmax = topZ;
+          else {
+            const rr = Math.max(0, R - s0);
+            zmax = topZ - R + Math.sqrt(Math.max(0, R * R - rr * rr));
+          }
+        } else if(s0 >= pr.width - 1e-9) zmax = topZ;
+        else zmax = topZ - pr.depth + s0 * pr.depth / pr.width;
+        if(zmax < z) z = zmax;
+      });
+    });
+    return clamp(z, bottomZ, topZ);
+  }
   function buildBody(base, constraints, sharpBox, topZ, bottomZ){
     const profiles = [];
     constraints.forEach(con => con.profiles.forEach(p => profiles.push(p)));
@@ -325,8 +346,9 @@
         lines.push(loop.concat([{ x: loop[0].x, y: loop[0].y, z: zLow }]));
       }
     }
+    const baseHeights = base.map(p => boundaryHeight(p, topZ, bottomZ, constraints));
     return {
-      base, constraints, levels, faces, lines,
+      base, constraints, levels, faces, lines, baseHeights,
       topZ, bottomZ,
       bevelStartZ: bevelStart,
       bevelDepth: Math.max(1e-6, topZ - bevelStart),
