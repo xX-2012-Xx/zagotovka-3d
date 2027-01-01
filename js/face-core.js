@@ -538,6 +538,24 @@
   function isValidKey(state, g, key){
     return !!(faceContour(state, g, key) || edgeSegment(state, g, key));
   }
+  function sideWeight(p, b, side, r){
+    const rr = Math.max(0, Number(r) || 0);
+    const cl = v => clamp(v, 0, 1);
+    if(side === 'front'){
+      if(rr > 1e-9) return cl((b.y0 + rr - p.y) / rr);
+      return Math.abs(p.y - b.y0) < EDGE_TOL ? 1 : 0;
+    }
+    if(side === 'back'){
+      if(rr > 1e-9) return cl((p.y - (b.y1 - rr)) / rr);
+      return Math.abs(p.y - b.y1) < EDGE_TOL ? 1 : 0;
+    }
+    if(side === 'right'){
+      if(rr > 1e-9) return cl((p.x - (b.x1 - rr)) / rr);
+      return Math.abs(p.x - b.x1) < EDGE_TOL ? 1 : 0;
+    }
+    if(rr > 1e-9) return cl(((b.x0 + rr) - p.x) / rr);
+    return Math.abs(p.x - b.x0) < EDGE_TOL ? 1 : 0;
+  }
   function pushEdgeMods(mods, verts, state, g, opts){
     /* opts: {owner:'stock'|'el', index, el, base, dir:'in'|'out'} */
     mods.forEach(m => {
@@ -550,10 +568,13 @@
         if(opts.owner === 'stock'){
           if(pk.owner !== 'stock' || g.shape !== 'box') return;
           const v = opts.dir === 'out' ? sideOut(pk.side) : sideIn(pk.side);
-          const idxs = sideIndices(opts.base, g, pk.side);
-          idxs.forEach(i => {
-            verts[i].dx += v.x * prof.width; verts[i].dy += v.y * prof.width;
-            verts[i].depth += prof.depth;
+          const rEff = g.shape === 'box' ? Math.max(0, Number(g.rEff) || 0) : 0;
+          opts.base.forEach((p, i) => {
+            const w = sideWeight(p, g, pk.side, rEff);
+            if(w <= 1e-6) return;
+            verts[i].dx += v.x * prof.width * w;
+            verts[i].dy += v.y * prof.width * w;
+            verts[i].depth = Math.max(verts[i].depth, prof.depth * w);
             if(prof.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
           });
         } else {
@@ -563,8 +584,17 @@
           let v = null;
           if(el.shape === 'box'){
             const b = M.elementBounds(el);
-            idxs = sideIndices(opts.base, b, pk.part);
+            const rEff = Math.max(0, Math.min(Number(el.r) || 0, Math.min(b.x1 - b.x0, b.y1 - b.y0) / 2));
             v = opts.dir === 'out' ? sideOut(pk.part) : sideIn(pk.part);
+            opts.base.forEach((p, i) => {
+              const w = sideWeight(p, b, pk.part, rEff);
+              if(w <= 1e-6) return;
+              verts[i].dx += v.x * prof.width * w;
+              verts[i].dy += v.y * prof.width * w;
+              verts[i].depth = Math.max(verts[i].depth, prof.depth * w);
+              if(prof.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
+            });
+            return;
           } else if(el.shape === 'prism' && Array.isArray(el.points)){
             const n = opts.base.length;
             const k = +pk.part;
@@ -580,7 +610,7 @@
           if(!v || !idxs.length) return;
           idxs.forEach(i => {
             verts[i].dx += v.x * prof.width; verts[i].dy += v.y * prof.width;
-            verts[i].depth += prof.depth;
+            verts[i].depth = Math.max(verts[i].depth, prof.depth);
             if(prof.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
           });
         }
@@ -614,7 +644,7 @@
       for(let i = 0; i < base.length; i++){
         verts[i].dx += inset[i].x - base[i].x;
         verts[i].dy += inset[i].y - base[i].y;
-        verts[i].depth += uni.depth;
+        verts[i].depth = Math.max(verts[i].depth, uni.depth);
         if(uni.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
       }
     }
@@ -633,7 +663,7 @@
       for(let i = 0; i < base.length; i++){
         verts[i].dx += inset[i].x - base[i].x;
         verts[i].dy += inset[i].y - base[i].y;
-        verts[i].depth += uni.depth;
+        verts[i].depth = Math.max(verts[i].depth, uni.depth);
         if(uni.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
       }
     }
@@ -652,7 +682,7 @@
       for(let i = 0; i < base.length; i++){
         verts[i].dx += outer[i].x - base[i].x;
         verts[i].dy += outer[i].y - base[i].y;
-        verts[i].depth += uni.depth;
+        verts[i].depth = Math.max(verts[i].depth, uni.depth);
         if(uni.kind === 'fillet') verts[i].hasFil = true; else verts[i].hasCh = true;
       }
     }
