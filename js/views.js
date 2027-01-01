@@ -48,16 +48,6 @@
   const CAM_DRAW_ORDER = ['cut', 'plunge', 'lead', 'cycle', 'arc', 'rapid'];
   const camKindOf = seg => (seg && seg.kind) || (seg && seg.rapid ? 'rapid' : 'cut');
 
-  function toolGeom(t){
-    const d = Math.max(0.2, Number(t && t.d) || 1);
-    return {
-      r: d / 2,
-      stickout: Math.max(0.5, Number(t && t.stickout) || 50),
-      holderR: Math.max(0.2, (Number(t && t.holderD) || d * 2) / 2),
-      holderLen: Math.max(0, Number(t && t.holderLen) || 0)
-    };
-  }
-
   function drawCamPaths(ctx, proj, cam, minPx){
     if(!cam || !cam.segments) return;
     CAM_DRAW_ORDER.forEach(kind => {
@@ -92,94 +82,13 @@
     }
   }
 
-  /* Упрощённое тело инструмента (цилиндр) + державка в 3D-проекции. */
-  function drawLimb3D(ctx, P, x, y, r, z0, z1, fill, stroke){
-    if(!(z1 > z0 + 1e-6)) return;
-    const bot = M.circlePoints(x, y, r, 18).map(p => P({ x: p.x, y: p.y, z: z0 }));
-    const top = M.circlePoints(x, y, r, 18).map(p => P({ x: p.x, y: p.y, z: z1 }));
-    let minB = 0, maxB = 0, minT = 0, maxT = 0;
-    for(let i = 1; i < bot.length; i++){
-      if(bot[i].x < bot[minB].x) minB = i;
-      if(bot[i].x > bot[maxB].x) maxB = i;
-      if(top[i].x < top[minT].x) minT = i;
-      if(top[i].x > top[maxT].x) maxT = i;
-    }
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(bot[minB].x, bot[minB].y);
-    ctx.lineTo(top[minT].x, top[minT].y);
-    ctx.lineTo(top[maxT].x, top[maxT].y);
-    ctx.lineTo(bot[maxB].x, bot[maxB].y);
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    polygonPath(ctx, top);
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
-    polygonPath(ctx, bot);
-    ctx.globalAlpha = 0.7;
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-    ctx.restore();
-  }
-
+  /* Реальная геометрия и цвет инструмента — модуль js/tool-draw.js. */
   function drawTool3D(ctx, P, anim){
-    if(!anim || !anim.tool) return;
-    const g = toolGeom(anim.tool);
-    const x = anim.x, y = anim.y, z = anim.z;
-    if(anim.showTool !== false){
-      /* для наглядности тело и державка показаны короче реального вылета */
-      const bodyLen = Math.min(g.stickout, 14 + g.r * 1.2);
-      const hLen = Math.min(g.holderLen, 26);
-      drawLimb3D(ctx, P, x, y, g.holderR, z + bodyLen, z + bodyLen + hLen,
-        'rgba(148,163,184,.13)', 'rgba(148,163,184,.72)');
-      drawLimb3D(ctx, P, x, y, g.r, z, z + bodyLen,
-        'rgba(226,232,240,.15)', 'rgba(226,232,240,.88)');
-    }
-    const c = P({ x, y, z });
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(c.x, c.y, anim.showTool !== false ? 4 : 3.2, 0, Math.PI * 2);
-    ctx.fillStyle = '#f8fafc';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(8,12,28,.9)';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    ctx.restore();
+    if(window.ZagToolDraw) window.ZagToolDraw.draw3D(ctx, P, anim);
   }
 
   function drawToolTop(ctx, T, anim, scale){
-    if(!anim || !anim.tool) return;
-    const g = toolGeom(anim.tool);
-    const c = T(anim.x, anim.y);
-    ctx.save();
-    if(anim.showTool !== false){
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, Math.max(6, g.holderR * scale), 0, Math.PI * 2);
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = 'rgba(148,163,184,.5)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, Math.max(3, g.r * scale), 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(248,250,252,.22)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(248,250,252,.95)';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.arc(c.x, c.y, 2.4, 0, Math.PI * 2);
-    ctx.fillStyle = '#f8fafc';
-    ctx.fill();
-    ctx.restore();
+    if(window.ZagToolDraw) window.ZagToolDraw.drawTop(ctx, T, anim, scale);
   }
 
   /* ---------- canvas helpers ---------- */
