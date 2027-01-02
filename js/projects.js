@@ -54,7 +54,9 @@
       loadProjectBtn: $('loadProjectBtn'), loadProjectFile: $('loadProjectFile'),
       toProjects: $('toProjects'), name: $('projectName'), steps: $('projectSteps'),
       save: $('save'), loadBtn: $('loadBtn'), load: $('load'),
-      stepIntro: $('stepIntro'), stepBack: $('stepBack'), stepNext: $('stepNext'), stepCount: $('stepCount')
+      stepIntro: $('stepIntro'), stepBack: $('stepBack'), stepNext: $('stepNext'), stepCount: $('stepCount'),
+      shellNav: $('windowNav'), shellSub: $('windowSubnav'), shellWcs: $('shellWcs'), shellCtx: $('shellCtx'),
+      windowKicker: $('windowKicker')
     };
     let db = { activeId: null, items: [] };
     let activeStep = 'stock';
@@ -114,9 +116,38 @@
     function updateBar(){
       const p = current();
       if(el.name) el.name.value = p ? p.name : '';
+      updateShell();
+    }
+    function updateShell(st){
+      const cur = st || (opts.getState ? opts.getState() : null);
+      const win = windowOf(activeStep);
+      const wi = WINDOW_INFO[win] || WINDOW_INFO.stock;
+      if(el.shellWcs) el.shellWcs.textContent = (cur && cur.wcs) || 'G54';
+      const setups = cur && Array.isArray(cur.setups) ? cur.setups : [];
+      const ai = cur && Number.isInteger(cur.activeSetup) ? cur.activeSetup : 0;
+      const setupNo = setups.length ? Math.min(Math.max(ai, 0), setups.length - 1) + 1 : 0;
+      const stepNames = { stock: 'Заготовка', fixture: 'Зажимы', coords: 'Координаты и нули', machining: 'Обработка', program: 'Программа' };
+      if(el.shellCtx){
+        el.shellCtx.textContent = win === 'setups'
+          ? (stepNames[activeStep] || 'Установы') + (setupNo ? ' · Установ ' + setupNo : ' · нет установа')
+          : (stepNames[activeStep] || wi[0]);
+      }
+      if(el.windowKicker) el.windowKicker.textContent = 'Окно проекта · ' + wi[0];
     }
     function applyStep(){
       const win = windowOf(activeStep);
+      document.querySelectorAll('#windowNav [data-win-tab]').forEach(b => {
+        const on = b.dataset.winTab === win;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      document.querySelectorAll('#windowSubnav [data-sub-step]').forEach(b => {
+        const on = b.dataset.subStep === activeStep;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      if(el.shellSub) el.shellSub.classList.toggle('hidden', win !== 'setups');
+      updateShell();
       document.querySelectorAll('#projectSteps button').forEach(b => {
         const on = b.dataset.step === activeStep;
         b.classList.toggle('active', on);
@@ -163,6 +194,7 @@
         let p = current();
         if(!p && hasContent(st)) p = createFrom(st, false);
         if(p){ p.state = clone(st); p.updated = Date.now(); saveDb(); }
+        updateShell(st);
       }catch(_){}
     }
     function newProject(){
@@ -259,6 +291,23 @@
     }
 
     function bind(){
+      if(el.shellNav){
+        el.shellNav.addEventListener('click', e => {
+          const b = e.target.closest('[data-win-tab]');
+          if(!b) return;
+          const win = b.dataset.winTab;
+          if(win === 'stock') setStep('stock');
+          else if(win === 'fixture') setStep('fixture');
+          else setStep(windowOf(activeStep) === 'setups' ? activeStep : 'machining');
+        });
+      }
+      if(el.shellSub){
+        el.shellSub.addEventListener('click', e => {
+          const b = e.target.closest('[data-sub-step]');
+          if(!b) return;
+          setStep(b.dataset.subStep);
+        });
+      }
       if(el.newBtn) el.newBtn.addEventListener('click', newProject);
       if(el.toProjects) el.toProjects.addEventListener('click', () => {
         const st = opts.getState();
@@ -337,6 +386,7 @@
       p.updated = Date.now();
       saveDb();
       if(el.name && document.activeElement !== el.name) el.name.value = p.name;
+      updateShell();
     }
     function getName(){ const p = current(); return p ? p.name : ''; }
     return {

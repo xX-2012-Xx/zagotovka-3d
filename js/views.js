@@ -152,21 +152,56 @@
   function drawStockFaces(ctx, per2d, g, P){
     const top = per2d.map(p => P({ x: p.x, y: p.y, z: g.z1 }));
     const bot = per2d.map(p => P({ x: p.x, y: p.y, z: g.z0 }));
-    const faces = [{ pts: top, alpha: 0.50 }, { pts: bot, alpha: 0.37 }];
-    for(let i = 0; i < per2d.length; i++){
-      const j = (i + 1) % per2d.length;
+    const n = per2d.length;
+    const faces = [{ pts: top, alpha: 0.50, cap: true }, { pts: bot, alpha: 0.37, cap: true }];
+    for(let i = 0; i < n; i++){
+      const j = (i + 1) % n;
       faces.push({ pts: [bot[i], bot[j], top[j], top[i]], alpha: 0.42 });
     }
     faces.forEach(f => { f.depth = f.pts.reduce((a, p) => a + p.d, 0) / f.pts.length; });
     faces.sort((a, b) => a.depth - b.depth);
+    const fillCol = a => 'rgba(56,120,180,' + a + ')';
+    const edgeCol = 'rgba(147,197,253,.92)';
     faces.forEach(f => {
       polygonPath(ctx, f.pts);
-      ctx.fillStyle = `rgba(${COL.stockFill},${f.alpha})`;
+      ctx.fillStyle = fillCol(f.alpha);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(147,197,253,.95)';
-      ctx.lineWidth = 1.3;
-      ctx.stroke();
+      if(f.cap){
+        ctx.strokeStyle = edgeCol;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+      }
     });
+    /* видимые боковые рёбра/силуэт: без линий на каждой грани скругления */
+    const o = P({ x: 0, y: 0, z: 0 });
+    const ex = P({ x: 1, y: 0, z: 0 }), ey = P({ x: 0, y: 1, z: 0 });
+    const vx = ex.d - o.d, vy = ey.d - o.d;
+    const orient = M.signedArea(per2d) >= 0 ? 1 : -1;
+    const normals = [];
+    for(let i = 0; i < n; i++){
+      const a = per2d[i], b = per2d[(i + 1) % n];
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+      normals.push({ x: orient > 0 ? dy / l : -dy / l, y: orient > 0 ? -dx / l : dx / l });
+    }
+    const vis = normals.map(nm => nm.x * vx + nm.y * vy > 1e-6);
+    ctx.save();
+    ctx.strokeStyle = edgeCol;
+    ctx.lineWidth = 1.1;
+    ctx.lineCap = 'round';
+    for(let i = 0; i < n; i++){
+      if(!vis[i]) continue;
+      const a = bot[i], b = bot[(i + 1) % n];
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    for(let i = 0; i < n; i++){
+      const prev = (i - 1 + n) % n;
+      if(!vis[i] && !vis[prev]) continue;
+      const dot = normals[prev].x * normals[i].x + normals[prev].y * normals[i].y;
+      if(vis[i] === vis[prev] && dot > Math.cos(0.35)) continue;
+      const a = bot[i], b = top[i];
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    ctx.restore();
   }
 
   /* ---------- результат обработки: снятый торцеванием слой ---------- */
