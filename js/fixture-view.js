@@ -158,8 +158,8 @@
     }));
     const spanU = Math.max(1e-6, maxU - minU), spanV = Math.max(1e-6, maxV - minV);
     const scale = Math.min(Math.max(40, W - 56) / spanU, Math.max(40, H - 64) / spanV) * view.zoom;
-    const ox = W / 2 - ((minU + maxU) / 2) * scale;
-    const oy = H / 2 + ((minV + maxV) / 2) * scale;
+    const ox = W / 2 - ((minU + maxU) / 2) * scale + (Number(view.panX) || 0);
+    const oy = H / 2 + ((minV + maxV) / 2) * scale + (Number(view.panY) || 0);
     const P = p => {
       const l = loc(p);
       return { x: ox + l.u * scale, y: oy - l.v * scale, d: l.d };

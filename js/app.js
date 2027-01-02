@@ -54,7 +54,7 @@
   const EMPTY_3D = '<div class="es-ico">▦</div><h3>Заготовка ещё не создана</h3><p>Выберите форму в карточке «Заготовка» слева или нарисуйте эскиз — здесь появится объём.</p>';
   const EMPTY_2D = '<div class="es-ico">✎</div><h3>Пока пусто</h3><p>Создайте заготовку: выберите форму слева или нарисуйте контур по эскизу.</p>';
   const SKETCH_3D = '<div class="es-ico">✎</div><h3>Режим эскиза</h3><p>Нарисуйте контур в окне справа (вид сверху). После создания заготовки здесь появится 3D-вид.</p>';
-  const view = { az: -55, el: 28, zoom: 1 };
+  const view = { az: -55, el: 28, zoom: 1, panX: 0, panY: 0 };
   const VIEW_ORDER = ['top', 'front', 'left'];
   const VIEW_LABELS = { top: 'Вид сверху', front: 'Вид спереди', left: 'Вид слева' };
   const VIEW_HINTS = {
@@ -2616,12 +2616,7 @@
       if(state.stock && !sketch.active) view3dInfo = drawMain3D(resultModeOn());
     });
   }
-  function resetView3D(){
-    view.az = -55;
-    view.el = 28;
-    view.zoom = 1;
-    schedule3D();
-  }
+  function resetView3D(){ view.az = -55; view.el = 28; view.zoom = 1; view.panX = 0; view.panY = 0; schedule3D(); }
   let drag = null;
   els.c3d.addEventListener('pointerdown', e => {
     if(!state.stock || sketch.active) return;
@@ -2652,8 +2647,11 @@
   els.c3d.addEventListener('wheel', e => {
     if(!state.stock || sketch.active) return;
     e.preventDefault();
-    view.zoom = Math.max(0.45, Math.min(3.5, view.zoom * Math.exp(-e.deltaY * 0.0012)));
-    schedule3D();
+    const r = els.c3d.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const z0 = view.zoom, z1 = Math.max(0.45, Math.min(3.5, z0 * Math.exp(-e.deltaY * 0.0012)));
+    const ratio = z1 / z0, nx = mx - r.width / 2, ny = my - r.height / 2;
+    view.panX = nx - (nx - (view.panX || 0)) * ratio; view.panY = ny - (ny - (view.panY || 0)) * ratio;
+    view.zoom = z1; schedule3D();
   }, { passive: false });
   els.c3d.addEventListener('dblclick', e => {
     if(!state.stock || sketch.active) return;
@@ -2677,7 +2675,7 @@
     else if(e.key === 'ArrowDown') view.el = Math.min(85, view.el + 4);
     else if(e.key === '+' || e.key === '=') view.zoom = Math.min(3.5, view.zoom * 1.1);
     else if(e.key === '-' || e.key === '_') view.zoom = Math.max(0.45, view.zoom / 1.1);
-    else if(e.key === '0' || e.key === 'Home'){ view.az = -55; view.el = 28; view.zoom = 1; }
+    else if(e.key === '0' || e.key === 'Home'){ view.az = -55; view.el = 28; view.zoom = 1; view.panX = 0; view.panY = 0; }
     else used = false;
     if(used){ e.preventDefault(); schedule3D(); }
   });

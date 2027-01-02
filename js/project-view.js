@@ -76,11 +76,16 @@
     c.addEventListener('pointercancel', end);
     c.addEventListener('wheel', e => {
       e.preventDefault();
-      view.zoom = Math.max(0.5, Math.min(2.5, view.zoom * (e.deltaY < 0 ? 1.1 : 0.9)));
+      const r = c.getBoundingClientRect();
+      const z0 = view.zoom, z1 = Math.max(0.5, Math.min(2.5, z0 * (e.deltaY < 0 ? 1.1 : 0.9)));
+      const ratio = z1 / z0, nx = (e.clientX - r.left) - r.width / 2, ny = (e.clientY - r.top) - r.height / 2;
+      view.panX = nx - (nx - (view.panX || 0)) * ratio;
+      view.panY = ny - (ny - (view.panY || 0)) * ratio;
+      view.zoom = z1;
       drawFn(state());
     }, { passive: false });
     c.addEventListener('dblclick', () => {
-      view.az = -55; view.el = 28; view.zoom = 1;
+      view.az = -55; view.el = 28; view.zoom = 1; view.panX = 0; view.panY = 0;
       drawFn(state());
     });
   }

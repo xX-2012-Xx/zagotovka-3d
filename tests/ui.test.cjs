@@ -3133,6 +3133,43 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(await hidden('#sketchPanel'), true);
   });
 
+  await test('3D-вид: колесо мыши приближает к курсору, точка под курсором остаётся на месте', async () => {
+    if(await evaluate('document.body.dataset.window') !== 'stock'){
+      await click('#windowNav [data-win-tab="stock"]'); await sleep(200);
+    }
+    await evaluate(`(() => {
+      window.__origDraw3D = ZagViews.draw3D;
+      ZagViews.draw3D = function(cv, st, vw){ window.__capView = vw; return window.__origDraw3D.apply(this, arguments); };
+      document.getElementById('c3d').dispatchEvent(new KeyboardEvent('keydown', { key: '0', bubbles: true }));
+    })()`);
+    await sleep(180);
+    const rect = await evaluate(`(() => { const r = document.getElementById('c3d').getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
+    const mx = rect.width * 0.25, my = rect.height * 0.3;
+    const sx = rect.left + mx, sy = rect.top + my;
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sx, y: sy, deltaX: 0, deltaY: -240 });
+    await sleep(240);
+    const v1 = await evaluate('JSON.parse(JSON.stringify(window.__capView))');
+    assert(v1.zoom > 1.2 && v1.zoom < 1.5, 'zoom1=' + v1.zoom);
+    const ex = (mx - rect.width / 2) * (1 - v1.zoom);
+    const ey = (my - rect.height / 2) * (1 - v1.zoom);
+    assert(Math.abs(v1.panX - ex) < 0.6 && Math.abs(v1.panY - ey) < 0.6, 'pan1=' + v1.panX + ',' + v1.panY + ' expected=' + ex + ',' + ey);
+    const zoomBefore2 = v1.zoom, panXBefore2 = v1.panX, panYBefore2 = v1.panY;
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sx, y: sy, deltaX: 0, deltaY: -240 });
+    await sleep(240);
+    const v2 = await evaluate('JSON.parse(JSON.stringify(window.__capView))');
+    const ratio2 = v2.zoom / zoomBefore2;
+    const ex2 = (mx - rect.width / 2) - ((mx - rect.width / 2) - panXBefore2) * ratio2;
+    const ey2 = (my - rect.height / 2) - ((my - rect.height / 2) - panYBefore2) * ratio2;
+    assert(Math.abs(v2.panX - ex2) < 0.6 && Math.abs(v2.panY - ey2) < 0.6, 'pan2=' + v2.panX + ',' + v2.panY + ' expected=' + ex2 + ',' + ey2);
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sx, y: sy, deltaX: 0, deltaY: 240 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sx, y: sy, deltaX: 0, deltaY: 240 });
+    await sleep(240);
+    const v3 = await evaluate('JSON.parse(JSON.stringify(window.__capView))');
+    assert(Math.abs(v3.zoom - 1) < 1e-6 && Math.abs(v3.panX) < 0.01 && Math.abs(v3.panY) < 0.01, 'restore=' + JSON.stringify(v3));
+    await evaluate(`(() => { ZagViews.draw3D = window.__origDraw3D; delete window.__origDraw3D; delete window.__capView; })()`);
+    assert((await canvasInk('c3d')) > 20);
+  });
+
   await test('нет JS-исключений за весь прогон', async () => {
     assert.deepStrictEqual(exceptions, []);
   });

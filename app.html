@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20270102l">
+<link rel="stylesheet" href="css/site.css?v=20270102m">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -123,7 +123,7 @@
       <button class="mini primary po-stock-action" type="button" data-po="stock-edit">Задать заготовку</button>
     </div>
     <div id="poStockPresent" class="po-present hidden">
-      <div class="po-view-wrap"><canvas id="poStockCanvas" aria-label="3D-модель заготовки (вращать мышью)"></canvas><span class="po-hint">ЛКМ/касание — вращать · колесо — масштаб · двойной клик — сброс</span></div>
+      <div class="po-view-wrap"><canvas id="poStockCanvas" aria-label="3D-модель заготовки (вращать мышью)"></canvas><span class="po-hint">ЛКМ/касание — вращать · колесо — масштаб к курсору · двойной клик — сброс</span></div>
       <div class="po-actions"><button class="mini primary po-stock-action" type="button" data-po="stock-edit">Изменить</button></div>
     </div>
   </section>
@@ -135,7 +135,7 @@
       <button class="mini primary" type="button" id="poFixtureEmptyBtn" title="Задать тиски, патрон или прижимы">Задать зажимы</button>
     </div>
     <div id="poFixturePresent" class="po-present hidden">
-      <div class="po-view-wrap"><canvas id="poFixtureCanvas" aria-label="3D-модель зажимов (вращать мышью)"></canvas><span class="po-hint">ЛКМ/касание — вращать · колесо — масштаб · двойной клик — сброс</span></div>
+      <div class="po-view-wrap"><canvas id="poFixtureCanvas" aria-label="3D-модель зажимов (вращать мышью)"></canvas><span class="po-hint">ЛКМ/касание — вращать · колесо — масштаб к курсору · двойной клик — сброс</span></div>
       <div class="po-actions"><button class="mini primary" type="button" id="poFixtureEdit">Изменить</button></div>
     </div>
   </section>
@@ -733,7 +733,7 @@
           <span class="ft-msg" id="ftMsg" role="status"></span>
         </div>
       </div>
-      <div class="vhint">ЛКМ или касание — вращать · колесо — масштаб · двойной клик по грани — меню, по пустому — сброс</div>
+      <div class="vhint">ЛКМ или касание — вращать · колесо — масштаб к курсору · двойной клик по грани — меню, по пустому — сброс</div>
       <div class="empty-state" id="empty3d"></div>
     </div>
     <div class="view" id="viewTop">
@@ -757,35 +757,35 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20270102l"></script>
-<script src="js/tools.js?v=20270102l"></script>
-<script src="js/model.js?v=20270102l"></script>
-<script src="js/geom-core.js?v=20270102l"></script>
-<script src="js/face-core.js?v=20270102l"></script>
-<script src="js/face-solid.js?v=20270102l"></script>
-<script src="js/face-draw.js?v=20270102l"></script>
-<script src="js/face-tools.js?v=20270102l"></script>
-<script src="js/stock-tree.js?v=20270102l"></script>
-<script src="js/fixture.js?v=20270102l"></script>
-<script src="js/fixture-draw.js?v=20270102l"></script>
-<script src="js/fixture-view.js?v=20270102l"></script>
-<script src="js/fixture-ui.js?v=20270102l"></script>
-<script src="js/fixture-config.js?v=20270102l"></script>
-<script src="js/setup-view.js?v=20270102l"></script>
-<script src="js/tool-draw.js?v=20270102l"></script>
-<script src="js/views.js?v=20270102l"></script>
-<script src="js/datum.js?v=20270102l"></script>
-<script src="js/sketches.js?v=20270102l"></script>
-<script src="js/face-path.js?v=20270102l"></script>
-<script src="js/cam.js?v=20270102l"></script>
-<script src="js/tool-library.js?v=20270102l"></script>
-<script src="js/replay.js?v=20270102l"></script>
-<script src="js/exporters.js?v=20270102l"></script>
-<script src="js/projects.js?v=20270102l"></script>
-<script src="js/sketch-dims.js?v=20270102l"></script>
-<script src="js/side-features.js?v=20270102l"></script>
-<script src="js/setups.js?v=20270102l"></script>
-<script src="js/project-view.js?v=20270102l"></script>
-<script src="js/app.js?v=20270102l"></script>
+<script src="js/bg.js?v=20270102m"></script>
+<script src="js/tools.js?v=20270102m"></script>
+<script src="js/model.js?v=20270102m"></script>
+<script src="js/geom-core.js?v=20270102m"></script>
+<script src="js/face-core.js?v=20270102m"></script>
+<script src="js/face-solid.js?v=20270102m"></script>
+<script src="js/face-draw.js?v=20270102m"></script>
+<script src="js/face-tools.js?v=20270102m"></script>
+<script src="js/stock-tree.js?v=20270102m"></script>
+<script src="js/fixture.js?v=20270102m"></script>
+<script src="js/fixture-draw.js?v=20270102m"></script>
+<script src="js/fixture-view.js?v=20270102m"></script>
+<script src="js/fixture-ui.js?v=20270102m"></script>
+<script src="js/fixture-config.js?v=20270102m"></script>
+<script src="js/setup-view.js?v=20270102m"></script>
+<script src="js/tool-draw.js?v=20270102m"></script>
+<script src="js/views.js?v=20270102m"></script>
+<script src="js/datum.js?v=20270102m"></script>
+<script src="js/sketches.js?v=20270102m"></script>
+<script src="js/face-path.js?v=20270102m"></script>
+<script src="js/cam.js?v=20270102m"></script>
+<script src="js/tool-library.js?v=20270102m"></script>
+<script src="js/replay.js?v=20270102m"></script>
+<script src="js/exporters.js?v=20270102m"></script>
+<script src="js/projects.js?v=20270102m"></script>
+<script src="js/sketch-dims.js?v=20270102m"></script>
+<script src="js/side-features.js?v=20270102m"></script>
+<script src="js/setups.js?v=20270102m"></script>
+<script src="js/project-view.js?v=20270102m"></script>
+<script src="js/app.js?v=20270102m"></script>
 </body>
 </html>
