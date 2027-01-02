@@ -70,7 +70,6 @@ tests/            автотесты и стражи: links, architecture, model
 eslint.config.js  линтер (ESLint flat config); eslint — единственная devDependency (npm ci)
 coverage-baseline.json  baseline покрытия ядра (храповик только вверх)
 .github/workflows/ci.yml  CI: check + тесты + lint + coverage + UI-тест (Node 22)
-AGENTS.md         правила проекта и обязательные проверки перед коммитом
 ```
 
 ## Проекты, шаги и зажим (этап 1)
@@ -728,8 +727,7 @@ npm run coverage   # покрытие ядра через NODE_V8_COVERAGE, не
   `npm.cmd test` / `npm.cmd run test:ui`.
 - CI (`.github/workflows/ci.yml`, GitHub Actions, Node 22, `permissions: contents: read`, экшены
   закреплены на commit SHA): `npm ci`, `check`, `test`, `lint`, `coverage`, `test:ui`.
-- `AGENTS.md` в корне — правила проекта и обязательные проверки перед коммитом; `.gitignore`
-  исключает `node_modules/` и `.coverage-tmp/`.
+- `.gitignore` исключает `node_modules/` и `.coverage-tmp/`.
 
 Сгенерированный `.nc`
 проверялся валидатором `VMC1160\Валидатор_УП\check-nc.mjs`: ошибок нет; остаются его предупреждения
