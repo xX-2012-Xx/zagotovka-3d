@@ -82,6 +82,23 @@
   }
 
   /* ---------- пересечения базовых поверхностей ---------- */
+  /* Кадр стандартной плоскости модели: origin + u + v + normal (u×v=normal). */
+  function planeFrame(kind){
+    const frames = {
+      xy: { kind: 'xy', origin: v(0, 0, 0), u: v(1, 0, 0), v: v(0, 1, 0), normal: v(0, 0, 1) },
+      xz: { kind: 'xz', origin: v(0, 0, 0), u: v(1, 0, 0), v: v(0, 0, 1), normal: v(0, -1, 0) },
+      yz: { kind: 'yz', origin: v(0, 0, 0), u: v(0, 1, 0), v: v(0, 0, 1), normal: v(1, 0, 0) }
+    };
+    const f = frames[kind] || frames.xy;
+    return { kind: f.kind, origin: f.origin, u: f.u, v: f.v, normal: f.normal };
+  }
+  function frameToWorld(frame, a, b){
+    return add(frame.origin, add(mul(frame.u, a), mul(frame.v, b)));
+  }
+  function worldToFrame(frame, p){
+    const q = sub(p, frame.origin);
+    return { a: dot(q, frame.u), b: dot(q, frame.v), n: dot(q, frame.normal) };
+  }
   function linePlane(line, pl){
     const den = dot(line.dir, pl.normal);
     if(Math.abs(den) < 1e-12) return null;
@@ -336,7 +353,7 @@
 
   window.ZagGeomCore = {
     EPS, v, add, sub, mul, dot, cross, len, dist, eq, unit,
-    line3, arc3, circle3, plane, cylinder,
+    line3, arc3, circle3, plane, cylinder, planeFrame, frameToWorld, worldToFrame,
     linePlane, planePlane,
     chamferDims, chamferInset, filletInset,
     face, use, stockSolid

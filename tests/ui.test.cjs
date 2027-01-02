@@ -3007,6 +3007,38 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await click('#preset');
   });
 
+  await test('начало координат: плоскости и оси в дереве, переключение видимости и активной плоскости', async () => {
+    if(await evaluate('document.body.dataset.window') !== 'stock'){
+      await click('#windowNav [data-win-tab="stock"]'); await sleep(200);
+    }
+    assert.strictEqual(await evaluate('document.body.dataset.window'), 'stock');
+    assert((await text('#treeDatum')).includes('Начало координат'));
+    assert((await text('#treeDatum')).includes('Стандартные плоскости'));
+    assert((await text('#treeDatum')).includes('Оси модели'));
+    assert.deepStrictEqual(await evaluate('ZagDatum.config().planes'), { xy: true, xz: true, yz: true });
+    assert((await canvasInk('c3d')) > 20);
+    assert((await canvasInk('ctop')) > 20);
+    await evaluate('document.querySelector(\'[data-datum-plane="xz"]\').click()');
+    await sleep(160);
+    assert.strictEqual(await evaluate('ZagDatum.config().planes.xz'), false);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-datum-v1")).planes.xz'), false);
+    await click('[data-datum-active="yz"]');
+    await sleep(160);
+    assert.strictEqual(await evaluate('ZagDatum.config().active'), 'yz');
+    assert((await text('#datumActiveLabel')).includes('YZ'));
+    await evaluate('document.querySelector(\'[data-datum-point]\').click()');
+    await sleep(160);
+    assert.strictEqual(await evaluate('ZagDatum.config().point'), false);
+    assert((await canvasInk('c3d')) > 20);
+    await click('[data-datum-active="xy"]');
+    await evaluate('document.querySelector(\'[data-datum-plane="xz"]\').click(); document.querySelector(\'[data-datum-point]\').click()');
+    await sleep(160);
+    const cfg = await evaluate('ZagDatum.config()');
+    assert.strictEqual(cfg.planes.xz, true);
+    assert.strictEqual(cfg.point, true);
+    assert.strictEqual(cfg.active, 'xy');
+  });
+
   await test('нет JS-исключений за весь прогон', async () => {
     assert.deepStrictEqual(exceptions, []);
   });

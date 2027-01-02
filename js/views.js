@@ -601,6 +601,7 @@
     const redrawBase = () => { if(!fixtureOff()) window.ZagFixtureDraw.draw3DBase(ctx, Praw, state, g, fd); };
     redrawBase();
 
+    if(window.ZagDatumDraw && window.ZagDatumDraw.draw3D) window.ZagDatumDraw.draw3D(ctx, P, state, g);
     /* ---- заготовка (в режиме результата — с опущенным торцеванием верхом) ---- */
     if(window.ZagFaceDraw && window.ZagFaceDraw.drawStock3D(ctx, P, gD, state)){ /* фаски/скругления по граням */ }
     else if(g.shape === 'box'){
@@ -852,21 +853,26 @@
       [{ x: 0, y: axisLen, z: 0 }, COL.axisY, 'Y'],
       [{ x: 0, y: 0, z: axisLen }, COL.axisZ, 'Z']
     ];
+    const dShowAxis = k => !window.ZagDatumDraw || window.ZagDatumDraw.showAxis(k);
+    const dShowPoint = () => !window.ZagDatumDraw || window.ZagDatumDraw.showPoint();
     axes.forEach(([to, color, label]) => {
+      if(!dShowAxis(label)) return;
       const tp = Praw(to);
       const ang = Math.atan2(tp.y - O.y, tp.x - O.x);
       arrowScreen(ctx, O.x, O.y, tp.x, tp.y, color, 9);
       haloText(ctx, label, tp.x + 9 * Math.cos(ang), tp.y + 9 * Math.sin(ang) + 4, color,
         'bold 13px ' + UI_FONT, 'center');
     });
-    ctx.beginPath();
-    ctx.arc(O.x, O.y, 4, 0, Math.PI * 2);
-    ctx.fillStyle = COL.white;
-    ctx.fill();
-    ctx.strokeStyle = '#050814';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    haloText(ctx, state.wcs, O.x + 9, O.y - 8, COL.white, 'bold 11px ' + UI_FONT);
+    if(dShowPoint()){
+      ctx.beginPath();
+      ctx.arc(O.x, O.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = COL.white;
+      ctx.fill();
+      ctx.strokeStyle = '#050814';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      haloText(ctx, state.wcs, O.x + 9, O.y - 8, COL.white, 'bold 11px ' + UI_FONT);
+    }
 
     if(ri) resultBadge(ctx, ri, W);
     /* инструмент в точке прогона — поверх всего */
@@ -1028,6 +1034,7 @@
       ctx.stroke();
     }
 
+    if(window.ZagDatumDraw && window.ZagDatumDraw.drawTop) window.ZagDatumDraw.drawTop(ctx, Traw, state, g, scale);
     /* заготовка */
     if(g.shape === 'box'){
       polygonPath(ctx, stockPerimeter(g).map(p => T(p.x, p.y)));
@@ -1315,18 +1322,26 @@
     const axl = Math.hypot(axp.x - O.x, axp.y - O.y) || 1, ayl = Math.hypot(ayp.x - O.x, ayp.y - O.y) || 1;
     const axx = (axp.x - O.x) / axl, axy = (axp.y - O.y) / axl;
     const ayx = (ayp.x - O.x) / ayl, ayy = (ayp.y - O.y) / ayl;
-    arrowScreen(ctx, O.x, O.y, O.x + axx * alen, O.y + axy * alen, COL.axisX, 8);
-    haloText(ctx, 'X', O.x + axx * (alen + 12), O.y + axy * (alen + 12) + 4, COL.axisX, 'bold 12px ' + UI_FONT, 'center');
-    arrowScreen(ctx, O.x, O.y, O.x + ayx * alen, O.y + ayy * alen, COL.axisY, 8);
-    haloText(ctx, 'Y', O.x + ayx * (alen + 14), O.y + ayy * (alen + 14) + 4, COL.axisY, 'bold 12px ' + UI_FONT, 'center');
-    ctx.beginPath();
-    ctx.arc(O.x, O.y, 4, 0, Math.PI * 2);
-    ctx.fillStyle = COL.white;
-    ctx.fill();
-    ctx.strokeStyle = '#050814';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    haloText(ctx, state.wcs, O.x + 8, O.y + 16, COL.white, 'bold 11px ' + UI_FONT, 'left');
+    const dtAxis = k => !window.ZagDatumDraw || window.ZagDatumDraw.showAxis(k);
+    const dtPoint = () => !window.ZagDatumDraw || window.ZagDatumDraw.showPoint();
+    if(dtAxis('x')){
+      arrowScreen(ctx, O.x, O.y, O.x + axx * alen, O.y + axy * alen, COL.axisX, 8);
+      haloText(ctx, 'X', O.x + axx * (alen + 12), O.y + axy * (alen + 12) + 4, COL.axisX, 'bold 12px ' + UI_FONT, 'center');
+    }
+    if(dtAxis('y')){
+      arrowScreen(ctx, O.x, O.y, O.x + ayx * alen, O.y + ayy * alen, COL.axisY, 8);
+      haloText(ctx, 'Y', O.x + ayx * (alen + 14), O.y + ayy * (alen + 14) + 4, COL.axisY, 'bold 12px ' + UI_FONT, 'center');
+    }
+    if(dtPoint()){
+      ctx.beginPath();
+      ctx.arc(O.x, O.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = COL.white;
+      ctx.fill();
+      ctx.strokeStyle = '#050814';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      haloText(ctx, state.wcs, O.x + 8, O.y + 16, COL.white, 'bold 11px ' + UI_FONT, 'left');
+    }
 
     /* размеры / подпись */
     const br = T(g.x1, g.y0);

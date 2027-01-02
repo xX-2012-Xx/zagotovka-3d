@@ -1255,3 +1255,29 @@ body.page-app .ft-msg{color:#86efac}
 body.page-app .site-header{height:48px;min-height:48px;padding-top:0;padding-bottom:0;align-items:center}
 .shell-top{height:56px;min-height:56px;padding-top:0;padding-bottom:0;flex-wrap:nowrap;align-items:center;overflow-x:auto;overflow-y:hidden}
 @media (max-width:840px){.shell-top{height:auto;min-height:56px;padding-top:7px;padding-bottom:7px;flex-wrap:wrap;overflow:visible}}
+
+/* ---------- начало координат в дереве ---------- */
+.tree-datum{margin-top:8px;padding-left:0;border-left:0}
+.tree-datum > .tree-group-head{margin-bottom:5px}
+.tree-datum .tree-toggle{background:#101b29;border-color:#2b435d;color:#bfdbfe}
+.tree-datum .tree-toggle b{font:700 11px var(--mono);color:#e6edf7;margin-left:auto}
+.tree-datum .tree-group-body{margin:0;padding:8px;border:1px solid #1c2939;border-radius:10px;background:#0a1018}
+.datum-point-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:7px}
+.datum-active{font-size:10.5px;color:#7f91a7}
+.datum-active b{font:700 11px var(--mono);color:#7dd3fc}
+.datum-row-title{margin:6px 0 4px;font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#66758a}
+.datum-chip-row{display:flex;flex-wrap:wrap;gap:5px}
+.datum-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:8px;border:1px solid #243449;background:#0d1420;color:#cbd8e8;font-size:11px;font-weight:600;cursor:pointer;user-select:none}
+.datum-chip:hover{border-color:#38556f;background:#111c2b}
+.datum-chip input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.datum-chip i{display:inline-block;width:9px;height:9px;border-radius:3px;border:1px solid rgba(255,255,255,.25)}
+.datum-xy i{background:#14b8a6}.datum-xz i{background:#fb7185}.datum-yz i{background:#60a5fa}
+.datum-ax i{background:#f87171}.datum-ay i{background:#4ade80}.datum-az i{background:#60a5fa}
+.datum-chip:has(input:checked){border-color:#35577a;background:#122136;color:#f1f7ff}
+.datum-chip.off{opacity:.45}
+.datum-chip.off i{background:#334155}
+.datum-plane-select{display:flex;gap:4px;margin-top:9px}
+.datum-plane-btn{flex:1 1 auto;padding:5px 7px;border-radius:7px;border:1px solid #243449;background:#0d1420;color:#8fa3ba;font:inherit;font-size:10.5px;font-weight:600;cursor:pointer;box-shadow:none}
+.datum-plane-btn:hover{border-color:#3b82f6;color:#e8f2ff;background:#13253a}
+.datum-plane-btn.active{background:#13263d;border-color:#38bdf8;color:#e0f2fe;box-shadow:inset 0 0 0 1px rgba(56,189,248,.16)}
+.tree-datum-note{margin-top:8px;font-size:10px;line-height:1.4;color:#74869c}

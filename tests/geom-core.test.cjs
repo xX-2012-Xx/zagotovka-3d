@@ -125,4 +125,24 @@ t('geom-core: цилиндр, шестигранник и призма (вкл. 
   assert.strictEqual(prism.volume, prism.areaXY * 20);
 });
 
+t('geom-core: кадры стандартных плоскостей XY/XZ/YZ и перевод координат', () => {
+  for(const k of ['xy', 'xz', 'yz']){
+    const f = G.planeFrame(k);
+    const len = v => Math.hypot(v.x, v.y, v.z);
+    assert(Math.abs(len(f.u) - 1) < 1e-12 && Math.abs(len(f.v) - 1) < 1e-12 && Math.abs(len(f.normal) - 1) < 1e-12);
+    assert(Math.abs(G.dot(f.u, f.v)) < 1e-12 && Math.abs(G.dot(f.u, f.normal)) < 1e-12 && Math.abs(G.dot(f.v, f.normal)) < 1e-12);
+    const cr = G.cross(f.u, f.v);
+    assert(Math.abs(cr.x - f.normal.x) < 1e-12 && Math.abs(cr.y - f.normal.y) < 1e-12 && Math.abs(cr.z - f.normal.z) < 1e-12);
+    const w = G.frameToWorld(f, 12.5, -7.25);
+    const back = G.worldToFrame(f, w);
+    assert(Math.abs(back.a - 12.5) < 1e-12 && Math.abs(back.b + 7.25) < 1e-12 && Math.abs(back.n) < 1e-12);
+  }
+  const fxy = G.planeFrame('xy'), fxz = G.planeFrame('xz'), fyz = G.planeFrame('yz');
+  assert(Math.abs(fxy.normal.z - 1) < 1e-12);
+  assert(Math.abs(fxz.normal.y + 1) < 1e-12);
+  assert(Math.abs(fyz.normal.x - 1) < 1e-12);
+  assert.deepStrictEqual(G.frameToWorld(fxz, 3, 4), { x: 3, y: 0, z: 4 });
+  assert.deepStrictEqual(G.frameToWorld(fyz, 3, 4), { x: 0, y: 3, z: 4 });
+});
+
 console.log(ok + ' geom-core tests passed');

@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20270102j">
+<link rel="stylesheet" href="css/site.css?v=20270102k">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -286,7 +286,36 @@
             <div class="tree-title">Дерево построения заготовки</div>
             <div class="tree-hint">Порядок построения — сверху вниз. Параметры любого пункта можно править здесь же, элементы — двигать ↑/↓, включать/выключать и удалять.</div>
 
-            <div class="tree-group tree-base" data-tree-group="base">
+                        <div class="tree-group tree-datum" data-tree-group="datum" id="treeDatum">
+              <div class="tree-group-head">
+                <button type="button" class="tree-toggle" data-tree-toggle="datum" aria-expanded="true"><span class="tree-caret" aria-hidden="true">▾</span><span class="tree-kind">Начало координат</span><b>0; 0; 0</b></button>
+              </div>
+              <div class="tree-group-body" data-tree-body="datum">
+                <div class="datum-point-row">
+                  <label class="datum-chip"><input type="checkbox" data-datum-point checked> точка 0,0,0</label>
+                  <span class="datum-active">Активная плоскость: <b id="datumActiveLabel">XY</b></span>
+                </div>
+                <div class="datum-row-title">Стандартные плоскости</div>
+                <div class="datum-chip-row">
+                  <label class="datum-chip datum-xy"><input type="checkbox" data-datum-plane="xy" checked> <i></i>XY</label>
+                  <label class="datum-chip datum-xz"><input type="checkbox" data-datum-plane="xz" checked> <i></i>XZ</label>
+                  <label class="datum-chip datum-yz"><input type="checkbox" data-datum-plane="yz" checked> <i></i>YZ</label>
+                </div>
+                <div class="datum-row-title">Оси модели</div>
+                <div class="datum-chip-row">
+                  <label class="datum-chip datum-ax"><input type="checkbox" data-datum-axis="x" checked> <i></i>X</label>
+                  <label class="datum-chip datum-ay"><input type="checkbox" data-datum-axis="y" checked> <i></i>Y</label>
+                  <label class="datum-chip datum-az"><input type="checkbox" data-datum-axis="z" checked> <i></i>Z</label>
+                </div>
+                <div class="datum-plane-select" role="group" aria-label="Активная плоскость">
+                  <button type="button" class="datum-plane-btn" data-datum-active="xy" aria-pressed="true">XY — сверху</button>
+                  <button type="button" class="datum-plane-btn" data-datum-active="xz" aria-pressed="false">XZ</button>
+                  <button type="button" class="datum-plane-btn" data-datum-active="yz" aria-pressed="false">YZ</button>
+                </div>
+                <div class="note tree-datum-note">Плоскости и оси модели; активная плоскость будет использоваться для эскиза (выбор плоскости — следующий шаг).</div>
+              </div>
+            </div>
+<div class="tree-group tree-base" data-tree-group="base">
               <div class="tree-group-head">
                 <button type="button" class="tree-toggle" data-tree-toggle="base" aria-expanded="true"><span class="tree-caret" aria-hidden="true">▾</span><span class="tree-dot"></span><span class="tree-kind">Основа</span><b id="treeBaseLabel">—</b></button>
               </div>
@@ -716,33 +745,34 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20270102j"></script>
-<script src="js/tools.js?v=20270102j"></script>
-<script src="js/model.js?v=20270102j"></script>
-<script src="js/geom-core.js?v=20270102j"></script>
-<script src="js/face-core.js?v=20270102j"></script>
-<script src="js/face-solid.js?v=20270102j"></script>
-<script src="js/face-draw.js?v=20270102j"></script>
-<script src="js/face-tools.js?v=20270102j"></script>
-<script src="js/stock-tree.js?v=20270102j"></script>
-<script src="js/fixture.js?v=20270102j"></script>
-<script src="js/fixture-draw.js?v=20270102j"></script>
-<script src="js/fixture-view.js?v=20270102j"></script>
-<script src="js/fixture-ui.js?v=20270102j"></script>
-<script src="js/fixture-config.js?v=20270102j"></script>
-<script src="js/setup-view.js?v=20270102j"></script>
-<script src="js/tool-draw.js?v=20270102j"></script>
-<script src="js/views.js?v=20270102j"></script>
-<script src="js/face-path.js?v=20270102j"></script>
-<script src="js/cam.js?v=20270102j"></script>
-<script src="js/tool-library.js?v=20270102j"></script>
-<script src="js/replay.js?v=20270102j"></script>
-<script src="js/exporters.js?v=20270102j"></script>
-<script src="js/projects.js?v=20270102j"></script>
-<script src="js/sketch-dims.js?v=20270102j"></script>
-<script src="js/side-features.js?v=20270102j"></script>
-<script src="js/setups.js?v=20270102j"></script>
-<script src="js/project-view.js?v=20270102j"></script>
-<script src="js/app.js?v=20270102j"></script>
+<script src="js/bg.js?v=20270102k"></script>
+<script src="js/tools.js?v=20270102k"></script>
+<script src="js/model.js?v=20270102k"></script>
+<script src="js/geom-core.js?v=20270102k"></script>
+<script src="js/face-core.js?v=20270102k"></script>
+<script src="js/face-solid.js?v=20270102k"></script>
+<script src="js/face-draw.js?v=20270102k"></script>
+<script src="js/face-tools.js?v=20270102k"></script>
+<script src="js/stock-tree.js?v=20270102k"></script>
+<script src="js/fixture.js?v=20270102k"></script>
+<script src="js/fixture-draw.js?v=20270102k"></script>
+<script src="js/fixture-view.js?v=20270102k"></script>
+<script src="js/fixture-ui.js?v=20270102k"></script>
+<script src="js/fixture-config.js?v=20270102k"></script>
+<script src="js/setup-view.js?v=20270102k"></script>
+<script src="js/tool-draw.js?v=20270102k"></script>
+<script src="js/views.js?v=20270102k"></script>
+<script src="js/datum.js?v=20270102k"></script>
+<script src="js/face-path.js?v=20270102k"></script>
+<script src="js/cam.js?v=20270102k"></script>
+<script src="js/tool-library.js?v=20270102k"></script>
+<script src="js/replay.js?v=20270102k"></script>
+<script src="js/exporters.js?v=20270102k"></script>
+<script src="js/projects.js?v=20270102k"></script>
+<script src="js/sketch-dims.js?v=20270102k"></script>
+<script src="js/side-features.js?v=20270102k"></script>
+<script src="js/setups.js?v=20270102k"></script>
+<script src="js/project-view.js?v=20270102k"></script>
+<script src="js/app.js?v=20270102k"></script>
 </body>
 </html>

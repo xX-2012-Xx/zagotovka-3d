@@ -3037,6 +3037,7 @@
   });
   if(window.ZagStockTree) window.ZagStockTree.bind(document.getElementById('modelTree'));
   window.ZagSideFeatures.bind({ refresh: () => refresh() });
+  if(window.ZagDatum) window.ZagDatum.bind({ onChange: () => refresh() });
   function reloadSetups(){
     closeFaceMenu();
     hover = null;
