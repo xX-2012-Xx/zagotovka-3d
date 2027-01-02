@@ -11,6 +11,17 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const EPS = 1e-7;
 
+  function isConvex(poly){
+    const n = poly ? poly.length : 0;
+    if(n < 3) return true;
+    let sign = 0;
+    for(let i = 0; i < n; i++){
+      const a = poly[i], b = poly[(i + 1) % n], c = poly[(i + 2) % n];
+      const cr = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+      if(Math.abs(cr) > 1e-8){ const sg = cr > 0 ? 1 : -1; if(!sign) sign = sg; else if(sg !== sign) return false; }
+    }
+    return true;
+  }
   function bounds(poly){
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     poly.forEach(p => {
@@ -403,6 +414,7 @@
     } else if(uni){
       segmentConstraints(base, maxW, uni, null).forEach(c => constraints.push(c));
     }
+    if(!sharpBox && constraints.length && !isConvex(base)) return null;
     return buildBody(base, constraints, sharpBox, topZ, bottomZ);
   }
 
@@ -461,8 +473,51 @@
       const segs = el.shape === 'prism' ? segMods : null;
       segmentConstraints(base, maxW, uni, segs).forEach(c => constraints.push(c));
     }
+    if(!sharpBox && constraints.length && !isConvex(base)) return null;
     return buildBody(base, constraints, sharpBox, topZ, bottomZ);
   }
 
-  window.ZagFaceSolid = { stockSolid, elementSolid, profileInset, levelsOf };
+  function warnings(state, g){
+    const out = [];
+    if(!state || !state.stock || !g) return out;
+    const mods = FC.modsOf(state.stock).filter(m => !m.disabled);
+    if(!mods.length) return out;
+    const hasStockMod = mods.some(m => m.faces.some(k => /^stock:(top|side|edge:)/.test(k)));
+    if(g.shape === 'revolve' && mods.length) out.push('Фаски/скругления по граням недоступны для тела вращения.');
+    if(g.shape === 'prism' && hasStockMod){
+      const base = FC.stockLoop(g, 0);
+      if(base && base.length >= 3 && !isConvex(base)) out.push('Фаски/скругления по граням не поддерживаются для невыпуклого контура заготовки.');
+    }
+    const els = Array.isArray(state.stock.elements) ? state.stock.elements : [];
+    els.forEach((el, i) => {
+      if(!el || el.disabled) return;
+      const hasElMod = mods.some(m => m.faces.some(k => k.startsWith('el:' + i + ':')));
+      if(el.shape === 'prism' && el.kind === 'boss' && hasElMod && Array.isArray(el.points) && el.points.length >= 3 && !isConvex(el.points)){
+        out.push('Выступ ' + M.elementLabel(els, i) + ': фаски/скругления не поддерживаются для невыпуклого контура элемента.');
+      }
+    });
+    const sol = stockSolid(state, g, g);
+    if(sol && sol.constraints && sol.constraints.length){
+      const lowered = (x, y) => boundaryHeight({ x, y }, sol.topZ, sol.bottomZ, sol.constraints) < sol.topZ - 1e-4;
+      const holes = Array.isArray(state.stock.holes) ? state.stock.holes : [];
+      holes.forEach((h, j) => {
+        if(!h) return;
+        const r = Math.max(0.05, M.stockHoleTopD(h) / 2);
+        const pts = M.circlePoints(h.x, h.y, r, 10);
+        if(lowered(h.x, h.y) || pts.some(p => lowered(p.x, p.y))){
+          out.push('Готовое отверстие Г' + (j + 1) + ' попадает в зону фаски/скругления верхней кромки — верхний контур не на плоскости верха.');
+        }
+      });
+      els.forEach((el, i) => {
+        if(!el || el.disabled) return;
+        const fp = M.elementFootprint(el, 8);
+        if(fp.some(p => lowered(p.x, p.y))){
+          out.push('Элемент заготовки ' + M.elementLabel(els, i) + ' попадает в зону фаски/скругления верхней кромки — высота верха там меньше Z верха.');
+        }
+      });
+    }
+    return out;
+  }
+
+  window.ZagFaceSolid = { stockSolid, elementSolid, warnings, isConvex, profileInset, levelsOf };
 })();

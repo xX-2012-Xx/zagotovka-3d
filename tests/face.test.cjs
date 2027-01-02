@@ -424,4 +424,30 @@ t('точные сечения: фаска 5×45° на переднем реб�
   assert(low.length >= 2, 'нижние границы фаски и скругления');
 });
 
+t('проверки граней: невыпуклый контур, тело вращения и зона верхней кромки', () => {
+  const s = boxState(100, 80, 30);
+  s.stock.r = 0;
+  s.stock.holes = [{ x: 8, y: 40, d: 8, depth: 15, through: true, steps: [] }];
+  s.stock.elements = [{ kind: 'boss', shape: 'box', x: 16, y: 55, w: 16, h: 16, r: 0, depth: 8 }];
+  s.stock.faceOps = [{ type: 'fillet', faces: ['stock:top'], radius: 10, mode: 'cut' }];
+  const w = M.validate(s).warnings;
+  assert(w.some(x => x.includes('Г1') && x.includes('зону')), JSON.stringify(w));
+  assert(w.some(x => x.includes('В1') && x.includes('зону')), JSON.stringify(w));
+  const safe = boxState(100, 80, 30);
+  safe.stock.r = 0;
+  safe.stock.holes = [{ x: 50, y: 40, d: 8, depth: 15, through: true, steps: [] }];
+  safe.stock.faceOps = [{ type: 'fillet', faces: ['stock:top'], radius: 10, mode: 'cut' }];
+  assert(!M.validate(safe).warnings.some(x => x.includes('зону')), JSON.stringify(M.validate(safe).warnings));
+  const s3 = M.emptyState();
+  s3.origin = { xy: 'bl', z: 'top' }; s3.wcs = 'G54';
+  s3.stock = { shape: 'prism', points: [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 30 }, { x: 40, y: 30 }, { x: 40, y: 70 }, { x: 0, y: 70 }], z: 20, r: 0, c: 0, dia: 60, s: 50, axis: 'x', holes: [], elements: [], faceOps: [{ type: 'fillet', faces: ['stock:top'], radius: 4, mode: 'cut' }] };
+  assert(M.validate(s3).warnings.some(x => x.includes('невыпукл')), JSON.stringify(M.validate(s3).warnings));
+  assert.strictEqual(FS.isConvex(FC.stockLoop(M.geom(s3), 0)), false);
+  assert.strictEqual(FS.stockSolid(s3, M.geom(s3), M.geom(s3)), null);
+  const s4 = M.emptyState();
+  s4.origin = { xy: 'bl', z: 'top' }; s4.wcs = 'G54';
+  s4.stock = { shape: 'revolve', axis: 'x', points: [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 30 }, { x: 0, y: 30 }], z: 20, r: 0, c: 0, dia: 60, s: 50, holes: [], elements: [], faceOps: [{ type: 'fillet', faces: ['stock:top'], radius: 4, mode: 'cut' }] };
+  assert(M.validate(s4).warnings.some(x => x.includes('вращения')), JSON.stringify(M.validate(s4).warnings));
+});
+
 console.log(ok + ' face tests passed');

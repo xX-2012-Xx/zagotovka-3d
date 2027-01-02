@@ -54,9 +54,8 @@
     if(hooks && hooks.refresh) hooks.refresh();
   }
   function setTool(next){
-    tool = tool === next ? null : next;
+    tool = next;
     msg = '';
-    if(!tool) selection = [];
     if(hooks && hooks.refresh) hooks.refresh();
   }
 
@@ -169,7 +168,9 @@
     if(!s || !s.stock || !tgt) return;
     if(!tool){ setMsg('Сначала выберите «Фаска» или «Скругление».'); refresh(); return; }
     if(!selection.length){ setMsg('Сначала кликните нужную грань (Ctrl — несколько).'); refresh(); return; }
+    if(s.stock.shape === 'revolve'){ setMsg('Фаски и скругления по граням недоступны для тела вращения.'); refresh(); return; }
     const gNow = M.geom(s);
+    if(s.stock.shape === 'prism' && selection.some(k => k === 'stock:top' || k === 'stock:side') && window.ZagFaceSolid && !window.ZagFaceSolid.isConvex(FC.stockLoop(gNow, 0))){ setMsg('Для невыпуклого контура заготовки фаски/скругления по граням пока недоступны.'); refresh(); return; }
     let faces = selection.filter(k => FC.isValidKey ? FC.isValidKey(s, gNow, k) : !!(FC.faceContour(s, gNow, k)));
     if(!faces.length){ setMsg('Выбранные грани не найдены в текущей заготовке.'); refresh(); return; }
     if(tool === 'chamfer'){

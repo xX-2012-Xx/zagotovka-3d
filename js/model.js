@@ -1238,6 +1238,7 @@
     const zH = g.z1 - g.z0;
     const tops = opTopOffsets(s);
     const warnings = [];
+    if(window.ZagFaceSolid && window.ZagFaceSolid.warnings){ const fw = window.ZagFaceSolid.warnings(s, g); if(fw.length) warnings.push(...fw); }
     const opIssues = s.ops.map(() => []);
     const stockHoles = Array.isArray(st.holes) ? st.holes : [];
     const holeIssues = stockHoles.map(() => []);
