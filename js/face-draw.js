@@ -182,7 +182,7 @@
     polys.forEach((fp, idx) => {
       let nx = 0, ny = 0, nz = 0, cx = 0, cy = 0, cz = 0;
       for(let i = 0; i < fp.length; i++){
-        const a = poly[i], b = poly[(i + 1) % fp.length];
+        const a = fp[i], b = fp[(i + 1) % fp.length];
         nx += (a.y - b.y) * (a.z + b.z);
         ny += (a.z - b.z) * (a.x + b.x);
         nz += (a.x - b.x) * (a.y + b.y);
@@ -196,7 +196,7 @@
     const edgeMap = new Map();
     polys.forEach((fp, idx) => {
       for(let i = 0; i < fp.length; i++){
-        const a = poly[i], b = poly[(i + 1) % fp.length];
+        const a = fp[i], b = fp[(i + 1) % fp.length];
         const ka = keyOf(a), kb = keyOf(b);
         if(ka === kb) continue;
         const key = ka < kb ? ka + "|" + kb : kb + "|" + ka;
