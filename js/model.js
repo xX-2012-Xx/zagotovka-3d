@@ -55,7 +55,7 @@
   /* ---------- состояния ---------- */
   function emptyState(){
     return {
-      version: 4, stock: null, origin: null, wcs: null, ops: [],
+      version: 4, stock: null, origin: null, wcs: null, ops: [], sketches: [],
       material: 'steel3', post: 'fanuc-0i-mf',
       programNo: 1, programName: 'ZAGOTOVKA 3D',
       fixture: { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400, offsetX: 50, offsetY: 50, rot: { x: 0, y: 0, z: 0 } }, chuck: { dia: 160, height: 65, jawH: 35, jawW: 22, posX: 350, posY: 200 } },
@@ -89,6 +89,7 @@
       wcs: 'G54',
       material: 'steel3',
       post: 'fanuc-0i-mf',
+      sketches: [],
       programNo: 1, programName: 'ZAGOTOVKA 3D',
       fixture: { type: 'clamps', onParallels: true, parallelH: 10, parallels: [], clamps: [], vise: { orientation: 'x', gap: 0, jawW: 50, jawL: 155, jawH: 55, platformH: 10, tableX: 700, tableY: 400, offsetX: 50, offsetY: 50, rot: { x: 0, y: 0, z: 0 } }, chuck: { dia: 160, height: 65, jawH: 35, jawW: 22, posX: 350, posY: 200 } },
       machine: {},
@@ -639,7 +640,8 @@
       tools: normalizeTools(raw.tools),
       toolTno: normalizeToolTno(raw.toolTno),
       magazine: [],
-      ops: []
+      ops: [],
+      sketches: window.ZagSketches ? window.ZagSketches.normalizeList(raw.sketches) : []
     };
     out.magazine = normalizeMagazine(raw.magazine, out.tools);
     if(WCS_LIST.includes(raw.wcs)) out.wcs = raw.wcs;

@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обработка на фрезерном станке — Заготовка 3D</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="css/site.css?v=20270102k">
+<link rel="stylesheet" href="css/site.css?v=20270102l">
 </head>
 <body class="page-app">
 <canvas id="bg" class="bg-stars" aria-hidden="true"></canvas>
@@ -312,7 +312,19 @@
                   <button type="button" class="datum-plane-btn" data-datum-active="xz" aria-pressed="false">XZ</button>
                   <button type="button" class="datum-plane-btn" data-datum-active="yz" aria-pressed="false">YZ</button>
                 </div>
-                <div class="note tree-datum-note">Плоскости и оси модели; активная плоскость будет использоваться для эскиза (выбор плоскости — следующий шаг).</div>
+                <div class="note tree-datum-note">Плоскости и оси модели; активная плоскость используется кнопкой «+ Эскиз на …» в группе «Эскизы».</div>
+              </div>
+            </div>
+            <div class="tree-group tree-sketches" data-tree-group="sketches" id="treeSketches">
+              <div class="tree-group-head">
+                <button type="button" class="tree-toggle" data-tree-toggle="sketches" aria-expanded="true"><span class="tree-caret" aria-hidden="true">▾</span><span class="tree-kind">Эскизы</span><span class="tree-badge" id="sketchesCount">0</span></button>
+                <div class="tree-head-actions">
+                  <button class="mini" id="addSketchPlane" type="button" title="Эскиз на активной плоскости XY/XZ/YZ">+ Эскиз на XY</button>
+                </div>
+              </div>
+              <div class="tree-group-body" data-tree-body="sketches">
+                <div id="stockSketches"></div>
+                <div class="note">Эскиз на активной плоскости XY/XZ/YZ: 2D-контур в кадре плоскости (вид в нормаль, сетка, привязка к началу и осям), хранится в проекте и виден в 3D. Вытяжка из эскиза — следующий шаг.</div>
               </div>
             </div>
 <div class="tree-group tree-base" data-tree-group="base">
@@ -745,34 +757,35 @@
   </section>
 </main>
 
-<script src="js/bg.js?v=20270102k"></script>
-<script src="js/tools.js?v=20270102k"></script>
-<script src="js/model.js?v=20270102k"></script>
-<script src="js/geom-core.js?v=20270102k"></script>
-<script src="js/face-core.js?v=20270102k"></script>
-<script src="js/face-solid.js?v=20270102k"></script>
-<script src="js/face-draw.js?v=20270102k"></script>
-<script src="js/face-tools.js?v=20270102k"></script>
-<script src="js/stock-tree.js?v=20270102k"></script>
-<script src="js/fixture.js?v=20270102k"></script>
-<script src="js/fixture-draw.js?v=20270102k"></script>
-<script src="js/fixture-view.js?v=20270102k"></script>
-<script src="js/fixture-ui.js?v=20270102k"></script>
-<script src="js/fixture-config.js?v=20270102k"></script>
-<script src="js/setup-view.js?v=20270102k"></script>
-<script src="js/tool-draw.js?v=20270102k"></script>
-<script src="js/views.js?v=20270102k"></script>
-<script src="js/datum.js?v=20270102k"></script>
-<script src="js/face-path.js?v=20270102k"></script>
-<script src="js/cam.js?v=20270102k"></script>
-<script src="js/tool-library.js?v=20270102k"></script>
-<script src="js/replay.js?v=20270102k"></script>
-<script src="js/exporters.js?v=20270102k"></script>
-<script src="js/projects.js?v=20270102k"></script>
-<script src="js/sketch-dims.js?v=20270102k"></script>
-<script src="js/side-features.js?v=20270102k"></script>
-<script src="js/setups.js?v=20270102k"></script>
-<script src="js/project-view.js?v=20270102k"></script>
-<script src="js/app.js?v=20270102k"></script>
+<script src="js/bg.js?v=20270102l"></script>
+<script src="js/tools.js?v=20270102l"></script>
+<script src="js/model.js?v=20270102l"></script>
+<script src="js/geom-core.js?v=20270102l"></script>
+<script src="js/face-core.js?v=20270102l"></script>
+<script src="js/face-solid.js?v=20270102l"></script>
+<script src="js/face-draw.js?v=20270102l"></script>
+<script src="js/face-tools.js?v=20270102l"></script>
+<script src="js/stock-tree.js?v=20270102l"></script>
+<script src="js/fixture.js?v=20270102l"></script>
+<script src="js/fixture-draw.js?v=20270102l"></script>
+<script src="js/fixture-view.js?v=20270102l"></script>
+<script src="js/fixture-ui.js?v=20270102l"></script>
+<script src="js/fixture-config.js?v=20270102l"></script>
+<script src="js/setup-view.js?v=20270102l"></script>
+<script src="js/tool-draw.js?v=20270102l"></script>
+<script src="js/views.js?v=20270102l"></script>
+<script src="js/datum.js?v=20270102l"></script>
+<script src="js/sketches.js?v=20270102l"></script>
+<script src="js/face-path.js?v=20270102l"></script>
+<script src="js/cam.js?v=20270102l"></script>
+<script src="js/tool-library.js?v=20270102l"></script>
+<script src="js/replay.js?v=20270102l"></script>
+<script src="js/exporters.js?v=20270102l"></script>
+<script src="js/projects.js?v=20270102l"></script>
+<script src="js/sketch-dims.js?v=20270102l"></script>
+<script src="js/side-features.js?v=20270102l"></script>
+<script src="js/setups.js?v=20270102l"></script>
+<script src="js/project-view.js?v=20270102l"></script>
+<script src="js/app.js?v=20270102l"></script>
 </body>
 </html>

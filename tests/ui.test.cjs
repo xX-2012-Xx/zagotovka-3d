@@ -3039,6 +3039,100 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(cfg.active, 'xy');
   });
 
+  await test('эскиз на плоскости: XZ/YZ, вид в нормаль, привязка, сохранение и дерево', async () => {
+    if(await evaluate('document.body.dataset.window') !== 'stock'){
+      await click('#windowNav [data-win-tab="stock"]'); await sleep(200);
+    }
+    const planeClick = async (plane, u, v) => {
+      const pos = await evaluate(`(() => {
+        const plane = ${JSON.stringify(plane)};
+        const s = JSON.parse(localStorage.getItem('zagotovka3d-v4'));
+        const g = ZagModel.geom(s);
+        const c = document.getElementById('ctop'), r = c.getBoundingClientRect();
+        const scale = Math.max(0.8, Math.min(r.width, r.height) / 220);
+        const pan = plane === 'xy' ? { x: (g.x0 + g.x1) / 2, y: (g.y0 + g.y1) / 2 }
+          : plane === 'xz' ? { x: (g.x0 + g.x1) / 2, y: (g.z0 + g.z1) / 2 }
+          : { x: (g.y0 + g.y1) / 2, y: (g.z0 + g.z1) / 2 };
+        return { x: r.left + r.width / 2 + (${u} - pan.x) * scale, y: r.top + r.height / 2 - (${v} - pan.y) * scale };
+      })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pos.x, y: pos.y, button: 'none' });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pos.x, y: pos.y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pos.x, y: pos.y, button: 'left', clickCount: 1 });
+      await sleep(60);
+    };
+    assert((await text('#stockSketches')).includes('Эскизов пока нет'));
+    await click('[data-datum-active="xz"]'); await sleep(150);
+    assert((await text('#addSketchPlane')).includes('XZ'));
+    await click('#addSketchPlane'); await sleep(200);
+    assert((await text('#sketchTitle')).includes('Эскиз на плоскости XZ'));
+    assert((await text('#sketchBadge')).includes('XZ'));
+    assert.strictEqual(await text('#sketchCreate'), 'Сохранить эскиз');
+    assert.strictEqual(await hidden('#sketchPrismOpts'), true);
+    await setVal('sketchTool', 'rect', 'change');
+    await planeClick('xz', 10, -8); await planeClick('xz', 70, 0); await sleep(140);
+    assert.strictEqual(await text('#sketchPtsCount'), '4');
+    assert((await canvasInk('ctop')) > 20);
+    await click('#sketchCreate'); await sleep(220);
+    assert.strictEqual(await hidden('#sketchPanel'), true);
+    const st1 = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st1.sketches.length, 1);
+    assert.strictEqual(st1.sketches[0].plane, 'xz');
+    assert.deepStrictEqual(st1.sketches[0].points, [{ x: 10, y: -8 }, { x: 70, y: -8 }, { x: 70, y: 0 }, { x: 10, y: 0 }]);
+    assert((await text('#stockSketches')).includes('Эскиз 1'));
+    assert((await text('#stockSketches')).includes('XZ'));
+    assert.strictEqual(await text('#sketchesCount'), '1');
+    assert((await canvasInk('c3d')) > 20);
+    assert((await canvasInk('ctop')) > 20);
+    await click('[data-sk-toggle="0"]'); await sleep(180);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).sketches[0].visible'), false);
+    await click('[data-sk-toggle="0"]'); await sleep(180);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).sketches[0].visible'), true);
+    await click('[data-sk-edit="0"]'); await sleep(200);
+    assert.strictEqual(await hidden('#sketchPanel'), false);
+    assert((await text('#sketchTitle')).includes('XZ'));
+    assert.strictEqual(await text('#sketchPtsCount'), '4');
+    assert.strictEqual(await text('#sketchCreate'), 'Обновить эскиз');
+    await click('#sketchCancel'); await sleep(150);
+    await click('[data-datum-active="yz"]'); await sleep(150);
+    await click('#addSketchPlane'); await sleep(200);
+    assert((await text('#sketchTitle')).includes('YZ'));
+    await planeClick('yz', 0.2, -0.2);
+    await planeClick('yz', 30, 0);
+    await planeClick('yz', 30, 20);
+    await sleep(120);
+    assert.strictEqual(await text('#sketchPtsCount'), '3');
+    const firstPt = await evaluate(`document.querySelector('#sketchPoints .pt-row [data-px="x"]').value + ',' + document.querySelector('#sketchPoints .pt-row [data-px="y"]').value`);
+    assert.strictEqual(firstPt, '0,0');
+    await click('#sketchCreate'); await sleep(220);
+    const st2 = await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4"))');
+    assert.strictEqual(st2.sketches.length, 2);
+    assert.strictEqual(st2.sketches[1].plane, 'yz');
+    assert.deepStrictEqual(st2.sketches[1].points[0], { x: 0, y: 0 });
+    await click('[data-sk-del="1"]'); await sleep(180);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).sketches.length'), 1);
+    await click('[data-sk-del="0"]'); await sleep(180);
+    assert.strictEqual(await evaluate('JSON.parse(localStorage.getItem("zagotovka3d-v4")).sketches.length'), 0);
+    assert((await text('#stockSketches')).includes('Эскизов пока нет'));
+    await click('[data-datum-active="xy"]'); await sleep(150);
+  });
+
+  await test('эскиз на грани: двойной клик по верхней грани, меню и запуск выреза по эскизу', async () => {
+    if(await evaluate('document.body.dataset.window') !== 'stock'){
+      await click('#windowNav [data-win-tab="stock"]'); await sleep(200);
+    }
+    await dblAt('ctop', -80, 0); await sleep(180);
+    assert.strictEqual(await hidden('#faceMenu'), false);
+    assert((await menuTitle()).includes('Верхняя грань'), String(await menuTitle()));
+    assert((await menuText()).toLowerCase().includes('эскиз на верхней грани'));
+    assert.strictEqual(await menuClick('Вырез по эскизу на грани'), 'OK');
+    await sleep(200);
+    assert.strictEqual(await hidden('#sketchPanel'), false);
+    assert((await text('#sketchTitle')).includes('Вырез по контуру'));
+    assert((await text('#sketchNote')).includes('замкнутый контур'));
+    await click('#sketchCancel'); await sleep(150);
+    assert.strictEqual(await hidden('#sketchPanel'), true);
+  });
+
   await test('нет JS-исключений за весь прогон', async () => {
     assert.deepStrictEqual(exceptions, []);
   });

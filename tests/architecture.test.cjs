@@ -20,7 +20,7 @@ function idsOf(html){
 }
 
 const EXPECTED_SCRIPTS = {
-  'app.html': ['js/bg.js', 'js/tools.js', 'js/model.js', 'js/geom-core.js', 'js/face-core.js', 'js/face-solid.js', 'js/face-draw.js', 'js/face-tools.js', 'js/stock-tree.js', 'js/fixture.js', 'js/fixture-draw.js', 'js/fixture-view.js', 'js/fixture-ui.js', 'js/fixture-config.js', 'js/setup-view.js', 'js/tool-draw.js', 'js/views.js', 'js/datum.js', 'js/face-path.js', 'js/cam.js', 'js/tool-library.js', 'js/replay.js', 'js/exporters.js', 'js/projects.js', 'js/sketch-dims.js', 'js/side-features.js', 'js/setups.js', 'js/project-view.js', 'js/app.js'],
+  'app.html': ['js/bg.js', 'js/tools.js', 'js/model.js', 'js/geom-core.js', 'js/face-core.js', 'js/face-solid.js', 'js/face-draw.js', 'js/face-tools.js', 'js/stock-tree.js', 'js/fixture.js', 'js/fixture-draw.js', 'js/fixture-view.js', 'js/fixture-ui.js', 'js/fixture-config.js', 'js/setup-view.js', 'js/tool-draw.js', 'js/views.js', 'js/datum.js', 'js/sketches.js', 'js/face-path.js', 'js/cam.js', 'js/tool-library.js', 'js/replay.js', 'js/exporters.js', 'js/projects.js', 'js/sketch-dims.js', 'js/side-features.js', 'js/setups.js', 'js/project-view.js', 'js/app.js'],
   'tools.html': ['js/bg.js', 'js/tools.js', 'js/model.js', 'js/fixture.js', 'js/face-path.js', 'js/cam.js', 'js/tool-library.js', 'js/tools-page.js'],
   'index.html': ['js/bg.js'],
   'help.html': ['js/bg.js']

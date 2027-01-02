@@ -845,6 +845,7 @@
       });
     }
 
+    if(window.ZagSketchDraw) window.ZagSketchDraw.draw3D(ctx, P, state);
     if(window.ZagFaceDraw) window.ZagFaceDraw.drawSelection3D(ctx, P, state, g);
     /* ---- оси активной WCS: направления привязаны к G53/столу и не вращаются с заготовкой ---- */
     const O = Praw({ x: 0, y: 0, z: 0 });
@@ -1314,6 +1315,7 @@
       });
     }
 
+    if(window.ZagSketchDraw) window.ZagSketchDraw.drawTop(ctx, T, state);
     if(window.ZagFaceDraw) window.ZagFaceDraw.drawSelectionTop(ctx, T, state, g);
     /* оси: направления и начало привязаны к G53/столу, а не к повороту заготовки */
     const O = Traw(0, 0);
@@ -1760,6 +1762,15 @@
     const T = (x, y) => ({ x: W / 2 + (x - panX) * scale, y: H / 2 - (y - panY) * scale });
     const inv = (sx, sy) => ({ x: panX + (sx - W / 2) / scale, y: panY + (H / 2 - sy) / scale });
     const tr = { scale, baseScale, panX, panY, W, H, T, inv };
+    const plane = sketch.plane || null;
+    const side = sketch.side || null;
+    const uLbl = plane === 'yz' || side === 'left' || side === 'right' ? 'Y' : 'X';
+    const vLbl = plane === 'xz' || plane === 'yz' || side ? 'Z' : 'Y';
+    const uCol = uLbl === 'X' ? COL.axisX : uLbl === 'Y' ? COL.axisY : COL.axisZ;
+    const vCol = vLbl === 'X' ? COL.axisX : vLbl === 'Y' ? COL.axisY : COL.axisZ;
+    const planeTxt = plane
+      ? 'плоскость ' + plane.toUpperCase() + ' · ' + ({ xy: 'Z = 0', xz: 'Y = 0', yz: 'X = 0' }[plane] || '')
+      : (side ? 'грань ' + ({ front: 'спереди', back: 'сзади', left: 'слева', right: 'справа' }[side] || side) : '');
 
     /* видимая область мира и адаптивная сетка */
     const xMin = panX - (W / 2) / scale, xMax = panX + (W / 2) / scale;
@@ -1807,6 +1818,7 @@
       }
     }
 
+    if(planeTxt) haloText(ctx, planeTxt, W / 2, 24, '#fde68a', 'bold 11px ' + UI_FONT, 'center');
     /* оси координат */
     const O = T(0, 0);
     if(O.y >= 0 && O.y <= H){
@@ -1820,10 +1832,10 @@
       ctx.beginPath(); ctx.moveTo(O.x, 0); ctx.lineTo(O.x, H); ctx.stroke();
     }
     if(O.x > -80 && O.x < W + 80 && O.y > -80 && O.y < H + 80){
-      arrowScreen(ctx, O.x, O.y, O.x + 46, O.y, COL.axisX, 8);
-      haloText(ctx, 'X', O.x + 54, O.y + 4, COL.axisX, 'bold 12px ' + UI_FONT, 'left');
-      arrowScreen(ctx, O.x, O.y, O.x, O.y - 46, COL.axisY, 8);
-      haloText(ctx, 'Y', O.x, O.y - 54, COL.axisY, 'bold 12px ' + UI_FONT, 'center');
+      arrowScreen(ctx, O.x, O.y, O.x + 46, O.y, uCol, 8);
+      haloText(ctx, uLbl, O.x + 54, O.y + 4, uCol, 'bold 12px ' + UI_FONT, 'left');
+      arrowScreen(ctx, O.x, O.y, O.x, O.y - 46, vCol, 8);
+      haloText(ctx, vLbl, O.x, O.y - 54, vCol, 'bold 12px ' + UI_FONT, 'center');
       ctx.beginPath();
       ctx.arc(O.x, O.y, 3.5, 0, Math.PI * 2);
       ctx.fillStyle = COL.white;

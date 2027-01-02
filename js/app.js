@@ -75,7 +75,7 @@
   let camResult = null;
   const sketch = {
     active: false, mode: 'prism', featureKind: null, axis: 'x', points: [], cursor: null,
-    selected: null, snap: 1, tool: 'poly', draft: null
+    selected: null, snap: 1, tool: 'poly', draft: null, plane: null, editId: null
   };
   const sketchDims = window.ZagSketchDims.create({
     getSketch: () => sketch,
@@ -1240,9 +1240,9 @@
       els.sketchZoom.classList.remove('hidden');
       els.viewHint2d.textContent = SKETCH_HINT;
       sketchT = V.drawSketch(els.ctop, {
-        mode: sketch.mode === 'revolve' ? 'revolve' : 'prism', axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
-        tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView,
-        bg: (sketch.mode === 'feature' || sketch.mode === 'side') && state.stock ? M.geom(state) : null, bg2d: sketch.mode === 'side' ? sideProjection() : null
+        mode: sketch.mode === 'revolve' ? 'revolve' : (sketch.mode === 'plane' ? 'plane' : 'prism'), axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
+        tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView, plane: sketch.plane || null, side: sketch.mode === 'side' ? sketch.side : null,
+        bg: ((sketch.mode === 'plane' && sketch.plane === 'xy') || sketch.mode === 'feature' || sketch.mode === 'side') && state.stock ? M.geom(state) : null, bg2d: sketch.mode === 'side' ? sideProjection() : null
       });
       topT = null;
       view3dInfo = null;
@@ -1318,6 +1318,7 @@
   }
   function refresh(){
     invalidateCam();
+    if(window.ZagSketches) window.ZagSketches.render(state);
     if(!state.stock){
       validation = { warnings: [], opIssues: [], holeIssues: [], elementIssues: [] };
       plan = { list: [], map: new Map() };
@@ -1592,7 +1593,7 @@
     const isSide = mode === 'side-cut' || mode === 'side-boss';
     sketch.active = true;
     sketch.mode = isSide ? 'side' : (isFeat ? 'feature' : (mode === 'revolve' ? 'revolve' : 'prism'));
-    sketch.featureKind = isSide ? (mode === 'side-boss' ? 'boss' : 'cut') : (isFeat ? mode : null); sketch.side = 'front';
+    sketch.featureKind = isSide ? (mode === 'side-boss' ? 'boss' : 'cut') : (isFeat ? mode : null); sketch.side = prefill && prefill.side ? prefill.side : 'front';
     sketch.points = prefill && Array.isArray(prefill.points) ? prefill.points.map(p => ({ x: p.x, y: p.y })) : [];
     sketch.cursor = null;
     sketch.selected = null;
@@ -1610,7 +1611,7 @@
     els.sketchAxis.value = sketch.axis;
     els.sketchTool.value = 'poly';
     els.sketchSnap.value = '1';
-    if(els.sketchSide) els.sketchSide.value = 'front';
+    if(els.sketchSide) els.sketchSide.value = sketch.side;
     sketchDims.reset();
     hover = null;
     els.tip.style.display = 'none';
@@ -1626,6 +1627,7 @@
     const hLab = els.sketchH.closest('.fld') && els.sketchH.closest('.fld').querySelector('label');
     if(hLab) hLab.textContent = sketch.mode === 'feature' || sketch.mode === 'side' ? (sketch.featureKind === 'boss' ? 'Высота выступа, мм' : (sketch.mode === 'side' ? 'Глубина выреза (≥ толщины — сквозной), мм' : 'Глубина выреза, мм')) : 'Высота вытяжки Z, мм';
     els.sketchCreate.textContent = sketch.mode === 'feature' || sketch.mode === 'side' ? 'Добавить в дерево' : 'Создать заготовку';
+    if(window.ZagSketches) window.ZagSketches.applyToSketch(sketch, mode, prefill, sketchView);
     renderSketchPoints();
     syncUI();
     syncSketchUI();
@@ -1642,6 +1644,7 @@
     if(Math.abs(M.signedArea(pts)) < 1){
       return { ok: false, msg: 'Контур слишком маленький или вырожденный (площадь ~0).' };
     }
+    if(sketch.mode === 'plane') return state.stock ? { ok: true, msg: '' } : { ok: false, msg: 'Сначала создайте заготовку.' };
     if((sketch.mode === 'feature' || sketch.mode === 'side') && !state.stock) return { ok: false, msg: 'Сначала создайте основу заготовки.' };
     if(sketch.mode === 'prism' || sketch.mode === 'feature' || sketch.mode === 'side'){
       const h = parseFloat(String(els.sketchH.value).replace(',', '.'));
@@ -1681,9 +1684,9 @@
   function redrawSketch(){
     if(!sketch.active) return;
     sketchT = V.drawSketch(els.ctop, {
-      mode: sketch.mode === 'revolve' ? 'revolve' : 'prism', axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
-      tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView,
-      bg: (sketch.mode === 'feature' || sketch.mode === 'side') && state.stock ? M.geom(state) : null, bg2d: sketch.mode === 'side' ? sideProjection() : null
+      mode: sketch.mode === 'revolve' ? 'revolve' : (sketch.mode === 'plane' ? 'plane' : 'prism'), axis: sketch.axis, points: sketch.points, cursor: sketch.cursor,
+      tool: sketch.tool, selected: sketch.selected, draft: sketch.draft, view: sketchView, plane: sketch.plane || null, side: sketch.mode === 'side' ? sketch.side : null,
+      bg: ((sketch.mode === 'plane' && sketch.plane === 'xy') || sketch.mode === 'feature' || sketch.mode === 'side') && state.stock ? M.geom(state) : null, bg2d: sketch.mode === 'side' ? sideProjection() : null
     });
   }
   function snapScalar(v){
@@ -1699,7 +1702,7 @@
     const r = els.ctop.getBoundingClientRect();
     const raw = sketchT.inv(e.clientX - r.left, e.clientY - r.top);
     if(!isFinite(raw.x) || !isFinite(raw.y)) return null;
-    const pt = snapPoint(raw);
+    const pt = window.ZagSketches ? window.ZagSketches.snapPoint(raw, sketch, sketchT) : snapPoint(raw);
     if(Math.abs(pt.x) > M.MAX_COORD || Math.abs(pt.y) > M.MAX_COORD) return null;
     return pt;
   }
@@ -1809,18 +1812,14 @@
     redrawSketch();
   }
 
+  function finishSketchUI(){
+    sketch.active = false; sketch.points = []; sketch.cursor = null; sketch.selected = null; sketch.draft = null;
+    sketch.tool = 'poly'; sketchDrag = null; sketchT = null; sketch.plane = null; sketch.editId = null;
+    hover = null; els.tip.style.display = 'none'; els.sketchMsg.textContent = ''; els.sketchMsg.classList.add('hidden');
+  }
   function cancelSketch(){
     if(!sketch.active) return;
-    sketch.active = false;
-    sketch.points = [];
-    sketch.cursor = null;
-    sketch.selected = null;
-    sketch.draft = null;
-    sketch.tool = 'poly';
-    sketchDrag = null;
-    sketchT = null;
-    els.sketchMsg.textContent = '';
-    els.sketchMsg.classList.add('hidden');
+    finishSketchUI();
     syncUI();
     refresh();
   }
@@ -1830,6 +1829,10 @@
     const chk = sketchCheck();
     if(!chk.ok){ syncSketchUI(); return; }
     const pts = sketch.points.map(p => ({ x: p.x, y: p.y }));
+    if(sketch.mode === 'plane'){
+      if(!window.ZagSketches || !window.ZagSketches.commit(state, sketch)){ syncSketchUI(); return; }
+      finishSketchUI(); syncUI(); refresh(); return;
+    }
     if(sketch.mode === 'side'){
       if(!state.stock){ syncSketchUI(); return; }
       const depth = parseFloat(String(els.sketchH.value).replace(',', '.'));
@@ -1840,9 +1843,7 @@
       const kind = sketch.featureKind === 'boss' ? 'boss' : 'cut';
       state.stock.sideFeatures = Array.isArray(state.stock.sideFeatures) ? state.stock.sideFeatures : [];
       state.stock.sideFeatures.push({ kind, shape: 'side', side, axis, points: pts.map(p => ({ x: round3(p.x), y: round3(p.y) })), depth, through: kind === 'cut' && depth >= thick - 1e-6 });
-      sketch.active = false; sketch.points = []; sketch.cursor = null; sketch.selected = null; sketch.draft = null; sketch.tool = 'poly'; sketchDrag = null; sketchT = null;
-      hover = null; els.tip.style.display = 'none'; els.sketchMsg.textContent = ''; els.sketchMsg.classList.add('hidden');
-      syncUI(); renderStockElements(); renderOps(); refresh(); return;
+      finishSketchUI(); syncUI(); renderStockElements(); renderOps(); refresh(); return;
     }
 
     if(sketch.mode === 'feature'){
@@ -1855,9 +1856,7 @@
         x: round3((Math.min(...xs) + Math.max(...xs)) / 2), y: round3((Math.min(...ys) + Math.max(...ys)) / 2),
         points: pts.map(p => ({ x: round3(p.x), y: round3(p.y) })), depth, through: false
       });
-      sketch.active = false; sketch.points = []; sketch.cursor = null; sketch.selected = null; sketch.draft = null; sketch.tool = 'poly'; sketchDrag = null; sketchT = null;
-      hover = null; els.tip.style.display = 'none'; els.sketchMsg.textContent = ''; els.sketchMsg.classList.add('hidden');
-      syncUI(); renderStockElements(); renderOps(); refresh(); return;
+      finishSketchUI(); syncUI(); renderStockElements(); renderOps(); refresh(); return;
     }
     let stock;
     let origin;
@@ -1888,19 +1887,8 @@
     state.wcs = state.wcs || 'G54';
     if(!Array.isArray(state.ops)) state.ops = [];
 
-    sketch.active = false;
-    sketch.points = [];
-    sketch.cursor = null;
-    sketch.selected = null;
-    sketch.draft = null;
-    sketch.tool = 'poly';
-    sketchDrag = null;
-    sketchT = null;
+    finishSketchUI();
     viewMode = 'top';
-    hover = null;
-    els.tip.style.display = 'none';
-    els.sketchMsg.textContent = '';
-    els.sketchMsg.classList.add('hidden');
     syncUI();
     renderStockHoles();
     renderStockElements();
@@ -2497,7 +2485,16 @@
           pushOp({ type: 'chamfer_outer', depth: 1, toolId: 'mill-10', toolD: 10 });
         });
       }
-      addNote('Выдавливание сбоку пока не поддерживается — элементы добавляются от верхней грани.');
+      if(g.shape === 'revolve') addNote('Для тела вращения эскиз на боковой грани недоступен.');
+      else {
+      addSec('Эскиз на боковой грани');
+      const dF = g.y0 - hit.y, dB = hit.y - g.y1, dL = g.x0 - hit.x, dR = hit.x - g.x1;
+      const sMax = Math.max(dF, dB, dL, dR); const sName = sMax <= 0 ? 'front' : (sMax === dF ? 'front' : sMax === dB ? 'back' : sMax === dL ? 'left' : 'right');
+      const sRu = { front: 'спереди', back: 'сзади', left: 'слева', right: 'справа' }[sName];
+      addBtn('Вырез по эскизу на грани', 'контур на грани ' + sRu + '; глубина/сквозной — в эскизе', () => startSketch('side-cut', { h: 4, side: sName }));
+      addBtn('Выступ по эскизу на грани', 'контур на грани ' + sRu + '; выступ от грани', () => startSketch('side-boss', { h: 4, side: sName }));
+      addNote('Грани: спереди/сзади/слева/справа. Ориентир выбран по точке клика — при необходимости смените грань в панели эскиза.');
+      }
     } else if(hit.kind === 'top'){
       const bosses = elements.filter(el => el.kind === 'boss');
       const pt = { x: hit.x, y: hit.y };
@@ -2529,6 +2526,9 @@
         addBtn('Выступ бруском', 'вверх от верхней грани; размеры — в карточке', () => addElementAt('boss', 'box', pt.x, pt.y));
         addBtn('Вырез цилиндром', 'вниз в тело заготовки; Ø и глубина — в карточке', () => addElementAt('cut', 'cyl', pt.x, pt.y));
         addBtn('Вырез бруском', 'вниз в тело заготовки; размеры — в карточке', () => addElementAt('cut', 'box', pt.x, pt.y));
+        addSec('Эскиз на верхней грани');
+        addBtn('Вырез по эскизу на грани', 'контур на грани; глубина — в эскизе', () => startSketch('cut', { h: 6 }));
+        addBtn('Выступ по эскизу на грани', 'контур на грани; выступ вверх', () => startSketch('boss', { h: 3 }));
       }
       addNote('Элементы — часть заготовки; операции, задевающие выступ, блокируются проверкой.');
     } else {
@@ -3038,6 +3038,7 @@
   if(window.ZagStockTree) window.ZagStockTree.bind(document.getElementById('modelTree'));
   window.ZagSideFeatures.bind({ refresh: () => refresh() });
   if(window.ZagDatum) window.ZagDatum.bind({ onChange: () => refresh() });
+  if(window.ZagSketches) window.ZagSketches.bind({ getState: () => state, startSketch, refresh: () => refresh(), isSketch: () => sketch.active, sketchDims });
   function reloadSetups(){
     closeFaceMenu();
     hover = null;
