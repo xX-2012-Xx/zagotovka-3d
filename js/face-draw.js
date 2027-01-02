@@ -169,6 +169,58 @@
     const pts3 = loop.map(p => ({ x: p.x, y: p.y, z }));
     addFace3(faces, P, pts3, fill, null);
   }
+  /* Силуэт тела (граница «заготовка/фон»): рёбра между видимыми и невидимыми гранями. */
+  function strokeSilhouette(ctx, P, faces3, center, color, lw, includeTop, includeBottom){
+    const o = P({ x: 0, y: 0, z: 0 });
+    const ex = P({ x: 1, y: 0, z: 0 }), ey = P({ x: 0, y: 1, z: 0 }), ez = P({ x: 0, y: 0, z: 1 });
+    const vx = ex.d - o.d, vy = ey.d - o.d, vz = ez.d - o.d;
+    const polys = [];
+    faces3.forEach(f => { if(f && f.length >= 3) polys.push(f); });
+    if(includeTop) polys.push(includeTop);
+    if(includeBottom) polys.push(includeBottom);
+    const vis = new Array(polys.length);
+    polys.forEach((fp, idx) => {
+      let nx = 0, ny = 0, nz = 0, cx = 0, cy = 0, cz = 0;
+      for(let i = 0; i < fp.length; i++){
+        const a = poly[i], b = poly[(i + 1) % fp.length];
+        nx += (a.y - b.y) * (a.z + b.z);
+        ny += (a.z - b.z) * (a.x + b.x);
+        nz += (a.x - b.x) * (a.y + b.y);
+        cx += a.x; cy += a.y; cz += a.z;
+      }
+      cx /= fp.length; cy /= fp.length; cz /= fp.length;
+      if(nx * (cx - center.x) + ny * (cy - center.y) + nz * (cz - center.z) < 0){ nx = -nx; ny = -ny; nz = -nz; }
+      vis[idx] = nx * vx + ny * vy + nz * vz > 1e-7;
+    });
+    const keyOf = p => Math.round(p.x * 1e4) + "," + Math.round(p.y * 1e4) + "," + Math.round(p.z * 1e4);
+    const edgeMap = new Map();
+    polys.forEach((fp, idx) => {
+      for(let i = 0; i < fp.length; i++){
+        const a = poly[i], b = poly[(i + 1) % fp.length];
+        const ka = keyOf(a), kb = keyOf(b);
+        if(ka === kb) continue;
+        const key = ka < kb ? ka + "|" + kb : kb + "|" + ka;
+        let arr = edgeMap.get(key);
+        if(!arr){ arr = []; edgeMap.set(key, arr); }
+        arr.push({ vis: vis[idx], a, b });
+      }
+    });
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw || 1.2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    edgeMap.forEach(arr => {
+      if(arr.length < 2) return;
+      const anyVis = arr.some(e => e.vis), anyHid = arr.some(e => !e.vis);
+      if(!(anyVis && anyHid)) return;
+      const a = P(arr[0].a), b = P(arr[0].b);
+      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+    });
+    ctx.stroke();
+    ctx.restore();
+  }
+
   /* Видимые рёбра боковой поверхности: нижние рёбра видимых сторон и вертикальные рёбра/силуэт. */
   function strokeBodyOutline(ctx, P, sol, color, lw){
     const base = sol.base, z0 = sol.bottomZ;
@@ -218,6 +270,8 @@
     compositeOffscreen(ctx, oc => paintFaces(oc, faces), 0.55);
     strokeLoop3(ctx, P, top.pts.map(p => ({ x: p.x, y: p.y, z: top.z })), STROKE, 1.3);
     strokeBodyOutline(ctx, P, sol, 'rgba(147,197,253,.88)', 1.15);
+    const solidCenter = { x: sol.base.reduce((a, q) => a + q.x, 0) / sol.base.length, y: sol.base.reduce((a, q) => a + q.y, 0) / sol.base.length, z: (sol.bottomZ + sol.topZ) / 2 };
+    strokeSilhouette(ctx, P, sol.faces, solidCenter, 'rgba(147,197,253,.95)', 1.25, top.pts.map(p => ({ x: p.x, y: p.y, z: top.z })), sol.levels[0].pts.map(p => ({ x: p.x, y: p.y, z: sol.levels[0].z })));
     strokeSolidLines(ctx, P, sol, 'rgba(147,197,253,.78)', 1.0);
     return true;
   }
@@ -263,6 +317,8 @@
     if(sol){
       const top = sol.levels[sol.levels.length - 1];
       strokeLoop3(ctx, P, top.pts.map(p => ({ x: p.x, y: p.y, z: top.z })), stroke, 1.3);
+      const bc = { x: sol.base.reduce((a, q) => a + q.x, 0) / sol.base.length, y: sol.base.reduce((a, q) => a + q.y, 0) / sol.base.length, z: (sol.bottomZ + sol.topZ) / 2 };
+      strokeSilhouette(ctx, P, sol.faces, bc, stroke, 1.2, top.pts.map(p => ({ x: p.x, y: p.y, z: top.z })), null);
       strokeSolidLines(ctx, P, sol, stroke, 1.0);
     } else {
       strokeLoop3(ctx, P, per.map(p => ({ x: p.x, y: p.y, z: zHi })), stroke, 1.3);
@@ -343,6 +399,17 @@
     ctx.strokeStyle = '#93c5fd';
     ctx.lineWidth = 2;
     ctx.stroke();
+    if(sol.lines){
+      ctx.strokeStyle = 'rgba(147,197,253,.78)';
+      ctx.lineWidth = 1.0;
+      ctx.lineJoin = 'round';
+      sol.lines.forEach(line => {
+        if(!line || line.length < 2) return;
+        ctx.beginPath();
+        line.forEach((q, k) => { const p = T(q.x, q.y); if(k) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y); });
+        ctx.stroke();
+      });
+    }
     ctx.restore();
     return true;
   }

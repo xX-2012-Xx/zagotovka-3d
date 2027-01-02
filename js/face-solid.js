@@ -262,6 +262,124 @@
     return faces;
   }
 
+  function sideLineMatches(base, constraints){
+    const n = base.length;
+    const orient = FC.signedArea(base) >= 0 ? 1 : -1;
+    const out = [];
+    for(let i = 0; i < n; i++){
+      const a = base[i], b = base[(i + 1) % n];
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+      const nx = orient > 0 ? -dy / l : dy / l, ny = orient > 0 ? dx / l : -dx / l;
+      const c0 = nx * a.x + ny * a.y;
+      const list = [];
+      constraints.forEach(con => {
+        if(Math.abs(con.nx - nx) < 1e-6 && Math.abs(con.ny - ny) < 1e-6 && Math.abs(con.c0 - c0) < 1e-4) list.push(con);
+      });
+      out.push({ nx, ny, c0, cons: list });
+    }
+    return out;
+  }
+  function sideInset(con, z, topZ){
+    if(!con.profiles.length) return 0;
+    let d = insetOf(con.profiles, z, topZ);
+    if(con.limit) d = Math.min(d, con.limit);
+    return d;
+  }
+  function sameCons(a, b){
+    if(a.length !== b.length) return false;
+    for(let i = 0; i < a.length; i++){
+      if(a[i].profiles.length !== b[i].profiles.length) return false;
+      for(let k = 0; k < a[i].profiles.length; k++) if(a[i].profiles[k] !== b[i].profiles[k]) return false;
+    }
+    return true;
+  }
+  function genericCornerLines(base, constraints, levels, topZ, bevelStart){
+    const lines = [];
+    const sides = sideLineMatches(base, constraints);
+    const n = sides.length;
+    if(n < 3) return lines;
+    const nearSection = (x, y, pts) => {
+      for(let i = 0; i < pts.length; i++){
+        if(Math.hypot(pts[i].x - x, pts[i].y - y) < 2e-3) return true;
+      }
+      return false;
+    };
+    const insideAll = (x, y, z) => {
+      for(let i = 0; i < constraints.length; i++){
+        const con = constraints[i];
+        if(!con.profiles.length) continue;
+        const d = sideInset(con, z, topZ);
+        if(con.nx * x + con.ny * y < con.c0 + d - 2e-3) return false;
+      }
+      return true;
+    };
+    /* 1) Рёбра на углах, где обе соседние стороны имеют профили (верхняя грань целиком и т.п.) */
+    for(let i = 0; i < n; i++){
+      const a = sides[(i - 1 + n) % n], b = sides[i];
+      if(!a.cons.length || !b.cons.length) continue;
+      const tm = FC.loopTurn(base, i);
+      const sharp = !!(tm && Math.abs(tm.turn) > 0.3);
+      if(!sharp && sameCons(a.cons, b.cons)) continue;
+      const den = a.nx * b.ny - a.ny * b.nx;
+      if(Math.abs(den) < 1e-7) continue;
+      const path = [];
+      levels.forEach(l => {
+        if(l.z < bevelStart - 1e-6) return;
+        let da = 0, db = 0;
+        a.cons.forEach(c => { const v = sideInset(c, l.z, topZ); if(v > da) da = v; });
+        b.cons.forEach(c => { const v = sideInset(c, l.z, topZ); if(v > db) db = v; });
+        const ca = a.c0 + da, cb = b.c0 + db;
+        const x = (ca * b.ny - a.ny * cb) / den;
+        const y = (a.nx * cb - ca * b.nx) / den;
+        if(l.pts && nearSection(x, y, l.pts)) path.push({ x, y, z: l.z });
+      });
+      if(path.length >= 2 && Math.hypot(path[0].x - path[path.length - 1].x, path[0].y - path[path.length - 1].y) > 1e-4) lines.push(path);
+    }
+    /* 2) Торцы/стыки одиночного профиля: пересечение сдвинутой линии стороны с контуром основания */
+    for(let i = 0; i < n; i++){
+      const side = sides[i];
+      if(!side.cons.length) continue;
+      const other = sides.findIndex((sd, k) => k !== i && sd.cons.length && sameCons(sd.cons, side.cons));
+      if(other >= 0 && !sides.some((sd, k) => k !== i && sd.cons.length && !sameCons(sd.cons, side.cons) && sd.cons.length)) {
+        /* все стороны с тем же профилем — это равномерная грань, её рёбра уже в п.1 */
+        const allSame = sides.every(sd => !sd.cons.length || sameCons(sd.cons, side.cons));
+        if(allSame) continue;
+      }
+      const a0 = base[i], b0 = base[(i + 1) % n];
+      const tx = b0.x - a0.x, ty = b0.y - a0.y, tl = Math.hypot(tx, ty) || 1;
+      const ux = tx / tl, uy = ty / tl;
+      const left = [], right = [];
+      levels.forEach(l => {
+        if(l.z < bevelStart - 1e-6) return;
+        let d = 0;
+        side.cons.forEach(c => { const v = sideInset(c, l.z, topZ); if(v > d) d = v; });
+        const c = side.c0 + d;
+        const pts = [];
+        for(let k = 0; k < n; k++){
+          const a = base[k], b = base[(k + 1) % n];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const den = side.nx * dx + side.ny * dy;
+          if(Math.abs(den) < 1e-9) continue;
+          const t = (c - side.nx * a.x - side.ny * a.y) / den;
+          if(t < -1e-6 || t > 1 + 1e-6) continue;
+          const x = a.x + dx * t, y = a.y + dy * t;
+          if(!insideAll(x, y, l.z)) continue;
+          let dup = false;
+          for(let q = 0; q < pts.length; q++) if(Math.hypot(pts[q].x - x, pts[q].y - y) < 1e-4){ dup = true; break; }
+          if(!dup) pts.push({ x, y, z: l.z });
+        }
+        if(pts.length < 2) return;
+        pts.sort((p, q) => (p.x * ux + p.y * uy) - (q.x * ux + q.y * uy));
+        const pL = pts[0], pR = pts[pts.length - 1];
+        if(Math.hypot(pL.x - pR.x, pL.y - pR.y) < 1e-4) return;
+        left.push(pL); right.push(pR);
+      });
+      if(left.length >= 2 && Math.hypot(left[0].x - left[left.length - 1].x, left[0].y - left[left.length - 1].y) > 1e-4) lines.push(left);
+      if(right.length >= 2 && Math.hypot(right[0].x - right[right.length - 1].x, right[0].y - right[right.length - 1].y) > 1e-4) lines.push(right);
+    }
+    return lines;
+  }
+
   function boundaryHeight(p, topZ, bottomZ, constraints){
     let z = topZ;
     constraints.forEach(con => {
@@ -347,6 +465,7 @@
           lines.push([{ x: lo.x, y: lo.y, z: zLow }, { x: hi.x, y: hi.y, z: zLow }]);
         }
       });
+      genericCornerLines(base, constraints, levels, topZ, bevelStart).forEach(l => lines.push(l));
       /* равномерный профиль по всему контуру — линия по основанию */
       const uniCons = constraints.filter(c => c.uniform && c.profiles.length);
       if(uniCons.length){
@@ -380,7 +499,7 @@
     const maxW = 0.45 * Math.min(bw, bh), maxD = 0.85 * h;
     const uni = normalizeProfile(FC.stockCut(state, g, gd || g), maxW, maxD);
     const mods = FC.modsOf(state.stock);
-    const sideMods = { front: [], right: [], back: [], left: [] };
+    const sideMods = { front: [], right: [], back: [], left: [], fr: [], br: [], bl: [], fl: [] };
     mods.forEach(m => {
       if(m.disabled || m.mode === 'add') return;
       const pr = normalizeProfile(FC.modProfile(m), maxW, maxD);
@@ -410,6 +529,17 @@
           sideMods[k].forEach(p => sides[k].profiles.push(p));
           if(sides[k].profiles.length) constraints.push(sides[k]);
         });
+        if(base.length === 8){
+          const diag = { fr: 1, br: 3, bl: 5, fl: 7 };
+          const orient = FC.signedArea(base) >= 0 ? 1 : -1;
+          Object.keys(diag).forEach(k => {
+            if(!sideMods[k].length) return;
+            const i = diag[k], a = base[i], b = base[(i + 1) % base.length];
+            const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+            const nx = orient > 0 ? -dy / l : dy / l, ny = orient > 0 ? dx / l : -dx / l;
+            constraints.push({ nx, ny, c0: nx * a.x + ny * a.y, profiles: sideMods[k], limit: maxW, side: k });
+          });
+        }
       }
     } else if(uni){
       segmentConstraints(base, maxW, uni, null).forEach(c => constraints.push(c));

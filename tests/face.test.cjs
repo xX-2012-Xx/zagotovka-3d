@@ -450,4 +450,50 @@ t('проверки граней: невыпуклый контур, тело в
   assert(M.validate(s4).warnings.some(x => x.includes('вращения')), JSON.stringify(M.validate(s4).warnings));
 });
 
+t('боковая фаска бруска: диагональные рёбра верха выбираются, фаска на них и линии углов', () => {
+  const s = boxState(100, 60, 30);
+  s.stock.r = 0; s.stock.c = 5;
+  const g = M.geom(s);
+  const keys = FC.pickEdges(s, g).map(e => e.key);
+  assert(keys.includes('stock:edge:fr') && keys.includes('stock:edge:br') && keys.includes('stock:edge:bl') && keys.includes('stock:edge:fl'), keys.join(','));
+  const seg = FC.edgeSegment(s, g, 'stock:edge:fr');
+  assert(seg && Math.abs(seg.a.x - 95) < 1e-6 && Math.abs(seg.a.y) < 1e-6 && Math.abs(seg.b.x - 100) < 1e-6 && Math.abs(seg.b.y - 5) < 1e-6, JSON.stringify(seg));
+  assert(FC.faceLabel(s, 'stock:edge:fr').includes('передний правый угол'));
+  s.stock.faceOps = [{ type: 'chamfer', faces: ['stock:edge:fr'], size: 2, angle: 45 }];
+  const sol = FS.stockSolid(s, g, g);
+  assert(sol && sol.topLoop.some(p => Math.abs(p.x - (95 - 2 * Math.SQRT2)) < 1e-6 && Math.abs(p.y) < 1e-6), 'пересечение фаски с передом: ' + JSON.stringify(sol.topLoop));
+  assert(sol.topLoop.some(p => Math.abs(p.x - 100) < 1e-6 && Math.abs(p.y - (5 + 2 * Math.SQRT2)) < 1e-6), 'пересечение фаски с правом: ' + JSON.stringify(sol.topLoop));
+  /* фаска всей верхней грани при c=5: рёбра между гранями на всех 8 углах */
+  s.stock.faceOps = [{ type: 'chamfer', faces: ['stock:top'], size: 3, angle: 45 }];
+  const sol2 = FS.stockSolid(s, g, g);
+  const ribs = sol2.lines.filter(l => l.length === 2 && Math.abs(l[0].z + 3) < 1e-6 && Math.abs(l[1].z) < 1e-6);
+  assert.strictEqual(ribs.length, 8, 'рёбра на 8 углах: ' + sol2.lines.map(l => l.length).join(','));
+  const rib = ribs.find(l => Math.abs(l[0].x - 95) < 1e-6 && Math.abs(l[0].y) < 1e-6);
+  assert(rib && Math.abs(rib[1].x - (98 - 3 * Math.SQRT2)) < 1e-5 && Math.abs(rib[1].y - 3) < 1e-6, JSON.stringify(rib));
+  /* скругление одного переднего ребра при c=5: две линии стыка на диагональных гранях */
+  s.stock.faceOps = [{ type: 'fillet', faces: ['stock:edge:front'], radius: 3, mode: 'cut' }];
+  const sol3 = FS.stockSolid(s, g, g);
+  const ends = sol3.lines.filter(l => l.length > 3 && Math.abs(l[0].z + 3) < 1e-6 && Math.abs(l[l.length - 1].z) < 1e-6);
+  assert.strictEqual(ends.length, 2, 'две линии стыка: ' + sol3.lines.map(l => l.length).join(','));
+  const eL = ends.find(l => Math.abs(l[0].x - 5) < 1e-6 && Math.abs(l[0].y) < 1e-6);
+  assert(eL && Math.abs(eL[eL.length - 1].x - 2) < 1e-6 && Math.abs(eL[eL.length - 1].y - 3) < 1e-6, JSON.stringify(eL && eL[eL.length - 1]));
+});
+
+t('скруглённый брусок r>0: линии стыка скругления на дугах не выходят за контур', () => {
+  const s = boxState(100, 60, 12);
+  s.stock.r = 6; s.stock.c = 0;
+  s.stock.faceOps = [{ type: 'fillet', faces: ['stock:edge:front'], radius: 4, mode: 'cut' }];
+  const g = M.geom(s);
+  const sol = FS.stockSolid(s, g, g);
+  const ends = sol.lines.filter(l => l.length > 5);
+  assert.strictEqual(ends.length, 2, 'две линии стыка на дугах: ' + sol.lines.map(l => l.length).join(','));
+  sol.lines.forEach(line => line.forEach(p => {
+    assert(p.x > -1e-5 && p.x < 100 + 1e-5 && p.y > -1e-5 && p.y < 60 + 1e-5, 'точка линии внутри габарита: ' + JSON.stringify(p));
+  }));
+  const eR = ends.find(l => l[0].x > 50);
+  assert(eR && Math.abs(eR[0].x - 94) < 1e-6 && Math.abs(eR[0].y) < 1e-6, JSON.stringify(eR && eR[0]));
+  const pTop = eR[eR.length - 1];
+  assert(Math.abs(pTop.y - 4) < 1e-5 && Math.abs(Math.hypot(pTop.x - 94, pTop.y - 6) - 6) < 0.06, 'верх стыка на дуге r=6: ' + JSON.stringify(pTop));
+});
+
 console.log(ok + ' face tests passed');

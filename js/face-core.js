@@ -14,7 +14,7 @@
     if(key === 'stock:top' || key === 'stock:side' || key === 'stock:bottom'){
       return { kind: 'stock', part: key.slice(6) };
     }
-    let m = /^stock:edge:(front|back|left|right)$/.exec(key);
+    let m = /^stock:edge:(front|back|left|right|fr|br|bl|fl)$/.exec(key);
     if(m) return { kind: 'edge', owner: 'stock', side: m[1] };
     m = /^el:(\d+):edge:([a-z]+|\d+)$/.exec(key);
     if(m) return { kind: 'edge', owner: 'el', index: +m[1], part: m[2] };
@@ -64,7 +64,7 @@
     }
     if(p.kind === 'hole') return 'Отверстие Г' + (p.index + 1);
     if(p.kind === 'edge'){
-      const names = { front: 'переднее', back: 'заднее', right: 'правое', left: 'левое' };
+      const names = { front: 'переднее', back: 'заднее', right: 'правое', left: 'левое', fr: 'передний правый угол', br: 'задний правый угол', bl: 'задний левый угол', fl: 'передний левый угол' };
       if(p.owner === 'stock') return 'Ребро: верх заготовки · ' + (names[p.side] || p.side);
       const els = elementsOf(state);
       const el = els[p.index];
@@ -665,6 +665,12 @@
     if(p.owner === 'stock'){
       if(!g || g.shape !== 'box') return null;
       const loop = stockLoop(g, 0);
+      const diag = { fr: 1, br: 3, bl: 5, fl: 7 };
+      if(diag[p.side] != null){
+        if(!(Number(g.c) > 1e-6) || loop.length !== 8) return null;
+        const i = diag[p.side], a = loop[i], b = loop[(i + 1) % loop.length];
+        return { key, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, z: g.z1, owner: 'stock', side: p.side };
+      }
       const seg = sideSegment(loop, g, p.side);
       if(!seg) return null;
       return { key, a: seg.a, b: seg.b, z: g.z1, owner: 'stock', side: p.side };
@@ -698,6 +704,13 @@
         const seg = sideSegment(loop, g, side);
         if(seg) out.push({ key: 'stock:edge:' + side, a: seg.a, b: seg.b, z: g.z1 });
       });
+      if(Number(g.c) > 1e-6 && loop.length === 8){
+        const diag = { fr: 1, br: 3, bl: 5, fl: 7 };
+        Object.keys(diag).forEach(side => {
+          const i = diag[side], a = loop[i], b = loop[(i + 1) % loop.length];
+          out.push({ key: 'stock:edge:' + side, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, z: g.z1 });
+        });
+      }
     }
     elementsOf(state).forEach((el, i) => {
       if(!el || el.disabled) return;
