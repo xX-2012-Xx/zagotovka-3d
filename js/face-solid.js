@@ -313,27 +313,39 @@
       }
       return true;
     };
-    /* 1) Рёбра на углах, где обе соседние стороны имеют профили (верхняя грань целиком и т.п.) */
+    /* 1) Рёбра/линии стыка профилей: пересечение сдвинутых линий сторон.
+       Для соседних сторон с одинаковым профилем — только на острых углах контура
+       (равномерная грань на скруглённом бруске остаётся гладкой); для разных
+       профилей — в том числе через скруглённый угол (линия стыка идёт по дуге). */
     for(let i = 0; i < n; i++){
-      const a = sides[(i - 1 + n) % n], b = sides[i];
-      if(!a.cons.length || !b.cons.length) continue;
-      const tm = FC.loopTurn(base, i);
-      const sharp = !!(tm && Math.abs(tm.turn) > 0.3);
-      if(!sharp && sameCons(a.cons, b.cons)) continue;
-      const den = a.nx * b.ny - a.ny * b.nx;
-      if(Math.abs(den) < 1e-7) continue;
-      const path = [];
-      levels.forEach(l => {
-        if(l.z < bevelStart - 1e-6) return;
-        let da = 0, db = 0;
-        a.cons.forEach(c => { const v = sideInset(c, l.z, topZ); if(v > da) da = v; });
-        b.cons.forEach(c => { const v = sideInset(c, l.z, topZ); if(v > db) db = v; });
-        const ca = a.c0 + da, cb = b.c0 + db;
-        const x = (ca * b.ny - a.ny * cb) / den;
-        const y = (a.nx * cb - ca * b.nx) / den;
-        if(l.pts && nearSection(x, y, l.pts)) path.push({ x, y, z: l.z });
-      });
-      if(path.length >= 2 && Math.hypot(path[0].x - path[path.length - 1].x, path[0].y - path[path.length - 1].y) > 1e-4) lines.push(path);
+      const a = sides[i];
+      if(!a.cons.length) continue;
+      for(let j = i + 1; j < n; j++){
+        const b = sides[j];
+        if(!b.cons.length) continue;
+        const same = sameCons(a.cons, b.cons);
+        const adjacent = j === i + 1 || (i === 0 && j === n - 1);
+        if(same){
+          if(!adjacent) continue;
+          const cornerIdx = (j === i + 1) ? j : i;
+          const tm = FC.loopTurn(base, cornerIdx);
+          if(!tm || Math.abs(tm.turn) <= 0.3) continue;
+        }
+        const den = a.nx * b.ny - a.ny * b.nx;
+        if(Math.abs(den) < 1e-7) continue;
+        const path = [];
+        levels.forEach(l => {
+          if(l.z < bevelStart - 1e-6) return;
+          let da = 0, db = 0;
+          a.cons.forEach(c => { const v = sideInset(c, l.z, topZ); if(v > da) da = v; });
+          b.cons.forEach(c => { const v = sideInset(c, l.z, topZ); if(v > db) db = v; });
+          const ca = a.c0 + da, cb = b.c0 + db;
+          const x = (ca * b.ny - a.ny * cb) / den;
+          const y = (a.nx * cb - ca * b.nx) / den;
+          if(l.pts && nearSection(x, y, l.pts) && insideAll(x, y, l.z)) path.push({ x, y, z: l.z });
+        });
+        if(path.length >= 2 && Math.hypot(path[0].x - path[path.length - 1].x, path[0].y - path[path.length - 1].y) > 1e-4) lines.push(path);
+      }
     }
     /* 2) Торцы/стыки одиночного профиля: пересечение сдвинутой линии стороны с контуром основания */
     for(let i = 0; i < n; i++){

@@ -7,7 +7,7 @@ const path = require('path');
 const args = process.argv.slice(2);
 const withUi = args.includes('--ui') || args.includes('--all');
 const testsDir = __dirname;
-const files = ['links.test.cjs', 'architecture.test.cjs', 'model.test.cjs', 'cam.test.cjs', 'export.test.cjs', 'setup.test.cjs', 'face.test.cjs', 'tool-draw.test.cjs', 'fuzz.test.cjs'];
+const files = ['links.test.cjs', 'architecture.test.cjs', 'model.test.cjs', 'cam.test.cjs', 'export.test.cjs', 'setup.test.cjs', 'geom-core.test.cjs', 'face.test.cjs', 'tool-draw.test.cjs', 'fuzz.test.cjs'];
 if (withUi) files.push('ui.test.cjs');
 
 let failed = 0;
