@@ -496,4 +496,27 @@ t('скруглённый брусок r>0: линии стыка скругле
   assert(Math.abs(pTop.y - 4) < 1e-5 && Math.abs(Math.hypot(pTop.x - 94, pTop.y - 6) - 6) < 0.06, 'верх стыка на дуге r=6: ' + JSON.stringify(pTop));
 });
 
+t('стык на перпендикулярном углу: независимое снятие материала без приоритета; на r>0/c>0 — предупреждение', () => {
+  const mk = ops => { const s = boxState(100, 60, 30); s.stock.r = 0; s.stock.c = 0; s.stock.faceOps = ops; return s; };
+  const a = mk([
+    { type: 'chamfer', faces: ['stock:edge:front'], size: 5, angle: 45 },
+    { type: 'fillet', faces: ['stock:edge:right'], radius: 5, mode: 'cut' }
+  ]);
+  const b = mk([
+    { type: 'fillet', faces: ['stock:edge:right'], radius: 5, mode: 'cut' },
+    { type: 'chamfer', faces: ['stock:edge:front'], size: 5, angle: 45 }
+  ]);
+  const ga = M.geom(a), gb = M.geom(b);
+  const sa = FS.stockSolid(a, ga, ga), sb = FS.stockSolid(b, gb, gb);
+  assert.deepStrictEqual(sa.topLoop, sb.topLoop, 'порядок операций не меняет стык');
+  assert.strictEqual(sa.levels.length, sb.levels.length);
+  sa.levels.forEach((l, i) => assert.deepStrictEqual(l.pts, sb.levels[i].pts, 'сечение ' + i));
+  assert.strictEqual(sa.topLoop.some(p => Math.abs(p.x - 95) < 1e-6 && Math.abs(p.y - 5) < 1e-6), true);
+  assert.strictEqual(M.validate(a).warnings.some(x => x.includes('не рассчитывается')), false, 'острый угол не предупреждает');
+  const sr = boxState(100, 60, 30); sr.stock.r = 6; sr.stock.faceOps = [{ type: 'fillet', faces: ['stock:top'], radius: 3, mode: 'cut' }];
+  assert(M.validate(sr).warnings.some(x => x.includes('не рассчитывается')), JSON.stringify(M.validate(sr).warnings));
+  const sc = boxState(100, 60, 30); sc.stock.c = 5; sc.stock.faceOps = [{ type: 'chamfer', faces: ['stock:top'], size: 3, angle: 45 }];
+  assert(M.validate(sc).warnings.some(x => x.includes('не рассчитывается')), JSON.stringify(M.validate(sc).warnings));
+});
+
 console.log(ok + ' face tests passed');

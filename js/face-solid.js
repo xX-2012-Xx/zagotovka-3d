@@ -626,6 +626,9 @@
     if(!mods.length) return out;
     const hasStockMod = mods.some(m => m.faces.some(k => /^stock:(top|side|edge:)/.test(k)));
     if(g.shape === 'revolve' && mods.length) out.push('Фаски/скругления по граням недоступны для тела вращения.');
+    if(g.shape === 'box' && hasStockMod && ((Number(g.rEff) > 1e-6) || (Number(g.c) > 1e-6))){
+      out.push('Стык фасок/скруглений с боковым скруглением или фаской (r>0 / c>0) не рассчитывается — для верхних фасок и скруглений задайте r=0 и c=0.');
+    }
     if(g.shape === 'prism' && hasStockMod){
       const base = FC.stockLoop(g, 0);
       if(base && base.length >= 3 && !isConvex(base)) out.push('Фаски/скругления по граням не поддерживаются для невыпуклого контура заготовки.');
